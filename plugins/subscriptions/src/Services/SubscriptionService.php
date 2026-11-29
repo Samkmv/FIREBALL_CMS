@@ -2,6 +2,8 @@
 
 namespace Fireball\Subscriptions\Services;
 
+use Fireball\Subscriptions\Support\SubscriptionStatus;
+
 final class SubscriptionService
 {
     public function syncUtilityAccess(int $userId, array $eligibility, ?int $preferredPlanId = null, ?int $actorId = null): ?array
@@ -186,12 +188,16 @@ final class SubscriptionService
             $endsAt = $baseEnd->add($duration);
             $subscriptionId = (int)$current['id'];
             $oldStatus = (string)$current['status'];
+            $nowValue = $now->format('Y-m-d H:i:s');
+            $archiveStart = SubscriptionStatus::archiveContinuesAt($current, $nowValue)
+                ? ($current['archive_starts_at'] ?? $current['starts_at'])
+                : $nowValue;
             db()->query(
-                "UPDATE subscriptions SET status = 'active', source = 'robokassa', ends_at = ?, grace_ends_at = NULL, auto_renew = ?, next_billing_at = ?, parent_payment_id = ?, updated_at = ? WHERE id = ?",
+                "UPDATE subscriptions SET status = 'active', source = 'robokassa', ends_at = ?, archive_starts_at = ?, grace_ends_at = NULL, auto_renew = ?, next_billing_at = ?, parent_payment_id = ?, updated_at = ? WHERE id = ?",
                 [
-                    $endsAt->format('Y-m-d H:i:s'), $autoRenew ? 1 : 0,
+                    $endsAt->format('Y-m-d H:i:s'), $archiveStart, $autoRenew ? 1 : 0,
                     $autoRenew ? $endsAt->format('Y-m-d H:i:s') : null,
-                    $parentPaymentId, $now->format('Y-m-d H:i:s'), $subscriptionId,
+                    $parentPaymentId, $nowValue, $subscriptionId,
                 ]
             );
             $event = 'subscription.renewed';
@@ -520,29 +526,42 @@ final class SubscriptionService
 
     public function updateManaged(int $subscriptionId, int $planId, string $status, string $endsAt, int $actorId): void
     {
-        $subscription = db()->query('SELECT * FROM subscriptions WHERE id = ? AND archived_at IS NULL LIMIT 1', [$subscriptionId])->getOne();
-        if (!$subscription || !db()->query('SELECT id FROM subscription_plans WHERE id = ? LIMIT 1', [$planId])->getOne()) {
-            throw new \InvalidArgumentException(\FireballPluginSubscriptions::t('subscriptions_error_subscription_not_found'));
-        }
-        if (!empty($subscription['utility_managed'])) {
-            throw new \DomainException(\FireballPluginSubscriptions::t('subscriptions_error_utility_managed'));
-        }
         $status = in_array($status, ['active', 'disabled'], true) ? $status : 'disabled';
         try {
             $end = new \DateTimeImmutable($endsAt);
         } catch (\Throwable) {
             throw new \InvalidArgumentException(\FireballPluginSubscriptions::t('subscriptions_error_end_date'));
         }
-        $now = date('Y-m-d H:i:s');
-        db()->query(
-            'UPDATE subscriptions SET plan_id = ?, status = ?, ends_at = ?, auto_renew = IF(? = \'active\', auto_renew, 0), next_billing_at = IF(? = \'active\', next_billing_at, NULL), updated_at = ? WHERE id = ? AND archived_at IS NULL',
-            [$planId, $status, $end->format('Y-m-d H:i:s'), $status, $status, $now, $subscriptionId]
-        );
-        $this->event('subscription.updated_by_admin', $subscriptionId, null, (int)$subscription['user_id'], (string)$subscription['status'], $status, [
-            'old_plan_id' => (int)$subscription['plan_id'],
-            'plan_id' => $planId,
-            'ends_at' => $end->format(DATE_ATOM),
-        ], $actorId);
+
+        db()->beginTransaction();
+        try {
+            $subscription = db()->query('SELECT * FROM subscriptions WHERE id = ? AND archived_at IS NULL LIMIT 1 FOR UPDATE', [$subscriptionId])->getOne();
+            if (!$subscription || !db()->query('SELECT id FROM subscription_plans WHERE id = ? LIMIT 1', [$planId])->getOne()) {
+                throw new \InvalidArgumentException(\FireballPluginSubscriptions::t('subscriptions_error_subscription_not_found'));
+            }
+            if (!empty($subscription['utility_managed'])) {
+                throw new \DomainException(\FireballPluginSubscriptions::t('subscriptions_error_utility_managed'));
+            }
+            $now = date('Y-m-d H:i:s');
+            $archiveStart = $subscription['archive_starts_at'] ?? $subscription['starts_at'];
+            if ($status === 'active' && !SubscriptionStatus::archiveContinuesAt($subscription, $now)) {
+                $archiveStart = $now;
+            }
+
+            db()->query(
+                'UPDATE subscriptions SET plan_id = ?, status = ?, ends_at = ?, archive_starts_at = ?, auto_renew = IF(? = \'active\', auto_renew, 0), next_billing_at = IF(? = \'active\', next_billing_at, NULL), updated_at = ? WHERE id = ? AND archived_at IS NULL',
+                [$planId, $status, $end->format('Y-m-d H:i:s'), $archiveStart, $status, $status, $now, $subscriptionId]
+            );
+            $this->event('subscription.updated_by_admin', $subscriptionId, null, (int)$subscription['user_id'], (string)$subscription['status'], $status, [
+                'old_plan_id' => (int)$subscription['plan_id'],
+                'plan_id' => $planId,
+                'ends_at' => $end->format(DATE_ATOM),
+            ], $actorId);
+            db()->commit();
+        } catch (\Throwable $exception) {
+            if (db()->inTransaction()) db()->rollBack();
+            throw $exception;
+        }
     }
 
     public function archiveDisabledSubscription(int $subscriptionId, int $actorId): bool

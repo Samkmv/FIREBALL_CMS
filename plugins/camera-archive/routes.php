@@ -1,0 +1,21 @@
+<?php
+
+use Fireball\CameraArchive\ArchiveController;
+
+/** @var \FBL\Router $router */
+
+$router->get('/profile/camera-archive', [ArchiveController::class, 'index'])->middleware(['auth']);
+$router->add(
+    '/profile/camera-archive/(?P<action>play|download)/(?P<camera>[1-9][0-9]{0,9})/(?P<clip>[1-9][0-9]{0,9}-[1-9][0-9]{0,9})\.mp4',
+    [ArchiveController::class, 'media'],
+    ['GET', 'HEAD']
+)->middleware(['auth']);
+
+$router->get('/plugins/camera-archive/assets/(?P<file>archive\.css|archive\.js)', static function (): never {
+    $file = get_route_param('file');
+    header('Content-Type: ' . ($file === 'archive.css' ? 'text/css' : 'application/javascript') . '; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: public, max-age=3600');
+    readfile(__DIR__ . '/assets/' . $file);
+    exit;
+});

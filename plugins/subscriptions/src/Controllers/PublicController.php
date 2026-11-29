@@ -285,6 +285,7 @@ final class PublicController
 
     public function mediaToken(): never
     {
+        header('Cache-Control: no-store, private');
         $resourceType = (string)get_route_param('type');
         $resourceId = (string)get_route_param('id');
         $download = !empty(request()->post('download'));
@@ -294,23 +295,17 @@ final class PublicController
         try {
             $from = trim((string)request()->post('from', ''));
             $to = trim((string)request()->post('to', ''));
-            $groups = [];
             if ($resourceType === 'camera_archive') {
                 $fromTimestamp = strtotime($from);
                 $toTimestamp = strtotime($to);
-                if ($fromTimestamp === false || $toTimestamp === false || $toTimestamp <= $fromTimestamp || $toTimestamp > time() + 300) {
+                if ($fromTimestamp === false || $toTimestamp === false || $toTimestamp <= $fromTimestamp || $toTimestamp > time()) {
                     throw new \RuntimeException('Invalid camera archive time range.');
                 }
                 $from = date(DATE_ATOM, $fromTimestamp);
                 $to = date(DATE_ATOM, $toTimestamp);
-                $resolvedGroups = apply_filters('subscriptions_camera_groups_for_resource', [], $resourceId);
-                if (is_array($resolvedGroups)) {
-                    $groups = array_values(array_filter(array_unique(array_map('strval', $resolvedGroups)), static fn(string $id): bool => preg_match('/^[a-zA-Z0-9._:-]{1,190}$/', $id) === 1));
-                }
             }
             $context = [
                 'camera_id' => $resourceId,
-                'camera_group_ids' => $groups,
                 'from' => $from,
                 'to' => $to,
                 'download' => $download,

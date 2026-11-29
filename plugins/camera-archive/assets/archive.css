@@ -1,0 +1,35 @@
+.camera-archive {
+    max-width: 64rem;
+}
+
+.camera-archive-track {
+    height: 1.25rem;
+    overflow: hidden;
+    position: relative;
+    background: var(--cz-tertiary-bg, #e6e9ee);
+}
+
+.camera-archive-segment {
+    position: absolute;
+    inset-block: 0;
+    min-width: 2px;
+    background: var(--cz-success, #18834e);
+}
+
+.camera-archive-segment:hover,
+.camera-archive-segment.is-current {
+    z-index: 1;
+    background: var(--cz-primary, #386dd7);
+}
+
+.camera-archive-scale {
+    margin-top: .35rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.camera-archive-video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #10151d;
+}

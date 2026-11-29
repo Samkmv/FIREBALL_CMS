@@ -6,7 +6,10 @@ final class MediaTokenService
 {
     public function issue(int $userId, string $permission, string $resourceType, string $resourceId, array $context = []): string
     {
-        if (!(new AccessService())->can($userId, $permission, $context + ['camera_id' => $resourceId])) {
+        if ($resourceType === 'camera_archive') {
+            $context['camera_id'] = $resourceId;
+        }
+        if (!$this->canAccess($userId, $permission, $resourceType, $context)) {
             throw new \RuntimeException(\FireballPluginSubscriptions::t('subscriptions_access_denied'));
         }
         $ttl = (int)(new SettingsService())->current()['media_token_ttl'];
@@ -68,16 +71,29 @@ final class MediaTokenService
             return null;
         }
         $context = is_array($payload['context'] ?? null) ? $payload['context'] : [];
-        if (!(new AccessService())->can((int)$payload['uid'], (string)$payload['permission'], $context + ['camera_id' => $resourceId])) {
+        if ($resourceType === 'camera_archive') {
+            $context['camera_id'] = $resourceId;
+            $payload['context'] = $this->safeContext($context);
+        }
+        if (!$this->canAccess((int)$payload['uid'], (string)$payload['permission'], $resourceType, $context)) {
             return null;
         }
 
         return $payload;
     }
 
+    private function canAccess(int $userId, string $permission, string $resourceType, array $context): bool
+    {
+        if ($resourceType === 'camera_archive' && !in_array($permission, ['camera_archive.view', 'camera_archive.download'], true)) {
+            return false;
+        }
+
+        return (new AccessService())->can($userId, $permission, $context);
+    }
+
     private function safeContext(array $context): array
     {
-        return array_intersect_key($context, array_flip(['camera_id', 'camera_group_ids', 'from', 'to', 'download', 'content_id']));
+        return array_intersect_key($context, array_flip(['camera_id', 'from', 'to', 'download', 'content_id']));
     }
 
     private function key(): string

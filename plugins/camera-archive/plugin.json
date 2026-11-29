@@ -1,0 +1,24 @@
+{
+  "name": "Camera Archive",
+  "slug": "camera-archive",
+  "class": "FireballPluginCameraArchive",
+  "version": "1.0.0",
+  "description": "Private camera recordings in the subscriber profile.",
+  "name_i18n": {
+    "ru": "Архив камер",
+    "en": "Camera Archive",
+    "de": "Kameraarchiv",
+    "zh-cn": "摄像头存档"
+  },
+  "author": "FIREBALL CMS",
+  "update": {
+    "enabled": true,
+    "provider": "github_directory",
+    "repository": "Samkmv/FIREBALL_CMS",
+    "branch": "main",
+    "path": "plugins/camera-archive"
+  },
+  "requires": {
+    "cms": ">=1.8.58"
+  }
+}

@@ -62,6 +62,8 @@ $defaults = [
     'DEFAULT_LOCALE' => 'ru',
     'CHAT_ENCRYPTION_KEY' => 'change-this-chat-key-in-production',
     'APP_TIMEZONE' => 'Europe/Moscow',
+    'CAMERA_ARCHIVE_DIRECTORY' => '',
+    'CAMERA_ARCHIVE_RETENTION_DAYS' => 7,
     'UPDATE_CHANNEL' => 'stable',
     'TRUSTED_PROXIES' => [],
     'ANALYTICS_SETTINGS' => [
@@ -212,6 +214,8 @@ $scalarKeys = [
     'DEFAULT_LOCALE',
     'CHAT_ENCRYPTION_KEY',
     'APP_TIMEZONE',
+    'CAMERA_ARCHIVE_DIRECTORY',
+    'CAMERA_ARCHIVE_RETENTION_DAYS',
     'UPDATE_CHANNEL',
     'MULTILANGS',
 ];

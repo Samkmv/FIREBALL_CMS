@@ -52,38 +52,42 @@ const php = process.env.VPN_TEST_PHP || '/Applications/MAMP/bin/php/php8.2.0/bin
         const form = suffix => page.locator(`form[action$="${suffix}"]`).first();
         const status = () => page.locator('[data-vpn-v2-operation-alert]');
         const done = () => page.waitForFunction(() => !document.querySelector('[data-vpn-v2-operation-alert]').hasAttribute('aria-busy'));
+        const advanced = () => page.getByRole('button', {name: 'Дополнительные операции', exact: true});
+        async function runAction(suffix) {
+            await advanced().click();
+            await form(suffix).locator('button').click();
+        }
         for (const width of [320, 390, 1440]) for (const theme of ['light', 'dark']) {
             mode = 'success'; brokenRefresh = false; empty = false;
             await page.setViewportSize({width, height: 1000});
             await page.goto('https://vpn.test/admin/plugins/vpn-manager-v2/operations?page=2');
-            await page.evaluate(theme => { document.documentElement.dataset.bsTheme = theme; document.querySelector('details').open = true; }, theme);
+            await page.evaluate(theme => { document.documentElement.dataset.bsTheme = theme; }, theme);
             const identity = await page.evaluate(() => window.pageIdentity);
             const before = writes.length;
             block = new Promise(resolve => {release = resolve;});
-            await form('/sync/full').locator('button').click();
+            await runAction('/sync/full');
             await status().locator('.spinner-border').waitFor();
             assert.equal(await form('/sync/full').locator('button').isDisabled(), true);
             assert.equal(await form('/operations/retry').locator('button').isDisabled(), true);
             assert.equal(await form('/operations/clear').locator('button').isDisabled(), true);
             await form('/sync/full').evaluate(element => element.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true})));
             assert.equal(writes.length, before + 1, 'Duplicate submit blocked');
-            await page.locator('details').screenshot({path: `/private/tmp/vpn-operation-loading-${theme}-${width}.png`});
             release(); block = null;
             await done();
             assert((await status().innerText()).includes('Результат success'));
             assert.equal(await status().locator('.alert-success').count(), 1);
             assert.equal(await page.evaluate(() => window.pageIdentity), identity, 'Whole page was not reloaded');
-            assert.equal(await page.locator('details').getAttribute('open'), '');
+            assert.equal(await advanced().getAttribute('aria-expanded'), 'false');
             assert.equal(new URL(page.url()).searchParams.get('page'), '2');
             assert.equal(await page.locator('.admin-pagination-nav [aria-current=page]').innerText(), '2');
             assert.equal(await form('/sync/full').locator('button').isDisabled(), false);
-            assert((await form('/sync/full').innerText()).includes('Проверить все панели'));
+            assert((await form('/sync/full').textContent()).includes('Проверить все панели'));
             assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1));
             assert.match(writes.at(-1).body, /name="needCSRFToken"\r\n\r\nfixture\r\n/, 'Multipart CSRF retained before disabling controls');
         }
         for (mode of ['partial', 'cancelled', 'retry', 'denied', 'login', 'network']) {
             const before = writes.length, pollsBefore = progress;
-            await form('/operations/process').locator('button').click();
+            await runAction('/operations/process');
             await done();
             assert.equal(writes.length, before + 1, 'Never replay POST automatically');
             assert.equal(progress, pollsBefore, 'Completed/partial/retry/error does not poll forever');
@@ -93,7 +97,7 @@ const php = process.env.VPN_TEST_PHP || '/Applications/MAMP/bin/php/php8.2.0/bin
             assert.equal(await form('/operations/process').locator('button').isDisabled(), false);
         }
         mode = 'pending'; progress = 0;
-        await form('/sync/full').locator('button').click();
+        await runAction('/sync/full');
         await page.waitForFunction(() => document.querySelector('[data-vpn-v2-operation-alert]').textContent.includes('1 / 3'));
         assert.equal(await form('/sync/full').locator('button').isDisabled(), true, 'Locked during status polling');
         await done();
@@ -101,21 +105,20 @@ const php = process.env.VPN_TEST_PHP || '/Applications/MAMP/bin/php/php8.2.0/bin
         assert((await status().innerText()).includes('3 / 3'));
         mode = 'success'; brokenRefresh = true;
         const old = await page.locator('[data-vpn-v2-operations-table]').getAttribute('data-refresh');
-        await form('/operations/retry').locator('button').click();
+        await runAction('/operations/retry');
         await done();
         assert.equal(await status().locator('.alert-success').count(), 1, 'Actual outcome remains visible');
         assert.equal(await status().locator('.alert-warning').count(), 1, 'Refresh failure has separate notice');
         assert.equal(await page.locator('[data-vpn-v2-operations-table]').getAttribute('data-refresh'), old);
         brokenRefresh = false;
         // Refreshed cancellation forms work through the delegated listener.
-        await page.locator('[data-vpn-v2-operations-table] [data-bs-toggle=dropdown]').first().click();
-        await page.locator('[data-vpn-v2-operations-table] form[data-vpn-v2-async-operation]').first().locator('button').click();
+        await page.locator('[data-vpn-v2-operations-table] tbody [data-bs-toggle=dropdown]').first().click();
+        await page.locator('[data-vpn-v2-operations-table] tbody form[data-vpn-v2-async-operation]').first().locator('button').click();
         await done();
         assert(writes.at(-1).path.endsWith('/cancel'));
         empty = true; await page.goto('https://vpn.test/admin/plugins/vpn-manager-v2/operations');
-        await page.locator('details').evaluate(element => element.open = true);
         assert.equal(await form('/operations/clear').locator('button').isDisabled(), true);
-        await form('/operations/process').locator('button').click(); await done();
+        await runAction('/operations/process'); await done();
         assert.equal(await form('/operations/clear').locator('button').isDisabled(), true, 'Initially disabled state preserved');
         assert(refreshes >= 16);
         assert.deepEqual(errors, []);

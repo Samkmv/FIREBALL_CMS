@@ -10,6 +10,8 @@ final class AccessService
     private array $permissionCache = [];
     private array $roleCache = [];
     private array $prefetchedRules = [];
+    private array $archivePeriods = [];
+    private array $archiveResources = [];
 
     public function prefetchContentRules(string $type, array $ids): void
     {
@@ -79,6 +81,14 @@ final class AccessService
         if ($userId <= 0) {
             return false;
         }
+        if (str_starts_with($permission, 'camera_archive.')) {
+            $from = isset($context['from']) && is_string($context['from']) ? strtotime($context['from']) : false;
+            $to = isset($context['to']) && is_string($context['to']) ? strtotime($context['to']) : false;
+            $cameraId = $context['camera_id'] ?? null;
+
+            return (is_int($cameraId) || is_string($cameraId)) && $from !== false && $to !== false
+                && self::archiveContains($this->archiveWindows($userId, (string)$cameraId, $permission), $from, $to);
+        }
         if (in_array($this->userRole($userId), ['creator', 'admin'], true)) {
             return true;
         }
@@ -90,10 +100,6 @@ final class AccessService
         $permissions = $this->permissions((int)$subscription['plan_id']);
         if (empty($permissions[$permission])) {
             return false;
-        }
-
-        if (str_starts_with($permission, 'camera_archive.')) {
-            return $this->canUseCameraArchive((int)$subscription['plan_id'], $permission, $permissions, $context);
         }
 
         return true;
@@ -163,55 +169,128 @@ final class AccessService
         return $this->permissionCache[$planId] = $permissions;
     }
 
-    private function canUseCameraArchive(int $planId, string $permission, array $permissions, array $context): bool
+    /** Archive windows are half-open, using only the paid or granted period. */
+    public function archiveWindows(int $userId, string $cameraId, string $permission = 'camera_archive.view'): array
     {
-        $cameraId = trim((string)($context['camera_id'] ?? ''));
-        if ($cameraId === '') {
-            return false;
-        }
-        $groupIds = array_values(array_filter(array_map('strval', (array)($context['camera_group_ids'] ?? []))));
-        $params = [$planId, $cameraId];
-        $where = "(resource_type = 'camera' AND resource_id IN ('*', ?))";
-        if ($groupIds !== []) {
-            $where .= ' OR (resource_type = \'camera_group\' AND resource_id IN (' . implode(',', array_fill(0, count($groupIds), '?')) . '))';
-            $params = array_merge($params, $groupIds);
-        }
-        $resource = db()->query(
-            "SELECT * FROM subscription_plan_resources
-             WHERE plan_id = ? AND ({$where})
-             ORDER BY resource_id = '*' ASC LIMIT 1",
-            $params
-        )->getOne();
-        $resourceCount = (int)db()->query(
-            "SELECT COUNT(*) FROM subscription_plan_resources WHERE plan_id = ? AND resource_type IN ('camera', 'camera_group')",
-            [$planId]
-        )->getColumn();
-        if ($resourceCount > 0 && !$resource) {
-            return false;
-        }
-        if ($permission === 'camera_archive.download' && $resource && empty($resource['can_download'])) {
-            return false;
-        }
-        if ($permission === 'camera_archive.view' && $resource && empty($resource['can_view'])) {
-            return false;
+        if ($userId <= 0 || !preg_match('/\A[a-zA-Z0-9._:-]{1,190}\z/', $cameraId)
+            || !in_array($permission, ['camera_archive.view', 'camera_archive.download'], true)) {
+            return [];
         }
 
-        $maxDays = (int)($resource['archive_days'] ?? $permissions['camera_archive.max_days'] ?? 0);
-        $hasTimeRange = array_key_exists('from', $context) || array_key_exists('to', $context);
-        $from = isset($context['from']) ? strtotime((string)$context['from']) : false;
-        $to = isset($context['to']) ? strtotime((string)$context['to']) : false;
-        if ($hasTimeRange && ($from === false || $to === false || $to <= $from || $to > time() + 300)) {
-            return false;
+        $now = time();
+        $period = $this->archivePeriod($userId, $now);
+        if ($period['plans'] === []) {
+            return [];
         }
-        if ($maxDays > 0 && $from !== false && $from < time() - $maxDays * 86400) {
-            return false;
+        $resolvedGroups = (array)apply_filters('subscriptions_camera_groups_for_resource', [], $cameraId);
+        $groupIds = [];
+        foreach ($resolvedGroups as $groupId) {
+            if (is_string($groupId) || is_int($groupId)) {
+                $groupIds[] = (string)$groupId;
+            }
         }
-        $maxMinutes = (int)($resource['max_fragment_minutes'] ?? $permissions['camera_archive.max_fragment_minutes'] ?? 0);
-        if ($maxMinutes > 0 && $from !== false && $to !== false && $to - $from > $maxMinutes * 60) {
-            return false;
+        $retention = max(1, min(365, (int)(defined('CAMERA_ARCHIVE_RETENTION_DAYS') ? CAMERA_ARCHIVE_RETENTION_DAYS : 7)));
+        $windows = [];
+        foreach ($period['plans'] as $planId) {
+            $permissions = $this->permissions($planId);
+            if (empty($permissions[$permission])) {
+                continue;
+            }
+            $resources = $this->archiveResources[$planId] ??= db()->query(
+                "SELECT * FROM subscription_plan_resources WHERE plan_id = ? AND resource_type IN ('camera', 'camera_group') ORDER BY id",
+                [$planId]
+            )->get() ?: [];
+            $resource = $this->archiveResource($resources, $cameraId, $groupIds);
+            $flag = $permission === 'camera_archive.download' ? 'can_download' : 'can_view';
+            if ($resources !== [] && empty($resource[$flag])) {
+                continue;
+            }
+            $days = (int)($resource['archive_days'] ?? $permissions['camera_archive.max_days'] ?? 0);
+            $minutes = (int)($resource['max_fragment_minutes'] ?? $permissions['camera_archive.max_fragment_minutes'] ?? 0);
+            $from = max($period['start'], $now - min($retention, $days > 0 ? $days : $retention) * 86400);
+            $windows[] = ['from' => $from, 'to' => $now, 'max_minutes' => $minutes];
         }
 
-        return true;
+        return $windows;
+    }
+
+    public static function archiveContains(array $windows, int $from, int $to): bool
+    {
+        if ($to <= $from) {
+            return false;
+        }
+        foreach ($windows as $window) {
+            if ($from >= $window['from'] && $to <= $window['to']
+                && ($window['max_minutes'] <= 0 || $to - $from <= $window['max_minutes'] * 60)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function archivePeriod(int $userId, int $now): array
+    {
+        if (isset($this->archivePeriods[$userId][$now])) {
+            return $this->archivePeriods[$userId][$now];
+        }
+        $rows = db()->query(
+            "SELECT plan_id, status, starts_at, archive_starts_at, ends_at
+             FROM subscriptions
+             WHERE user_id = ? AND archived_at IS NULL AND starts_at <= ?
+               AND status IN ('active', 'cancelled', 'grace_period', 'past_due', 'expired')",
+            [$userId, date('Y-m-d H:i:s', $now)]
+        )->get() ?: [];
+        $periods = [];
+        foreach ($rows as $row) {
+            $start = strtotime(max((string)$row['starts_at'], (string)$row['archive_starts_at']));
+            $activeStatus = in_array($row['status'], ['active', 'cancelled', 'grace_period'], true);
+            $end = $row['ends_at'] === null && $activeStatus ? PHP_INT_MAX : strtotime((string)$row['ends_at']);
+            if ($start === false || $end === false || $start > $now || $end <= $start || (!$activeStatus && $end > $now)) {
+                continue;
+            }
+            $periods[] = [
+                'start' => $start,
+                'end' => $end,
+                'plan' => $activeStatus && $end > $now ? (int)$row['plan_id'] : null,
+            ];
+        }
+        usort($periods, static fn(array $a, array $b): int => $a['start'] <=> $b['start']);
+        $start = 0;
+        $end = 0;
+        $plans = [];
+        foreach ($periods as $period) {
+            if ($period['start'] > $end) {
+                $start = $period['start'];
+                $plans = [];
+            }
+            $end = max($end, $period['end']);
+            if ($period['plan'] !== null) {
+                $plans[$period['plan']] = $period['plan'];
+            }
+        }
+
+        return $this->archivePeriods[$userId][$now] = ['start' => $start, 'plans' => $plans];
+    }
+
+    private function archiveResource(array $resources, string $cameraId, array $groupIds): ?array
+    {
+        $group = $all = null;
+        foreach ($resources as $resource) {
+            $id = (string)$resource['resource_id'];
+            if ($resource['resource_type'] === 'camera') {
+                if ($id === $cameraId) {
+                    return $resource;
+                }
+                if ($id === '*') {
+                    $all = $resource;
+                }
+            } elseif ($group === null && in_array($id, $groupIds, true)) {
+                $group = $resource;
+            }
+        }
+
+        return $group ?? $all;
     }
 
     private function userRole(int $userId): string

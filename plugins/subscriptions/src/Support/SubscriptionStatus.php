@@ -56,6 +56,16 @@ final class SubscriptionStatus
         ))";
     }
 
+    public static function archiveContinuesAt(array $subscription, string $moment): bool
+    {
+        $start = $subscription['starts_at'] ?? null;
+        $end = $subscription['ends_at'] ?? null;
+
+        return in_array($subscription['status'] ?? '', ['active', 'cancelled', 'grace_period'], true)
+            && $start !== null && $start <= $moment
+            && ($end === null || $end >= $moment);
+    }
+
     private static function prefix(string $alias): string
     {
         if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $alias)) {

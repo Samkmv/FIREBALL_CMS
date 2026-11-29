@@ -2147,6 +2147,7 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
 
 .fb-dashboard-quick-actions-card .fb-quick-actions {
     max-height: 330px;
+    overflow-x: hidden;
     overflow-y: auto;
     scrollbar-gutter: stable;
 }
@@ -2278,7 +2279,9 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
 
 .fb-quick-actions {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 7px;
+    overflow-wrap: anywhere;
 }
 
 .fb-quick-action {
@@ -2295,14 +2298,16 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
     text-decoration: none;
     transition:
         background var(--fb-transition-fast),
-        color var(--fb-transition-fast),
-        transform var(--fb-transition-fast);
+        color var(--fb-transition-fast);
 }
 
 .fb-quick-action:hover {
     background: var(--fb-color-surface-secondary);
     color: var(--fb-color-primary);
-    transform: translateX(2px);
+}
+
+.fb-quick-action:focus-visible {
+    outline-offset: -2px;
 }
 
 .fb-quick-action-icon {

@@ -4,6 +4,20 @@ use Fireball\VpnManagerV2\Support\LocalizedValue;
 
 $operations = is_array($operations ?? null) ? $operations : [];
 $pagination = $pagination ?? null;
+$advancedActions = [];
+foreach ([
+    ['/sync/full', 'vpn_manager_v2_action_full_sync', 'ci-refresh-cw'],
+    ['/operations/retry', 'vpn_manager_v2_action_retry_operations', 'ci-rotate-ccw'],
+    ['/operations/process', 'vpn_manager_v2_action_process_operations', 'ci-play'],
+] as [$path, $label, $icon]) {
+    $advancedActions[] = [
+        'label' => FireballPluginVpnManagerV2::t($label),
+        'type' => 'form',
+        'action' => base_href('/admin/plugins/vpn-manager-v2' . $path),
+        'form_attributes' => ['data-vpn-v2-async-operation' => true],
+        'icon' => $icon,
+    ];
+}
 $rows = [];
 foreach ($operations as $operation) {
     $status = (string)$operation['status'];
@@ -44,45 +58,25 @@ foreach ($operations as $operation) {
 <?= view()->renderPartial('admin/shell_open', ['title' => $title ?? '', 'subtitle' => $subtitle ?? '']) ?>
 <?php require __DIR__ . '/partials/tabs.php'; ?>
 <?php require __DIR__ . '/partials/operation-alert.php'; ?>
-<details class="fb-plugin-details border rounded-5 p-3 p-md-4 mb-4 mt-0">
-    <summary class="p-0 fs-6">
-        <span>
-            <span class="rounded-circle bg-body-tertiary border d-inline-flex align-items-center justify-content-center" style="width:2.5rem;height:2.5rem" aria-hidden="true"><i class="ci-settings"></i></span>
-            <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_advanced')) ?>
-        </span>
-        <i class="ci-chevron-down" aria-hidden="true"></i>
-    </summary>
-    <div class="d-flex flex-wrap gap-2 border-top pt-3 mt-3">
-        <form class="mw-100" method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/sync/full')) ?>" data-vpn-v2-async-operation>
-            <?= get_csrf_field() ?>
-            <button class="btn btn-dark rounded-pill mw-100 text-wrap d-inline-flex align-items-center gap-2" type="submit"><i class="ci-refresh-cw flex-shrink-0" aria-hidden="true"></i><span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_full_sync')) ?></span></button>
-        </form>
-        <form class="mw-100" method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/operations/retry')) ?>" data-vpn-v2-async-operation>
-            <?= get_csrf_field() ?>
-            <button class="btn btn-outline-warning rounded-pill mw-100 text-wrap d-inline-flex align-items-center gap-2" type="submit"><i class="ci-rotate-ccw flex-shrink-0" aria-hidden="true"></i><span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_retry_operations')) ?></span></button>
-        </form>
-        <form class="mw-100" method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/operations/process')) ?>" data-vpn-v2-async-operation>
-            <?= get_csrf_field() ?>
-            <button class="btn btn-outline-primary rounded-pill mw-100 text-wrap d-inline-flex align-items-center gap-2" type="submit"><i class="ci-play flex-shrink-0" aria-hidden="true"></i><span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_process_operations')) ?></span></button>
-        </form>
-    </div>
-</details>
 <div class="border rounded-5 p-3 p-md-4" data-vpn-v2-operations-table>
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <h2 class="h5 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_operations')) ?></h2>
-        <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/operations/clear')) ?>"
-              data-admin-delete-form
-              data-confirm-title="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_clear_operations_title')) ?>"
-              data-delete-message="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_confirm_clear_operations')) ?>"
-              data-confirm-hint="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_clear_operations_hint')) ?>"
-              data-delete-confirm-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_clear_operations')) ?>">
-            <?= get_csrf_field() ?>
-            <input type="hidden" name="confirmation" value="clear_vpn_operations">
-            <button class="btn btn-danger rounded-pill d-inline-flex align-items-center justify-content-center gap-2 px-4 py-2" type="submit" <?= (int)($pagination['total_records'] ?? count($operations)) === 0 ? 'disabled' : '' ?>>
-                <i class="ci-trash" aria-hidden="true"></i>
-                <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_clear_operations')) ?></span>
-            </button>
-        </form>
+        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+            <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/operations/clear')) ?>"
+                  data-admin-delete-form
+                  data-confirm-title="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_clear_operations_title')) ?>"
+                  data-delete-message="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_confirm_clear_operations')) ?>"
+                  data-confirm-hint="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_clear_operations_hint')) ?>"
+                  data-delete-confirm-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_clear_operations')) ?>">
+                <?= get_csrf_field() ?>
+                <input type="hidden" name="confirmation" value="clear_vpn_operations">
+                <button class="btn btn-danger rounded-pill d-inline-flex align-items-center justify-content-center gap-2 px-4 py-2" type="submit" <?= (int)($pagination['total_records'] ?? count($operations)) === 0 ? 'disabled' : '' ?>>
+                    <i class="ci-trash" aria-hidden="true"></i>
+                    <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_clear_operations')) ?></span>
+                </button>
+            </form>
+            <?= AdminActionDropdown::render($advancedActions, FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_advanced')) ?>
+        </div>
     </div>
 <?= view()->renderPartial('admin/partials/table', [
     'columns' => [
