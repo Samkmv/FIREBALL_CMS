@@ -18,7 +18,7 @@ foreach ($secondaryTabs as $tab) {
 }
 ?>
 <?php if ($tabs !== []): ?>
-    <nav class="fb-vpn-nav nav nav-underline border-bottom mb-3" aria-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_navigation_label')) ?>">
+    <nav class="fb-vpn-nav nav nav-underline flex-wrap column-gap-2 column-gap-sm-3 row-gap-0 border-bottom mb-3" aria-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_navigation_label')) ?>">
         <?php foreach ($primaryTabs as $tab): ?>
             <a class="nav-link d-inline-flex align-items-center gap-2<?= !empty($tab['active']) ? ' active' : '' ?>"
                <?= !empty($tab['active']) ? 'aria-current="page"' : '' ?>
@@ -28,7 +28,7 @@ foreach ($secondaryTabs as $tab) {
             </a>
         <?php endforeach; ?>
         <?php if ($secondaryTabs !== []): ?>
-            <div class="dropdown fb-vpn-nav-more">
+            <div class="dropdown">
                 <button class="nav-link d-inline-flex align-items-center gap-2 dropdown-toggle<?= $activeSecondary !== null ? ' active' : '' ?>"
                         type="button" data-bs-toggle="dropdown" aria-expanded="false">
                     <i class="<?= htmlSC((string)($activeSecondary['icon'] ?? 'ci-menu')) ?>" aria-hidden="true"></i>
