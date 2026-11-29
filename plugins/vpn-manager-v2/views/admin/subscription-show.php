@@ -31,7 +31,7 @@ $reconciliationSummary = is_array($reconciliationSummary ?? null) ? $reconciliat
     'missing_count' => 0,
     'obsolete_count' => 0,
     'matches' => true,
-    'checked_at' => null,
+    'can_create_missing' => false,
 ];
 $deletionStarted = ProvisioningStatus::deletionStarted((string)($subscription['status'] ?? ''));
 $deleteRetry = in_array((string)($subscription['status'] ?? ''), ['delete_failed', 'pending_remote_delete'], true);
@@ -54,8 +54,10 @@ if ($displayStatus === 'partial_sync') {
         }
     }
 }
-$rows = [];
-$mobileCards = [];
+$connectionTables = [
+    'current' => ['rows' => [], 'mobile_cards' => []],
+    'deleted' => ['rows' => [], 'mobile_cards' => []],
+];
 $reorderableNodes = $deletionStarted ? [] : array_values(array_filter($nodes, static fn(array $node): bool =>
     !in_array((string)($node['status'] ?? ''), ['deleted', 'deleting'], true)
 ));
@@ -74,7 +76,9 @@ foreach ($nodes as $node) {
         'href' => $editUrl,
         'icon' => 'ci-edit-2',
     ]];
-    if ($deletionStarted) { $actionItems = array_slice($actionItems, 0, 1); }
+    if ($deletionStarted || $node['status'] === 'deleted') {
+        $actionItems = array_slice($actionItems, 0, 1);
+    }
     if (!$deletionStarted && ProvisioningStatus::canRetry((string)$node['status'])) {
         $retryUrl = base_href('/admin/plugins/vpn-manager-v2/connections/' . $nodeId . '/retry');
         $actionItems[] = [
@@ -85,9 +89,12 @@ foreach ($nodes as $node) {
         ];
     }
     $desktop = AdminActionDropdown::render($actionItems);
+    $tableKey = $node['status'] === 'deleted' ? 'deleted' : 'current';
+    $position = count($connectionTables[$tableKey]['rows']) + 1;
+    $nodeError = trim((string)($node['last_error'] ?? ''));
 
-    $rows[] = ['cells' => [
-        ['value' => (string)(count($rows) + 1)],
+    $connectionTables[$tableKey]['rows'][] = ['cells' => [
+        ['value' => (string)$position],
         ['value' => '#' . $nodeId],
         ['html' => htmlSC((string)$node['server_name']) . '<div class="small text-body-secondary">#' . (int)$node['server_id'] . '</div>'],
         ['html' => htmlSC((string)$node['inbound_name']) . '<div class="small text-body-secondary">3x-ui #' . htmlSC((string)$node['remote_inbound_id']) . '</div>'],
@@ -95,22 +102,26 @@ foreach ($nodes as $node) {
         ['value' => strtoupper((string)($node['network'] ?: '—'))],
         ['value' => strtoupper((string)($node['security'] ?: 'none'))],
         ['value' => $flow],
-        ['html' => $badge . (!empty($node['last_error']) ? '<div class="small text-danger mt-1">' . htmlSC((string)$node['last_error']) . '</div>' : '')],
+        ['html' => $badge . ($nodeError !== '' ? '<div class="small text-danger mt-1">' . htmlSC($nodeError) . '</div>' : '')],
         ['html' => '<div class="text-end">' . $desktop . '</div>'],
     ]];
-    $mobileCards[] = [
+    $extraFields = [
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_field_sort_order'), 'value' => (string)$position],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_protocol'), 'value' => strtoupper((string)$node['protocol'])],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_network'), 'value' => strtoupper((string)($node['network'] ?: '—'))],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_security'), 'value' => strtoupper((string)($node['security'] ?: 'none'))],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_flow'), 'value' => $flow],
+    ];
+    if ($nodeError !== '') {
+        $extraFields[] = ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_last_error'), 'value' => $nodeError];
+    }
+    $connectionTables[$tableKey]['mobile_cards'][] = [
         'id' => (string)$nodeId,
         'title' => (string)$node['server_name'] . ' → ' . (string)$node['inbound_name'],
         'icon' => 'ci-share-2',
         'status' => [['html' => $badge]],
         'actions' => $actionItems,
-        'extra_fields' => [
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_field_sort_order'), 'value' => (string)(count($mobileCards) + 1)],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_protocol'), 'value' => strtoupper((string)$node['protocol'])],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_network'), 'value' => strtoupper((string)($node['network'] ?: '—'))],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_security'), 'value' => strtoupper((string)($node['security'] ?: 'none'))],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_flow'), 'value' => $flow],
-        ],
+        'extra_fields' => $extraFields,
     ];
 }
 ?>
@@ -225,7 +236,7 @@ foreach ($nodes as $node) {
 
 <div class="vpn-v2-subscription-show" data-vpn-v2-subscription-show>
 
-<div class="d-flex flex-wrap gap-2 mb-3 vpn-v2-subscription-actions">
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3 vpn-v2-subscription-actions" data-vpn-v2-subscription-refresh="actions">
     <a class="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-2" href="<?= htmlSC(AdminTableState::append('/admin/plugins/vpn-manager-v2/subscriptions', $returnQuery)) ?>">
         <i class="ci-arrow-left" aria-hidden="true"></i> <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_back_to_subscriptions')) ?>
     </a>
@@ -242,42 +253,54 @@ foreach ($nodes as $node) {
     <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/renew')) ?>">
         <?= get_csrf_field() ?>
         <input type="hidden" name="return_query" value="<?= htmlSC($returnQuery) ?>">
-        <button class="btn btn-success rounded-pill d-inline-flex align-items-center gap-2" type="submit">
+        <button class="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-2" type="submit">
             <i class="ci-calendar" aria-hidden="true"></i>
             <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_renew_by_plan')) ?>
         </button>
     </form>
-    <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/sync/subscription/' . $subscriptionId)) ?>" data-vpn-v2-async-operation>
+    <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/sync/subscription/' . $subscriptionId)) ?>" data-vpn-v2-async-operation data-vpn-v2-sync-subscription>
         <?= get_csrf_field() ?>
-        <button class="btn btn-outline-primary rounded-pill d-inline-flex align-items-center gap-2" type="submit">
+        <button class="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-2" type="submit">
             <i class="ci-refresh-cw" aria-hidden="true"></i> <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_sync_subscription')) ?>
         </button>
     </form>
-    <?php if (in_array($displayStatus, ['active', 'partial_sync'], true)): ?>
-        <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/suspend')) ?>">
-            <?= get_csrf_field() ?>
-            <input type="hidden" name="return_query" value="<?= htmlSC($returnQuery) ?>">
-            <button class="btn btn-outline-warning rounded-pill d-inline-flex align-items-center gap-2" type="submit">
-                <i class="ci-pause-circle" aria-hidden="true"></i> <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_action_suspend')) ?>
-            </button>
-        </form>
     <?php endif; ?>
-    <?php endif; ?>
-    <?php if (!in_array((string)($subscription['status'] ?? ''), ['deleting', 'deleted'], true)): ?>
-        <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/delete')) ?>"
-              data-admin-delete-form data-delete-message="<?= htmlSC($deleteConfirm) ?>"
-              data-delete-item="#<?= $subscriptionId ?>" data-delete-confirm-label="<?= htmlSC($deleteLabel) ?>">
-            <?= get_csrf_field() ?>
-            <input type="hidden" name="return_query" value="<?= htmlSC($returnQuery) ?>">
-            <button class="btn btn-outline-danger rounded-pill d-inline-flex align-items-center gap-2" type="submit">
-                <i class="<?= $deleteRetry ? 'ci-refresh-cw' : 'ci-trash' ?>" aria-hidden="true"></i> <?= htmlSC($deleteLabel) ?>
-            </button>
-        </form>
-    <?php endif; ?>
+    <?php
+    $managementActions = [];
+    if (in_array($displayStatus, ['active', 'partial_sync'], true)) {
+        $managementActions[] = [
+            'type' => 'form',
+            'action' => base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/suspend'),
+            'label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_action_suspend'),
+            'icon' => 'ci-pause-circle',
+            'hidden' => ['return_query' => $returnQuery],
+        ];
+    }
+    if (!in_array($displayStatus, ['deleting', 'deleted'], true)) {
+        $managementActions[] = [
+            'type' => 'form',
+            'action' => base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/delete'),
+            'label' => $deleteLabel,
+            'icon' => $deleteRetry ? 'ci-refresh-cw' : 'ci-trash',
+            'class' => 'text-danger',
+            'hidden' => ['return_query' => $returnQuery],
+            'form_attributes' => [
+                'data-admin-delete-form' => true,
+                'data-delete-message' => $deleteConfirm,
+                'data-delete-item' => '#' . $subscriptionId,
+                'data-delete-confirm-label' => $deleteLabel,
+            ],
+        ];
+    }
+    if ($managementActions !== []) {
+        echo AdminActionDropdown::render($managementActions);
+    }
+    ?>
 </div>
 
 <?php require __DIR__ . '/partials/operation-alert.php'; ?>
 
+<div data-vpn-v2-subscription-refresh="status">
 <?php if ($deletionStarted): ?>
     <div class="alert <?= (string)$subscription['status'] === 'deleted' ? 'alert-success' : 'alert-warning' ?> rounded-4 mb-4" role="status">
         <?= htmlSC(FireballPluginVpnManagerV2::t((string)$subscription['status'] === 'deleted'
@@ -297,21 +320,20 @@ foreach ($nodes as $node) {
 <div class="border rounded-4 p-3 mb-3">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
         <div>
-            <h2 class="h5 mb-2"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_reconciliation_title')) ?></h2>
+            <h2 class="h5 mb-2"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_plan_comparison')) ?></h2>
             <div class="d-flex flex-wrap gap-3 small">
                 <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_by_plan')) ?>:
                     <strong><?= (int)$reconciliationSummary['plan_count'] ?></strong></span>
-                <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_actually_created')) ?>:
+                <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_active_in_cms')) ?>:
                     <strong><?= (int)$reconciliationSummary['created_count'] ?></strong></span>
                 <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_missing_connections')) ?>:
                     <strong><?= (int)$reconciliationSummary['missing_count'] ?></strong></span>
                 <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_obsolete_connections')) ?>:
                     <strong><?= (int)$reconciliationSummary['obsolete_count'] ?></strong></span>
-                <span><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_last_check')) ?>:
-                    <strong><?= htmlSC((string)($reconciliationSummary['checked_at'] ?? '—')) ?></strong></span>
             </div>
         </div>
         <?php if ((int)$reconciliationSummary['missing_count'] > 0
+            && !empty($reconciliationSummary['can_create_missing'])
             && Permissions::allows(Permissions::CREATE_CONNECTIONS)
             && Permissions::allows(Permissions::RECONCILE)): ?>
             <form method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/create-missing')) ?>">
@@ -337,7 +359,7 @@ foreach ($nodes as $node) {
 <div class="border rounded-4 p-3 mb-3">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 vpn-v2-order-heading">
         <div><span class="text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_id')) ?></span> <strong>#<?= $subscriptionId ?></strong></div>
-        <?= ProvisioningStatus::badge(ProvisioningStatus::subscriptionStatus($subscription)) ?>
+        <?= ProvisioningStatus::badge($displayStatus) ?>
     </div>
     <dl class="row g-2 mb-0 small">
         <div class="col-12 col-md-6 col-xl-3 text-break">
@@ -393,7 +415,7 @@ foreach ($nodes as $node) {
             <?= htmlSC((string)$subscription['last_error']) ?>
         </div>
     <?php endif; ?>
-    <details class="border-top small mt-2 pt-2">
+    <details class="border-top small mt-2 pt-2" id="vpnV2TechnicalDetails" data-vpn-v2-keep-open>
         <summary class="text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_technical')) ?></summary>
         <dl class="d-flex flex-wrap column-gap-3 row-gap-1 mt-2 mb-0">
             <div class="d-flex gap-2">
@@ -407,9 +429,13 @@ foreach ($nodes as $node) {
         </dl>
     </details>
 </div>
+</div>
 
+<div data-vpn-v2-subscription-refresh="usage">
 <?php require __DIR__ . '/partials/subscription-client-info.php'; ?>
+</div>
 
+<div data-vpn-v2-subscription-refresh="access">
 <?php if (!$deletionStarted): ?>
 <div class="border rounded-5 p-3 p-md-4 mb-4">
     <h2 class="h5 mb-3"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_access_title')) ?></h2>
@@ -465,7 +491,10 @@ foreach ($nodes as $node) {
         <div class="alert alert-info mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_access_pending')) ?></div>
     <?php endif; ?>
 </div>
+<?php endif; ?>
+</div>
 
+<?php if (!$deletionStarted): ?>
 <section class="border rounded-5 p-3 p-md-4 mb-4" id="vpnV2Dependencies">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3 vpn-v2-order-heading">
         <div>
@@ -847,8 +876,11 @@ foreach ($nodes as $node) {
 <?php endif; ?>
 
 <?php endif; ?>
+<div data-vpn-v2-subscription-refresh="connections">
 <?php if (count($reorderableNodes) > 1 && Permissions::allows(Permissions::MANAGE_SUBSCRIPTIONS)): ?>
-    <form class="border rounded-5 p-3 p-md-4 mb-4"
+    <details class="border rounded-4 p-3 mb-3" id="vpnV2ConnectionOrder" data-vpn-v2-keep-open>
+    <summary class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_connection_order_title')) ?></summary>
+    <form class="mt-3"
           method="post"
           action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/connections/order')) ?>"
           data-vpn-v2-connection-order>
@@ -856,7 +888,6 @@ foreach ($nodes as $node) {
         <input type="hidden" name="return_query" value="<?= htmlSC($returnQuery) ?>">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3 vpn-v2-order-heading">
             <div>
-                <h2 class="h5 mb-1"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_connection_order_title')) ?></h2>
                 <div class="small text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_connection_order_help')) ?></div>
             </div>
             <button class="btn btn-dark rounded-pill d-inline-flex align-items-center gap-2" type="submit">
@@ -897,27 +928,41 @@ foreach ($nodes as $node) {
             <?php endforeach; ?>
         </div>
     </form>
+    </details>
 <?php endif; ?>
 
+<?php
+$connectionTable = [
+    'columns' => [
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_field_sort_order')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_id')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_server')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_inbound')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_protocol')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_network')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_security')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_flow')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_status')],
+        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_actions'), 'class' => 'text-end'],
+    ],
+    'empty_text' => FireballPluginVpnManagerV2::t('vpn_manager_v2_empty_connections'),
+];
+?>
 <div class="border rounded-5 p-3 p-md-4">
     <h2 class="h5 mb-3"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_nodes_title')) ?></h2>
-    <?= view()->renderPartial('admin/partials/table', [
-        'columns' => [
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_field_sort_order')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_id')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_server')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_inbound')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_protocol')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_network')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_security')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_flow')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_status')],
-            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_actions'), 'class' => 'text-end'],
-        ],
-        'rows' => $rows,
-        'mobile_cards' => $mobileCards,
-        'empty_text' => FireballPluginVpnManagerV2::t('vpn_manager_v2_empty_connections'),
-    ]) ?>
+    <?= view()->renderPartial('admin/partials/table', $connectionTable + $connectionTables['current']) ?>
+    <?php if ($connectionTables['deleted']['rows'] !== []): ?>
+        <details class="border-top mt-3 pt-3" id="vpnV2ConnectionHistory" data-vpn-v2-keep-open>
+            <summary class="text-body-secondary small fw-semibold">
+                <?= htmlSC(sprintf(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscription_connection_history'), count($connectionTables['deleted']['rows']))) ?>
+            </summary>
+            <div class="mt-3">
+                <?= view()->renderPartial('admin/partials/table', $connectionTable + $connectionTables['deleted']) ?>
+            </div>
+        </details>
+    <?php endif; ?>
+</div>
+</div>
 </div>
 
 <?= view()->renderPartial('admin/shell_close') ?>

@@ -39,7 +39,10 @@ foreach ($connections as $connection) {
         [$userHtml . $userMetaHtml, $serverHtml, $inboundHtml, $badge, $lastSeenHtml, $subscriptionHtml])];
     $mobileCards[] = [
         'attributes' => $attributes,
-        'title' => ['html' => '<span class="d-flex flex-wrap align-items-center gap-2">' . $userHtml . $badge . '</span>' . $userMetaHtml],
+        'class' => 'fb-vpn-online-card',
+        'title' => ['html' => '<span class="d-flex justify-content-between align-items-start gap-2">'
+            . '<span class="min-w-0">' . $userHtml . $userMetaHtml . '</span>'
+            . '<span class="flex-shrink-0">' . $badge . '</span></span>'],
         'extra_fields' => [
             ['label' => $t('server'), 'html' => $serverHtml . '<span class="d-block small">' . $inboundHtml . '</span>'],
             ['label' => $t('last_seen'), 'html' => $lastSeenHtml],

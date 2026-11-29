@@ -207,12 +207,14 @@ class User
     public function findEditableUserById(int $id): array|false
     {
         $this->ensureUsersTableExists();
+        $phoneSelect = \App\Services\AuthIdentity::available() ? 'u.phone_normalized AS phone,' : '';
 
         return db()->query(
             "SELECT u.id,
                     u.name,
                     u.login,
                     u.email,
+                    {$phoneSelect}
                     u.avatar,
                     u.role,
                     u.locale,
@@ -343,6 +345,8 @@ class User
     public function getPaginatedUsers(array $options = []): array
     {
         $this->ensureUsersTableExists();
+        $hasPhone = \App\Services\AuthIdentity::available();
+        $phoneSelect = $hasPhone ? 'u.phone_normalized AS phone,' : '';
 
         $perPage = max(1, (int)($options['per_page'] ?? 15));
         $search = trim((string)($options['search'] ?? ''));
@@ -374,6 +378,10 @@ class User
             $where = "WHERE u.name LIKE ? OR u.login LIKE ? OR u.email LIKE ? OR u.role LIKE ?";
             $searchLike = '%' . $search . '%';
             $params = [$searchLike, $searchLike, $searchLike, $searchLike];
+            if ($hasPhone) {
+                $where .= ' OR u.phone_normalized LIKE ?';
+                $params[] = '%' . \App\Services\AuthIdentity::phoneSearch($search) . '%';
+            }
         }
 
         $total = (int)db()->query(
@@ -391,6 +399,7 @@ class User
                     u.name,
                     u.login,
                     u.email,
+                    {$phoneSelect}
                     u.avatar,
                     u.role,
                     u.locale,
@@ -610,6 +619,44 @@ class User
              WHERE id = ?",
             [$id]
         );
+    }
+
+    public function resetPasswordFromAdmin(array $target, string $password, int $actorId, string $reason): bool
+    {
+        $database = db();
+        $id = (int)$target['id'];
+        $now = date('Y-m-d H:i:s');
+
+        try {
+            if (!$database->beginTransaction()) {
+                return false;
+            }
+            $database->query(
+                "UPDATE {$this->usersTable}
+                 SET password = ?, session_version = COALESCE(session_version, 1) + 1
+                 WHERE id = ? AND role = ? AND role <> ? AND password = ?",
+                [password_hash($password, PASSWORD_DEFAULT), $id, $target['role'], self::ROLE_CREATOR, $target['password']]
+            );
+            if ($database->rowCount() !== 1) {
+                $database->rollBack();
+                return false;
+            }
+            if (\App\Services\UserSessionService::available()) {
+                $database->query('UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [$now, $id]);
+            }
+            $this->deletePasswordResetTokensForUser($id);
+            $this->deleteTwoFactorRecoveryTokensForUser($id);
+            (new SecurityLog())->record('admin_reset_password', 'success', $actorId, $id, $reason);
+            if (!$database->commit()) {
+                throw new \RuntimeException('transaction_commit_failed');
+            }
+            return true;
+        } catch (\Throwable) {
+            if ($database->inTransaction()) {
+                $database->rollBack();
+            }
+            return false;
+        }
     }
 
     public function markTwoFactorResetNotice(int $id): void

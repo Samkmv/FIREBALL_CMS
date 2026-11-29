@@ -6,6 +6,22 @@ $sortIndicator = static function (string $column) use ($sort, $direction): strin
 
     return strtolower((string)$direction) === 'asc' ? ' ↑' : ' ↓';
 };
+$identityHtml = static function (array $log, string $kind): string {
+    $login = trim((string)($log[$kind . '_login'] ?? ''));
+    if ($login === '') {
+        return '—';
+    }
+    $phone = trim((string)($log[$kind . '_phone'] ?? ''));
+    $id = (int)($log[$kind . '_user_id'] ?? 0);
+    $label = htmlSC($login);
+    if ($id > 0) {
+        $label = '<a class="text-body-emphasis text-decoration-underline text-break" href="' . htmlSC(base_href('/admin/users/edit/' . $id)) . '">' . $label . '</a>';
+    }
+    if ($phone !== '') {
+        $label .= '<span class="d-block small text-body-secondary" dir="ltr">' . htmlSC($phone) . '</span>';
+    }
+    return $label;
+};
 
 ob_start();
 ?>
@@ -32,7 +48,7 @@ ob_start();
     'actions' => $securityLogActions,
 ]) ?>
 
-    <div class="border rounded-5 p-3 p-md-4 admin-table-card" data-admin-table data-ajax-table="security-logs">
+    <div class="border rounded-5 p-3 p-md-4 admin-table-card" data-admin-table>
         <form method="get" class="position-relative mb-3" style="max-width: 280px" data-admin-table-form>
             <input type="hidden" name="sort" value="<?= htmlSC((string)($sort ?? '')) ?>">
             <input type="hidden" name="direction" value="<?= htmlSC((string)($direction ?? '')) ?>">
@@ -44,12 +60,13 @@ ob_start();
                 type="search"
                 name="search"
                 value="<?= htmlSC((string)($search ?? '')) ?>"
-                placeholder="<?= print_translation('admin_table_search_placeholder') ?>"
-                aria-label="<?= htmlSC(return_translation('admin_table_search_placeholder')) ?>"
+                placeholder="<?= htmlSC(return_translation('admin_security_logs_search_placeholder')) ?>"
+                aria-label="<?= htmlSC(return_translation('admin_security_logs_search_placeholder')) ?>"
                 autocomplete="off"
                 data-admin-table-search
             >
         </form>
+        <div data-ajax-table="security-logs" data-admin-table-results>
         <?php $mobileCards = []; ?>
         <?php ob_start(); ?>
             <colgroup>
@@ -81,8 +98,8 @@ ob_start();
                 <?php foreach ($logs as $log): ?>
                     <?php
                     $event = trim((string)($log['event'] ?? '')) ?: '—';
-                    $actor = trim((string)($log['actor_login'] ?? '')) ?: '—';
-                    $target = trim((string)($log['target_login'] ?? '')) ?: '—';
+                    $actor = $identityHtml($log, 'actor');
+                    $target = $identityHtml($log, 'target');
                     $result = strtolower(trim((string)($log['result'] ?? ''))) ?: 'unknown';
                     $eventLabel = \App\Services\SecurityLogPresenter::event($event);
                     $resultLabel = \App\Services\SecurityLogPresenter::result($result);
@@ -100,9 +117,9 @@ ob_start();
                     $mobileCards[] = [
                         'id' => (int)($log['id'] ?? 0),
                         'title' => $eventLabel,
-                        'slug' => $actor,
+                        'slug' => ['html' => $actor],
                         'slug_label' => return_translation('admin_security_log_actor'),
-                        'category' => $target,
+                        'category' => ['html' => $target],
                         'category_label' => return_translation('admin_security_log_target'),
                         'author' => $ipAddress,
                         'author_label' => 'IP',
@@ -128,8 +145,8 @@ ob_start();
                     <tr>
                         <th class="text-body-secondary fw-normal" scope="row">#<?= (int)($log['id'] ?? 0) ?></th>
                         <td class="fw-medium admin-security-log-table__event"><?= htmlSC($eventLabel) ?></td>
-                        <td><?= htmlSC($actor) ?></td>
-                        <td><?= htmlSC($target) ?></td>
+                        <td><?= $actor ?></td>
+                        <td><?= $target ?></td>
                         <td><span class="badge fs-xs rounded-pill <?= htmlSC($resultClass) ?>"><?= htmlSC($resultLabel) ?></span></td>
                         <td><?= $reasonHtml ?></td>
                         <td><?= htmlSC($ipAddress) ?></td>
@@ -150,6 +167,7 @@ ob_start();
             'total' => (int)$total,
             'pagination' => $pagination,
         ]) ?>
+        </div>
     </div>
 
 <?= view()->renderPartial('admin/shell_close') ?>

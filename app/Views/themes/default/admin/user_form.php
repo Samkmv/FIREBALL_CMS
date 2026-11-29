@@ -14,6 +14,9 @@ $deleteBlockedMessage = $isCurrentUser
 ?>
 <?php ob_start(); ?>
 <a class="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-2" href="<?= base_href('/admin/users') ?>"><i class="ci-arrow-left"></i><?= print_translation('admin_btn_back') ?></a>
+<?php if (!empty($can_reset_password)): ?>
+    <a class="btn btn-outline-danger rounded-pill d-inline-flex align-items-center gap-2" href="<?= htmlSC(base_href('/admin/users/reset-password/' . (int)$user_item['id'])) ?>"><i class="ci-lock" aria-hidden="true"></i><?= print_translation('admin_password_reset_title') ?></a>
+<?php endif; ?>
 <?php $adminPageActions = ob_get_clean(); ?>
 <?= view()->renderPartial('admin/shell_open', [
     'title' => return_translation($isEdit ? 'admin_user_edit_heading' : 'admin_user_create_heading'),
@@ -73,6 +76,12 @@ $deleteBlockedMessage = $isCurrentUser
                     <?php endif; ?>
                     <?= get_errors('role') ?>
                 </div>
+                <?php if ($isEdit): ?>
+                    <div class="col-12">
+                        <label class="form-label" for="admin-user-phone"><?= print_translation('auth_identifier_phone') ?></label>
+                        <input class="form-control" type="tel" id="admin-user-phone" value="<?= htmlSC($user_item['phone'] ?? '—') ?>" readonly>
+                    </div>
+                <?php endif; ?>
                 <div class="col-md-6">
                     <?= view()->renderPartial('incs/password_field', [
                         'id' => 'admin-user-password',

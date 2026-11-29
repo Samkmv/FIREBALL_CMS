@@ -11,7 +11,7 @@ final class SecurityLogPresenter
         'two_factor_email_recovery_complete', 'password_reset_request',
         'password_reset_complete', 'registration', 'email_verification',
         'two_factor_enabled', 'two_factor_recovery_codes_created',
-        'two_factor_disabled', 'profile_identity_update', 'admin_reset_2fa',
+        'two_factor_disabled', 'profile_identity_update', 'admin_reset_2fa', 'admin_reset_password',
     ];
     public const RESULTS = ['success', 'failed', 'error', 'denied', 'warning', 'unknown'];
     public const REASONS = [
@@ -22,7 +22,7 @@ final class SecurityLogPresenter
         'verification_storage_failed', 'verification_mail_failed', 'verification_sent',
         'verification_completed', 'verification_conflict_or_storage_failed',
         'email_not_verified', 'verification_code_invalid', 'verification_code_attempts_exhausted',
-        'permission_denied', 'password_failed', '2fa_failed', 'csrf_invalid',
+        'permission_denied', 'password_failed', '2fa_failed', 'csrf_invalid', 'rate_limited',
     ];
     private const STAGES = ['begin', 'lookup', 'claim', 'password', 'sessions', 'consume', 'commit'];
 

@@ -99,7 +99,6 @@ $menuGroups = [
                 'badge_title' => $pluginUpdateBadgeTitle,
                 'order' => 20,
             ],
-            ['href' => base_href('/admin/plugins/catalog'), 'label' => return_translation('admin_plugin_marketplace_title'), 'icon' => 'ci-package', 'order' => 25],
         ],
     ],
     'applications' => [

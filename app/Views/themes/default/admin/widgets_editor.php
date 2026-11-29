@@ -9,12 +9,11 @@ $catalogTypes = $manager->types->all();
 // Put installable extensions before the built-in required widgets.
 uasort($catalogTypes, static fn(array $a, array $b): int => $a['system'] <=> $b['system']);
 ?>
-<section id="widget-installed" data-widget-panel="installed">
-    <div class="widget-section-heading"><div><h2><?= htmlSC(return_translation('widgets_installed')) ?> <span class="widget-total"><?= count($snapshot['instances']) ?></span></h2><p><?= htmlSC(return_translation('widgets_compact_hint')) ?></p></div><button type="button" class="btn btn-primary btn-sm" data-widget-view="catalog"><i class="ci-plus" aria-hidden="true"></i><?= htmlSC(return_translation('widgets_add')) ?></button></div>
+<section id="widget-installed" data-widget-panel="installed" aria-labelledby="widget-view-installed">
     <div class="widget-areas">
     <?php foreach ($areas as $area): ?>
         <section class="widget-area-card" data-widget-area-section>
-            <div class="widget-area-heading"><i class="ci-sidebar" aria-hidden="true"></i><h3 class="h6 mb-0"><?= htmlSC(return_translation($area['label'])) ?></h3></div>
+            <div class="widget-area-heading"><i class="ci-sidebar" aria-hidden="true"></i><h2><?= htmlSC(return_translation($area['label'])) ?></h2></div>
             <div class="vstack gap-2 widget-dropzone" data-widget-area="<?= htmlSC($area['id']) ?>">
                 <?php foreach ($snapshot['instances'] as $instance): ?>
                     <?php if ($instance['area'] === $area['id']): ?>
@@ -28,8 +27,8 @@ uasort($catalogTypes, static fn(array $a, array $b): int => $a['system'] <=> $b[
     </div>
     <p class="widget-editor-hint"><i class="ci-info" aria-hidden="true"></i><span><?= htmlSC(return_translation('widgets_move_hint')) ?></span></p>
 </section>
-<section id="widget-catalog" data-widget-panel="catalog" hidden>
-    <div class="widget-section-heading"><div><h2><?= htmlSC(return_translation('widgets_catalog')) ?> <span class="widget-total"><?= count($manager->types->all()) ?></span></h2><p><?= htmlSC(return_translation('widgets_catalog_hint')) ?></p></div></div>
+<section id="widget-catalog" data-widget-panel="catalog" aria-labelledby="widget-view-catalog" hidden>
+    <p class="widget-catalog-hint"><?= htmlSC(return_translation('widgets_catalog_hint')) ?></p>
     <div class="widget-catalog-grid">
     <?php foreach ($catalogTypes as $type): ?>
         <?php
@@ -40,7 +39,7 @@ uasort($catalogTypes, static fn(array $a, array $b): int => $a['system'] <=> $b[
         ?>
         <article class="widget-catalog-card" data-widget-catalog-item data-widget-category-id="<?= htmlSC($type['category']) ?>" data-widget-search-text="<?= htmlSC(implode(' ', [return_translation($type['label']), $type['id'], $categoryLabel, $description])) ?>">
             <div class="widget-catalog-card-heading"><span class="widget-type-icon"><i class="<?= htmlSC($type['icon']) ?>" aria-hidden="true"></i></span><span class="widget-badge"><?= htmlSC($categoryLabel) ?></span></div>
-            <h3><?= htmlSC(return_translation($type['label'])) ?></h3>
+            <h2><?= htmlSC(return_translation($type['label'])) ?></h2>
             <p class="widget-catalog-description"><?= htmlSC($description) ?></p>
             <div class="widget-catalog-footer">
                 <?php if ($type['system']): ?>

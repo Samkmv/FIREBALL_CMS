@@ -131,17 +131,23 @@ $actions .= '<a class="btn btn-primary d-inline-flex align-items-center gap-2" h
                          data-enabled="<?= $enabled ? '1' : '0' ?>"
                          data-issue-id="vpnV2PanelIssue<?= $serverId ?>"
                          data-url="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/servers/' . $serverId . '/metrics')) ?>">
-                    <summary class="fb-vpn-metrics-summary fb-vpn-server-summary">
-                        <strong class="fb-vpn-metrics-name"><?= htmlSC((string)$server['name']) ?></strong>
-                        <span class="fb-vpn-server-status d-flex flex-wrap gap-1">
-                            <span class="badge rounded-pill <?= $badgeClass ?>" data-vpn-v2-server-status aria-live="polite"><?= $t('status_' . $serverStatus) ?></span>
-                            <?php if ($enabled && !empty($server['maintenance_mode'])): ?>
-                                <span class="badge rounded-pill text-bg-warning"><?= $t('subscription_notice_maintenance') ?></span>
-                            <?php endif; ?>
+                    <summary class="fb-vpn-metrics-summary fb-vpn-server-summary d-flex align-items-center gap-2">
+                        <span class="flex-grow-1 min-w-0">
+                            <span class="d-flex align-items-center gap-2">
+                                <strong class="text-truncate" title="<?= htmlSC((string)$server['name']) ?>"><?= htmlSC((string)$server['name']) ?></strong>
+                                <span class="fb-vpn-server-status d-flex flex-wrap flex-shrink-0 gap-1">
+                                    <span class="badge rounded-pill <?= $badgeClass ?>" data-vpn-v2-server-status aria-live="polite"><?= $t('status_' . $serverStatus) ?></span>
+                                    <?php if ($enabled && !empty($server['maintenance_mode'])): ?>
+                                        <span class="badge rounded-pill text-bg-warning"><?= $t('subscription_notice_maintenance') ?></span>
+                                    <?php endif; ?>
+                                </span>
+                            </span>
+                            <span class="d-flex flex-wrap column-gap-3 row-gap-1 small text-body-secondary mt-1">
+                                <span class="text-nowrap"><?= $t('overview_cpu') ?> <strong class="text-body-emphasis" data-vpn-v2-metric="cpu-value">—</strong></span>
+                                <span class="text-nowrap"><?= $t('overview_memory') ?> <strong class="text-body-emphasis" data-vpn-v2-metric="memory-value">—</strong></span>
+                            </span>
                         </span>
-                        <span class="small text-body-secondary"><?= $t('overview_cpu') ?> <strong class="text-body-emphasis" data-vpn-v2-metric="cpu-value">—</strong></span>
-                        <span class="small text-body-secondary"><?= $t('overview_memory') ?> <strong class="text-body-emphasis" data-vpn-v2-metric="memory-value">—</strong></span>
-                        <i class="ci-chevron-down fb-vpn-server-chevron text-body-secondary" aria-hidden="true"></i>
+                        <i class="ci-chevron-down fb-vpn-server-chevron flex-shrink-0 text-body-secondary" aria-hidden="true"></i>
                     </summary>
                     <div class="pb-3 pt-1">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">

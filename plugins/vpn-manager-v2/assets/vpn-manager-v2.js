@@ -312,25 +312,42 @@
             'The result is unknown. Check Operations before starting it again.'));
     }
 
-    async function refreshOperationsTable(container) {
-        var table = document.querySelector('[data-vpn-v2-operations-table]');
-        if (!table) return;
+    async function refreshOperationView(container, subscriptionUpdated) {
+        var selector = subscriptionUpdated
+            ? '[data-vpn-v2-subscription-refresh]'
+            : '[data-vpn-v2-operations-table]';
+        var regions = Array.from(document.querySelectorAll(selector));
+        if (!regions.length) return;
         var controller = new AbortController();
         var timeout = window.setTimeout(function () { controller.abort(); }, 15000);
         try {
-            // Reuse the authenticated CMS view, preserving its pagination, CSRF and action markup.
             var response = await fetch(window.location.href, {credentials: 'same-origin', cache: 'no-store',
                 headers: {'Accept': 'text/html'}, signal: controller.signal});
-            if (!response.ok || new URL(response.url).pathname !== window.location.pathname) throw new Error('table_refresh_failed');
+            if (!response.ok || response.redirected) throw new Error('operation_refresh_failed');
             var page = new DOMParser().parseFromString(await response.text(), 'text/html');
-            var next = page.querySelector('[data-vpn-v2-operations-table]');
-            if (!next) throw new Error('table_refresh_failed');
-            table.replaceWith(document.importNode(next, true));
+            var nextRegions = Array.from(page.querySelectorAll(selector));
+            var replacements = regions.map(function (region) {
+                return nextRegions.find(function (next) {
+                    return next.dataset.vpnV2SubscriptionRefresh === region.dataset.vpnV2SubscriptionRefresh;
+                });
+            });
+            if (replacements.some(function (next) { return !next; })) throw new Error('operation_refresh_failed');
+            regions.forEach(function (region, index) {
+                var next = document.importNode(replacements[index], true);
+                next.querySelectorAll('[data-vpn-v2-keep-open]').forEach(function (details) {
+                    var previous = region.querySelector('#' + details.id);
+                    if (previous) details.open = previous.open;
+                });
+                region.replaceWith(next);
+                next.querySelectorAll('[data-vpn-v2-connection-order]').forEach(setupConnectionOrder);
+                next.querySelectorAll('[data-vpn-v2-client-inspect]').forEach(setupClientInspection);
+                next.querySelectorAll('[data-vpn-v2-client-traffic-refresh]').forEach(setupServerTraffic);
+            });
         } catch (error) {
-            // Keep the operation result even if the separate read-only table refresh fails.
             var notice = document.createElement('div');
             notice.className = 'alert alert-warning rounded-4';
-            notice.textContent = operationMessage(container, 'data-vpn-v2-operation-refresh-failed',
+            notice.textContent = operationMessage(container, subscriptionUpdated
+                ? 'data-vpn-v2-subscription-refresh-failed' : 'data-vpn-v2-operation-refresh-failed',
                 'The result was received, but the table could not be refreshed. Refresh the page manually.');
             if (container) container.append(notice);
         } finally {
@@ -424,6 +441,8 @@
             var originalChildren = button ? Array.from(button.childNodes) : [];
             var originalWidth = button ? button.style.minWidth : '';
             var loading = operationMessage(container, 'data-vpn-v2-operation-loading', 'Processing…');
+            var refreshSubscription = false;
+            var restoreFocus = button === document.activeElement;
             busy = true;
             controls.forEach(function (control) { control.element.disabled = true; });
             if (container) container.setAttribute('aria-busy', 'true');
@@ -447,7 +466,8 @@
                 if (!response.ok) throw new Error(data.error || 'operation_failed');
                 if (!data.status) throw new Error('operation_unknown');
                 operationResult(container, data, false);
-                if (data.progress_url && operationIsWaiting(data)) await pollOperation(data.progress_url, container);
+                if (data.progress_url && operationIsWaiting(data)) data = await pollOperation(data.progress_url, container);
+                refreshSubscription = form.hasAttribute('data-vpn-v2-sync-subscription') && !operationIsWaiting(data);
             } catch (error) {
                 var fallback = operationMessage(
                     container,
@@ -463,7 +483,7 @@
                     'data-vpn-v2-operation-unknown', 'The result is unknown. Check Operations before starting it again.');
                 showOperationStatus(container, 'danger', message);
             } finally {
-                await refreshOperationsTable(container);
+                await refreshOperationView(container, refreshSubscription);
                 controls.forEach(function (control) { control.element.disabled = control.disabled; });
                 if (button) {
                     button.replaceChildren.apply(button, originalChildren);
@@ -472,6 +492,9 @@
                 }
                 if (container) container.removeAttribute('aria-busy');
                 if (table) table.removeAttribute('aria-busy');
+                if (refreshSubscription && restoreFocus && document.activeElement === document.body) {
+                    document.querySelector('[data-vpn-v2-sync-subscription] button')?.focus({preventScroll: true});
+                }
                 busy = false;
             }
         });

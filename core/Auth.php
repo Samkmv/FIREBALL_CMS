@@ -32,9 +32,11 @@ class Auth
 
     /**
      * Validates credentials without creating an authenticated session.
+     * The matched account ID is available to server-side audit logging on failure.
      */
-    public static function validateCredentials(array $credentials, bool $allowUnverified = false): array|false
+    public static function validateCredentials(array $credentials, bool $allowUnverified = false, ?int &$matchedUserId = null): array|false
     {
+        $matchedUserId = null;
         $password = (string)($credentials['password'] ?? '');
         unset($credentials['password']);
         $field = array_key_first($credentials);
@@ -46,6 +48,7 @@ class Auth
         if (!$user) {
             return false;
         }
+        $matchedUserId = (int)$user['id'];
 
         if (!password_verify($password, $user['password'])) {
             return false;

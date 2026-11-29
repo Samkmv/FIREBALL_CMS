@@ -225,6 +225,8 @@ $app->router->post('/admin/users/create', [AdminController::class, 'userForm'])-
 $app->router->get('/admin/users/edit/(?P<id>\d+)/?', [AdminController::class, 'userForm'])->middleware(['auth', 'admin']);
 $app->router->post('/admin/users/edit/(?P<id>\d+)/?', [AdminController::class, 'userForm'])->middleware(['auth', 'admin']);
 $app->router->post('/admin/users/reset-2fa', [AdminController::class, 'resetUserTwoFactor'])->middleware(['auth', 'admin']);
+$app->router->get('/admin/users/reset-password/(?P<id>\d+)/?', [AdminController::class, 'resetUserPassword'])->middleware(['auth', 'admin']);
+$app->router->post('/admin/users/reset-password/(?P<id>\d+)/?', [AdminController::class, 'resetUserPassword'])->middleware(['auth', 'admin']);
 $app->router->post('/admin/users/delete', [AdminController::class, 'userDelete'])->middleware(['auth', 'admin']);
 $app->router->get('/admin/roles', [AdminController::class, 'roles'])->middleware(['auth', 'admin']);
 $app->router->get('/admin/roles/create', [AdminController::class, 'roleForm'])->middleware(['auth', 'admin', 'creator']);

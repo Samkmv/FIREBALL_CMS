@@ -45,16 +45,16 @@
 }
 
 .fb-vpn-server-summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) repeat(2, minmax(0, .65fr)) auto;
-    align-items: center;
-    gap: .375rem .75rem;
     padding-block: .625rem;
     list-style: none;
 }
 
 .fb-vpn-server-summary::-webkit-details-marker {
     display: none;
+}
+
+.fb-vpn-server-status {
+    max-width: 65%;
 }
 
 .fb-vpn-server-status .badge {
@@ -67,26 +67,16 @@
     font-variant-numeric: tabular-nums;
 }
 
-.fb-vpn-server-summary .fb-vpn-server-chevron {
-    grid-column: -2;
-}
-
 details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
     transform: rotate(180deg);
 }
 
-.fb-vpn-metrics-name {
-    overflow-wrap: anywhere;
+.fb-vpn-online-card .d-flex:has(> .admin-mobile-table-card__title) {
+    flex: 1 1 0%;
 }
 
-@media (max-width: 767.98px) {
-    .fb-vpn-server-summary {
-        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-    }
-
-    .fb-vpn-server-summary .fb-vpn-server-chevron {
-        grid-row: 1 / span 2;
-    }
+.fb-vpn-online-card .admin-mobile-table-card__title {
+    width: 100%;
 }
 
 @media (max-width: 575.98px) {

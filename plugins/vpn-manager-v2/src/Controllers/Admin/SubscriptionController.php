@@ -221,23 +221,23 @@ final class SubscriptionController
         $nodes = $repository->nodesForSubscription((int)$subscription['id']);
         $missing = $reconciler->findMissingNodes((int)$subscription['id']);
         $obsolete = $reconciler->findObsoleteNodes((int)$subscription['id']);
-        $planCount = count($planRepository->activePlanNodes((int)$subscription['plan_id']));
-        // FIREBALL_VPN_REPAIR_V2: active-counter
-        // "Active" means exactly active. Disabled clients still physically
-        // exist on 3x-ui and therefore must not inflate the missing count.
-        $activeCount = count(array_filter(
-            $nodes,
-            static fn(array $node): bool => (string)$node['status'] === 'active'
-        ));
-        $presentCount = count(array_filter(
-            $nodes,
-            static fn(array $node): bool => in_array(
-                (string)$node['status'],
-                ['active', 'disabled'],
-                true
-            )
-        ));
-        $missingCount = max(count($missing), max(0, $planCount - $presentCount));
+        $nodeKey = static fn(array $node): string => (int)$node['server_id'] . ':' . (int)$node['inbound_id'];
+        $planNodes = $planRepository->activePlanNodes((int)$subscription['plan_id']);
+        $targets = array_fill_keys(array_map($nodeKey, $planNodes), true);
+        $present = $active = [];
+        foreach ($nodes as $node) {
+            $key = $nodeKey($node);
+            if (!isset($targets[$key]) || !empty($node['is_obsolete'])) {
+                continue;
+            }
+            if (in_array($node['status'], ['active', 'disabled'], true)) {
+                $present[$key] = true;
+            }
+            if ($node['status'] === 'active') {
+                $active[$key] = true;
+            }
+        }
+        $missingCount = count($targets) - count($present);
         $dependencies->recalculateEffectiveStatuses((int)$subscription['id']);
         $itemRepository = new SubscriptionItemRepository();
         $externalSources = new ExternalVpnSourceService();
@@ -266,13 +266,12 @@ final class SubscriptionController
             'subscription' => $subscription,
             'nodes' => $nodes,
             'reconciliationSummary' => [
-                'plan_count' => $planCount,
-                'created_count' => $activeCount,
-                'present_count' => $presentCount,
+                'plan_count' => count($targets),
+                'created_count' => count($active),
                 'missing_count' => $missingCount,
+                'can_create_missing' => $missing !== [],
                 'obsolete_count' => count($obsolete),
                 'matches' => $missingCount === 0 && $obsolete === [],
-                'checked_at' => date('Y-m-d H:i:s'),
             ],
             'subscriptionUrl' => $subscriptionUrl,
             'linkFingerprint' => $linkFingerprint,

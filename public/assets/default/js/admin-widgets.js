@@ -7,6 +7,7 @@
     const deleteForm = root.querySelector('[data-widget-delete-form]');
     const search = root.querySelector('[data-widget-search]');
     const categoryFilter = root.querySelector('[data-widget-category]');
+    const openCatalog = root.querySelector('[data-widget-open-catalog]');
     let activeView = 'installed';
     const hasFilters = () => Boolean(search.value.trim() || categoryFilter.value);
     const applyFilters = () => {
@@ -24,6 +25,8 @@
         root.querySelectorAll('.widget-view-switch [data-widget-view]').forEach(button => {
             button.setAttribute('aria-pressed', String(button.dataset.widgetView === activeView));
         });
+        openCatalog.hidden = activeView === 'catalog';
+        content.querySelector('.widget-editor-hint').hidden = hasFilters();
         content.querySelector('[data-widget-no-results]').hidden = count > 0 || !hasFilters();
         const resultCount = content.querySelector('[data-widget-result-count]');
         resultCount.textContent = `${resultCount.dataset.label} ${count}`;
@@ -254,6 +257,11 @@
         if (busy) return;
         const button = event.target.closest('button');
         if (!button) return;
+        if (button === openCatalog) {
+            showView('catalog');
+            root.querySelector('#widget-view-catalog').focus();
+            return;
+        }
         if (button.hasAttribute('data-widget-view')) { showView(button.dataset.widgetView); return; }
         if (button.hasAttribute('data-widget-reset')) {
             search.value = ''; categoryFilter.value = ''; applyFilters(); search.focus(); return;

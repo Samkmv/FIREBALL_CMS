@@ -32,6 +32,15 @@ final class AuthIdentity
         return in_array('email_verification_required', SchemaManifest::columns('users'), true);
     }
 
+    public static function phoneSearch(string $query): string
+    {
+        try {
+            return self::phone($query) ?? $query;
+        } catch (\InvalidArgumentException) {
+            return $query;
+        }
+    }
+
     /** One identifier can never resolve to different accounts, even in legacy data. */
     public static function findForLogin(string $identifier, ?array $policy = null): array|false
     {

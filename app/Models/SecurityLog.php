@@ -4,6 +4,7 @@ namespace App\Models;
 
 use FBL\Pagination;
 use App\Services\SecurityLogPresenter;
+use App\Services\AuthIdentity;
 
 class SecurityLog
 {
@@ -83,11 +84,18 @@ class SecurityLog
         $params = [];
         $joins = 'LEFT JOIN users actor ON actor.id = sl.actor_user_id
              LEFT JOIN users target ON target.id = sl.target_user_id';
+        $hasPhone = AuthIdentity::available();
+        $phoneSelect = $hasPhone ? ', actor.phone_normalized AS actor_phone, target.phone_normalized AS target_phone' : '';
 
         if ($search !== '') {
             $where = 'WHERE sl.event LIKE ? OR sl.result LIKE ? OR sl.reason LIKE ? OR sl.ip_address LIKE ? OR actor.login LIKE ? OR target.login LIKE ?';
             $like = '%' . $search . '%';
             $params = [$like, $like, $like, $like, $like, $like];
+            if ($hasPhone) {
+                $where .= ' OR actor.phone_normalized LIKE ? OR target.phone_normalized LIKE ?';
+                $phoneLike = '%' . AuthIdentity::phoneSearch($search) . '%';
+                array_push($params, $phoneLike, $phoneLike);
+            }
             foreach (SecurityLogPresenter::matchingCodes($search) as $kind => $codes) {
                 foreach ($codes as $code) {
                     if ($kind === 'reason') {
@@ -106,7 +114,7 @@ class SecurityLog
         $pagination = new Pagination($total, $perPage);
         $offset = $pagination->getOffset();
         $items = db()->query(
-            "SELECT sl.*, actor.login AS actor_login, target.login AS target_login
+            "SELECT sl.*, actor.login AS actor_login, target.login AS target_login{$phoneSelect}
              FROM {$this->table} sl
              {$joins}
              {$where}

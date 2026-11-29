@@ -26,6 +26,7 @@ use App\Widgets\Menu\Menu;
 use FBL\Auth;
 use FBL\File;
 use FBL\Markdown;
+use FBL\RateLimiter;
 use FBL\Theme;
 
 /**
@@ -879,7 +880,80 @@ class AdminController extends BaseController
             'user_item' => $user,
             'roles' => $this->users->getRoles(),
             'is_edit' => $isEdit,
+            'can_reset_password' => $isEdit && $this->canManageUserRecovery(get_user() ?: [], $user),
         ]);
+    }
+
+    public function resetUserPassword(): string
+    {
+        $this->requireAdminAccess();
+        header('Cache-Control: no-store, private');
+        $id = (int)get_route_param('id', 0);
+        $actor = $this->users->findById((int)(get_user()['id'] ?? 0));
+        $target = $this->users->findById($id);
+        if (!$target || !$actor || !$this->canManageUserRecovery($actor, $target)) {
+            if (request()->isPost() && $target && $actor) {
+                $this->securityLogs->record('admin_reset_password', 'denied', (int)$actor['id'], $id, 'permission_denied');
+            }
+            abort(return_translation('error_403_message'), 403);
+        }
+
+        // Tying confirmation to the existing hash stops a repeated POST from issuing another password.
+        $confirmation = hash_hmac('sha256', $id . ':' . $target['password'], (string)session()->get('needCSRFToken', ''));
+        $requiresCode = $this->users->hasTwoFactorEnabled($actor);
+        $action = base_href('/admin/users/reset-password/' . $id);
+        $data = [
+            'title' => return_translation('admin_password_reset_title'),
+            'user_item' => ['id' => $id, 'name' => $target['name']],
+            'action' => $action,
+            'confirmation' => $confirmation,
+            'requires_code' => $requiresCode,
+        ];
+        if (!request()->isPost()) {
+            return view('admin/user_password_reset', $data);
+        }
+
+        $postedConfirmation = request()->post('confirmation');
+        if (!is_string($postedConfirmation) || !hash_equals($confirmation, $postedConfirmation)) {
+            session()->setFlash('warning', return_translation('admin_password_reset_form_expired'));
+            response()->redirect(base_href('/admin/users/edit/' . $id));
+        }
+
+        $actorId = (int)$actor['id'];
+        $reason = request()->post('reason');
+        $reason = is_string($reason) ? trim($reason) : '';
+        $adminPassword = request()->post('admin_password');
+        $adminCode = request()->post('admin_2fa_code');
+        $throttleKey = 'admin.reset-password.' . $actorId;
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            session()->setFlash('error', return_translation('admin_password_reset_reason_required'));
+            response()->redirect($action);
+        }
+        if (!RateLimiter::attempt($throttleKey, 5, 900)) {
+            $this->securityLogs->record('admin_reset_password', 'denied', $actorId, $id, 'rate_limited');
+            session()->setFlash('error', return_translation('auth_login_rate_limited'));
+            response()->redirect($action);
+        }
+        if (!is_string($adminPassword) || !password_verify($adminPassword, (string)$actor['password'])) {
+            $this->securityLogs->record('admin_reset_password', 'failed', $actorId, $id, 'password_failed');
+            session()->setFlash('error', return_translation('admin_2fa_reset_password_invalid'));
+            response()->redirect($action);
+        }
+        if ($requiresCode && (!is_string($adminCode) || !$this->users->verifyTwoFactorCode($actor, trim($adminCode)))) {
+            $this->securityLogs->record('admin_reset_password', 'failed', $actorId, $id, '2fa_failed');
+            session()->setFlash('error', return_translation('admin_2fa_reset_code_invalid'));
+            response()->redirect($action);
+        }
+        RateLimiter::clear($throttleKey);
+
+        $password = 'Fb9!' . bin2hex(random_bytes(12));
+        if (!$this->users->resetPasswordFromAdmin($target, $password, $actorId, $reason)) {
+            $this->securityLogs->record('admin_reset_password', 'failed', $actorId, $id, 'storage_failure');
+            session()->setFlash('error', return_translation('admin_password_reset_failed'));
+            response()->redirect($action);
+        }
+
+        return view('admin/user_password_reset', $data + ['new_password' => $password]);
     }
 
     /**
@@ -935,7 +1009,7 @@ class AdminController extends BaseController
             response()->redirect($redirect);
         }
 
-        if (!$this->siteSettingEnabled('allow_admin_reset_user_2fa') || !$this->canResetUserTwoFactor($actorUser, $targetUser)) {
+        if (!$this->siteSettingEnabled('allow_admin_reset_user_2fa') || !$this->canManageUserRecovery($actorUser, $targetUser)) {
             $this->securityLogs->record('admin_reset_2fa', 'denied', (int)$actorUser['id'], (int)$targetUser['id'], 'permission_denied');
             session()->setFlash('error', return_translation('admin_2fa_reset_denied'));
             response()->redirect($redirect);
@@ -1022,7 +1096,7 @@ class AdminController extends BaseController
         return $this->siteSettings->get($key, '1') === '1';
     }
 
-    protected function canResetUserTwoFactor(array $actorUser, array $targetUser): bool
+    protected function canManageUserRecovery(array $actorUser, array $targetUser): bool
     {
         $actorId = (int)($actorUser['id'] ?? 0);
         $targetId = (int)($targetUser['id'] ?? 0);

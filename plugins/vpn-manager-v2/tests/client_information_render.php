@@ -80,6 +80,19 @@ if (in_array('--plan-external', $argv, true)) {
         'is_enabled' => 1, 'sync_status' => 'synced', 'last_sync_at' => '2026-10-07 12:00:00', 'last_error' => null,
     ]];
 }
+if (in_array('--sync-before', $argv, true) || in_array('--sync-after', $argv, true)) {
+    $before = in_array('--sync-before', $argv, true);
+    $subscription['expires_at'] = null;
+    $subscription['status'] = $before ? 'partial_sync' : 'active';
+    $subscription['last_error'] = $before ? 'Не удалось подключиться к 3x-ui.' : null;
+    $nodes[] = array_replace($nodes[0], ['id' => 8, 'server_name' => 'Второй сервер', 'server_id' => 2,
+        'status' => $before ? 'sync_error' : 'active', 'last_error' => $subscription['last_error']]);
+    $nodes[] = array_replace($nodes[0], ['id' => 9, 'server_name' => 'Старый сервер', 'server_id' => 3,
+        'status' => 'deleted', 'is_obsolete' => 1]);
+    $reconciliationSummary = ['plan_count' => 2, 'created_count' => $before ? 1 : 2,
+        'missing_count' => $before ? 1 : 0, 'obsolete_count' => 0, 'matches' => !$before,
+        'can_create_missing' => $before];
+}
 ob_start();
 if (in_array('--connection', $argv, true)) {
     $connection = array_replace($subscription, $nodes[0], [

@@ -146,7 +146,7 @@ $renderActions = static function (array $item) use ($canManageUsers, $allowAdmin
             <input type="hidden" name="direction" value="<?= htmlSC((string)($direction ?? '')) ?>">
             <input type="hidden" name="page" value="1">
             <i class="ci-search position-absolute top-50 start-0 translate-middle-y ms-3"></i>
-            <input type="search" name="search" value="<?= htmlSC((string)($search ?? '')) ?>" class="table-search form-control form-icon-start" placeholder="<?= print_translation('admin_table_search_placeholder') ?>" autocomplete="off" data-admin-table-search>
+            <input type="search" name="search" value="<?= htmlSC((string)($search ?? '')) ?>" class="table-search form-control form-icon-start" placeholder="<?= htmlSC(return_translation('admin_users_search_placeholder')) ?>" aria-label="<?= htmlSC(return_translation('admin_users_search_placeholder')) ?>" autocomplete="off" data-admin-table-search>
         </form>
 
         <div data-ajax-table="users" data-admin-table-results>
@@ -160,7 +160,7 @@ $renderActions = static function (array $item) use ($canManageUsers, $allowAdmin
                     <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= admin_table_sort_url('id', (string)$sort, (string)$direction) ?>">#<?= $sortIndicator('id') ?></a></th>
                     <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= admin_table_sort_url('name', (string)$sort, (string)$direction) ?>"><?= print_translation('admin_users_col_name') ?><?= $sortIndicator('name') ?></a></th>
                     <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= admin_table_sort_url('login', (string)$sort, (string)$direction) ?>"><?= print_translation('admin_users_col_login') ?><?= $sortIndicator('login') ?></a></th>
-                    <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= admin_table_sort_url('email', (string)$sort, (string)$direction) ?>"><?= print_translation('admin_users_col_email') ?><?= $sortIndicator('email') ?></a></th>
+                    <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= admin_table_sort_url('email', (string)$sort, (string)$direction) ?>"><?= print_translation('admin_users_col_email') ?><?= $sortIndicator('email') ?></a><span class="d-block small text-body-secondary fw-normal"><?= print_translation('auth_identifier_phone') ?></span></th>
                     <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= admin_table_sort_url('role', (string)$sort, (string)$direction) ?>"><?= print_translation('admin_users_col_role') ?><?= $sortIndicator('role') ?></a></th>
                     <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= $onlineSortUrl ?>"><?= print_translation('admin_users_col_online') ?><?= $sortIndicator('online') ?></a></th>
                     <th scope="col"><a class="btn fs-base fw-semibold text-dark-emphasis text-decoration-none p-0" href="<?= admin_table_sort_url('created_at', (string)$sort, (string)$direction) ?>"><?= print_translation('admin_users_col_created_at') ?><?= $sortIndicator('created_at') ?></a></th>
@@ -199,6 +199,10 @@ $renderActions = static function (array $item) use ($canManageUsers, $allowAdmin
                             'actions' => $actionsHtml,
                             'extra_fields' => [
                                 [
+                                    'label' => return_translation('auth_identifier_phone'),
+                                    'value' => $item['phone'] ?? '',
+                                ],
+                                [
                                     'label' => return_translation('admin_users_col_role'),
                                     'html' => $roleBadgeHtml,
                                 ],
@@ -229,6 +233,9 @@ $renderActions = static function (array $item) use ($canManageUsers, $allowAdmin
                             </td>
                             <td>
                                 <span class="text-break"><?= htmlSC($item['email']) ?></span>
+                                <?php if (!empty($item['phone'])): ?>
+                                    <span class="d-block small text-body-secondary" dir="ltr"><?= htmlSC($item['phone']) ?></span>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <?= $roleBadgeHtml ?>

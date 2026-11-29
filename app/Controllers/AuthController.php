@@ -79,12 +79,13 @@ class AuthController extends BaseController
             response()->redirect(base_href('/login'));
         }
 
+        $matchedUserId = null;
         $user = Auth::validateCredentials([
             'login' => $data['login'],
             'password' => (string)($data['password'] ?? ''),
-        ], true);
+        ], true, $matchedUserId);
         if (!$user) {
-            $this->securityLogs->record('login', 'failed', null, null, 'credentials_invalid');
+            $this->securityLogs->record('login', 'failed', null, $matchedUserId, 'credentials_invalid');
             $this->setFormState([
                 'login' => $data['login'],
             ], [
@@ -107,6 +108,7 @@ class AuthController extends BaseController
         if ($this->users->hasTwoFactorEnabled($user)) {
             session()->set('auth.two_factor_pending', [
                 'user_id' => (int)$user['id'],
+                'session_version' => (int)($user['session_version'] ?? 1),
                 'login' => (string)$user['login'],
                 'identifier' => $data['login'],
                 'expires_at' => time() + self::TWO_FACTOR_PENDING_SECONDS,
@@ -137,7 +139,8 @@ class AuthController extends BaseController
         }
 
         $user = $this->users->findById((int)($pending['user_id'] ?? 0));
-        if (!$user || !$this->users->hasTwoFactorEnabled($user)) {
+        if (!$user || !$this->users->hasTwoFactorEnabled($user)
+            || (int)($pending['session_version'] ?? 0) !== (int)($user['session_version'] ?? 1)) {
             session()->remove('auth.two_factor_pending');
             response()->redirect(base_href('/login'));
         }
@@ -188,7 +191,8 @@ class AuthController extends BaseController
         }
 
         $user = $this->users->findById((int)($pending['user_id'] ?? 0));
-        if (!$user || !$this->users->hasTwoFactorEnabled($user)) {
+        if (!$user || !$this->users->hasTwoFactorEnabled($user)
+            || (int)($pending['session_version'] ?? 0) !== (int)($user['session_version'] ?? 1)) {
             session()->remove('auth.two_factor_pending');
             response()->redirect(base_href('/login'));
         }
