@@ -20,3 +20,5 @@ $router->get(
 )->middleware(['auth']);
 $router->get('/profile/vpn-v2/(?P<id>\d+)/?', [ProfileVpnController::class, 'show'])
     ->middleware(['auth']);
+$router->get('/profile/vpn-v2/(?P<id>\d+)/traffic/(?P<node>\d+)/?', [ProfileVpnController::class, 'traffic'])
+    ->middleware(['auth']);

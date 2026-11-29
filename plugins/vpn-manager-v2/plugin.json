@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "3.8.8",
+  "version": "3.8.9",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Refresh traffic counters automatically when opening a VPN subscription in the admin panel or user profile.",
     "Move additional operation commands into the table header action menu.",
     "Restore compact, wrapping VPN navigation on mobile screens.",
     "Show server status above the load metrics and align presence badges on the right in mobile Online cards.",
@@ -63,6 +64,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Refresh traffic counters automatically when opening a VPN subscription in the admin panel or user profile.",
       "Move additional operation commands into the table header action menu.",
       "Restore compact, wrapping VPN navigation on mobile screens.",
       "Show server status above the load metrics and align presence badges on the right in mobile Online cards.",
@@ -105,6 +107,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Трафик обновляется автоматически при открытии VPN-подписки в админке и в личном кабинете.",
       "Дополнительные операции перенесены в меню с троеточием рядом с таблицей.",
       "Восстановлена компактная навигация VPN с переносом вкладок на мобильных экранах.",
       "Название и статус сервера показаны над нагрузкой. Плашка состояния в мобильных карточках «Онлайн» выровнена справа.",
@@ -147,6 +150,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Verkehrszähler werden beim Öffnen eines VPN-Abonnements in der Verwaltung und im Profil automatisch aktualisiert.",
       "Zusätzliche Befehle befinden sich jetzt im Aktionsmenü über der Vorgangstabelle.",
       "Die kompakte VPN-Navigation mit Zeilenumbruch auf mobilen Bildschirmen wurde wiederhergestellt.",
       "Servername und Status stehen über den Auslastungswerten. Auf mobilen Online-Karten ist der Status rechts ausgerichtet.",
@@ -189,6 +193,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "在管理后台或个人资料中打开 VPN 订阅时，自动刷新流量计数。",
       "附加操作已移至操作表标题栏的菜单。",
       "恢复移动端紧凑且可换行的 VPN 导航。",
       "服务器名称和状态显示在负载指标上方，移动端在线卡片的状态徽章靠右对齐。",

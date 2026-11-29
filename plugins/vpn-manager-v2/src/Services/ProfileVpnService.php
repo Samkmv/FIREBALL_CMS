@@ -3,6 +3,7 @@
 namespace Fireball\VpnManagerV2\Services;
 
 use Fireball\VpnManagerV2\Repositories\ProfileVpnRepository;
+use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Repositories\VpnAccessRequestRepository;
 use Fireball\VpnManagerV2\Support\ProfileVpnFormatter;
 use Fireball\VpnManagerV2\Support\ProfileVpnInstructions;
@@ -168,6 +169,9 @@ final class ProfileVpnService
                 ? null
                 : ($this->accessRequests ?? new VpnAccessRequestRepository())->pendingForUser($userId),
             'selectedSubscription' => $selected,
+            'trafficNodes' => $selected !== null && (int)$selected['user_id'] === $userId
+                ? (new SubscriptionRepository())->nodesForSubscription((int)$selected['id'], $userId)
+                : [],
             'requestedSubscriptionFound' => $requestedFound,
             'servers' => $servers,
             'subscriptionUrl' => $subscriptionUrl,

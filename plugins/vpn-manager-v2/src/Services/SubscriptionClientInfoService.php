@@ -19,12 +19,15 @@ final class SubscriptionClientInfoService
         private readonly ?\Closure $clientFactory = null,
     ) {}
 
-    public function read(int $subscriptionId, int $nodeId): array
+    public function read(int $subscriptionId, int $nodeId, bool $trafficOnly = false, ?int $ownerId = null): array
     {
         $repository = $this->repository ?? new SubscriptionRepository();
         $node = $repository->connectionForProvisioning($nodeId);
         if (!$node || (int)$node['subscription_id'] !== $subscriptionId
             || (string)$node['subscription_status'] === 'deleted'
+            || ($ownerId !== null && ($ownerId <= 0 || (int)$node['user_id'] !== $ownerId))
+            || ($trafficOnly && (!in_array($node['status'], ['active', 'disabled'], true)
+                || !empty($node['is_obsolete'])))
             || in_array((string)$node['status'], ['deleted', 'deleting', 'pending_remote_delete', 'delete_failed'], true)) {
             throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_connection_not_found'));
         }
@@ -36,6 +39,17 @@ final class SubscriptionClientInfoService
         if (!$server || empty($server['is_enabled']) || !$inbound
             || (int)$inbound['server_id'] !== (int)$node['server_id']) {
             throw new ProvisioningException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_connection_topology'));
+        }
+        if ($trafficOnly) {
+            $key = 'vpn-v2:traffic-preview:' . hash('sha256', serialize([
+                $subscriptionId, $nodeId, $node['user_id'], $node['server_id'], $node['inbound_id'],
+                $node['remote_client_id'], $node['client_email'], $node['last_sync_at'],
+                $inbound['remote_inbound_id'], $server['updated_at'] ?? null,
+            ]));
+            $cached = cache()->get($key);
+            if (is_array($cached)) {
+                return $cached;
+            }
         }
         $client = $this->clientFactory !== null ? ($this->clientFactory)($server, $inbound, $node)
             : ServerClientFactory::create((new ServerSecretService())->clientConfig($server, 3, 5));
@@ -59,6 +73,13 @@ final class SubscriptionClientInfoService
         }
         if (is_array($record) && isset($record['email']) && (string)$record['email'] !== $email) {
             throw new ProvisioningException('Traffic belongs to a different client.');
+        }
+        $result = ['connection_id' => $nodeId, 'subscription_id' => $subscriptionId,
+            'server_id' => (int)$node['server_id'], 'traffic' => $traffic,
+            'checked_at' => date('Y-m-d H:i:s')];
+        if ($trafficOnly) {
+            cache()->set($key, $result, 30);
+            return $result;
         }
         $limit = isset($remote['totalGB']) && is_numeric($remote['totalGB']) ? max(0, (int)$remote['totalGB']) : null;
         $enabled = isset($remote['enable']) && $remote['enable'] !== ''
@@ -91,9 +112,7 @@ final class SubscriptionClientInfoService
         $fields[] = ['label' => 'vpn_manager_v2_client_device_count', 'value' => $devices === null ? '—' : (string)$devices];
         foreach ($fields as &$field) { $field['label'] = \FireballPluginVpnManagerV2::t($field['label']); }
         unset($field);
-        return ['connection_id' => $nodeId, 'subscription_id' => $subscriptionId,
-            'server_id' => (int)$node['server_id'], 'traffic' => $traffic,
-            'checked_at' => date('Y-m-d H:i:s'), 'fields' => $fields];
+        return $result + ['fields' => $fields];
     }
 
     private function limit(mixed $value): string

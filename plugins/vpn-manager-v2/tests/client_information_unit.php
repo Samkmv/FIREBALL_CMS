@@ -19,9 +19,18 @@ namespace {
     function htmlSC(mixed $value): string { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
     function base_href(string $path): string { return $path; }
     function get_user(): array { return ['id' => 1, 'role' => $GLOBALS['fixtureRole'] ?? 'creator']; }
+    function request(): object { return new class { public function get(string $key): mixed { return null; } }; }
     function abort(string $message, int $code): never { throw new \RuntimeException('HTTP ' . $code); }
     function get_route_param(string $name): int { return $name === 'id' ? 15 : 7; }
     function db(): object { return $GLOBALS['inspectionDatabase']; }
+    function cache(): object {
+        static $cache;
+        return $cache ??= new class {
+            private array $values = [];
+            public function get(string $key): mixed { return $this->values[$key] ?? null; }
+            public function set(string $key, array $value, int $ttl): void { $this->values[$key] = $value; }
+        };
+    }
     $GLOBALS['inspectionDatabase'] = new class {
         public bool $transaction = false;
         public ?array $node;
@@ -80,6 +89,7 @@ namespace {
         }
     }
     $node = ['id' => 7, 'subscription_id' => 14, 'subscription_status' => 'active', 'status' => 'active',
+        'user_id' => 1, 'last_sync_at' => null,
         'server_id' => 1, 'inbound_id' => 2, 'protocol' => 'vless', 'client_uuid' => 'fixture-credential',
         'client_email' => 'fixture-client', 'remote_client_id' => 'private-remote-id', 'client_sub_id' => 'private-sub-id'];
     db()->node = $node;
@@ -120,6 +130,20 @@ namespace {
         $check(!str_contains($encoded, $secret), 'Response leaked credential');
     }
     $check($panel->calls === ['inbound', 'traffic'], 'No modifying or broad panel requests');
+    $panel = new ModernInspectionPanel();
+    $snapshot = $service->read(14, 7, trafficOnly: true, ownerId: 1);
+    $check($panel->calls === ['inbound', 'global', 'traffic'] && !isset($snapshot['fields']),
+        'Automatic refresh verifies identity and returns only counters without looking up devices');
+    $check($service->read(14, 7, trafficOnly: true) === $snapshot && count($panel->calls) === 3,
+        'Admin and owner reuse the same recent remote reading');
+    $before = $factories;
+    $expectError(static fn() => $service->read(14, 7, trafficOnly: true, ownerId: 2),
+        \Fireball\VpnManagerV2\Exceptions\ValidationException::class);
+    db()->node['is_obsolete'] = 1;
+    $expectError(static fn() => $service->read(14, 7, trafficOnly: true, ownerId: 1),
+        \Fireball\VpnManagerV2\Exceptions\ValidationException::class);
+    $check($factories === $before, 'Other owners and obsolete connections are rejected before cache or remote access');
+    db()->node = $node;
     foreach (['false', false, 0] as $disabled) {
         $panel->remote['enable'] = $disabled;
         $check($value($fields($service->read(14, 7)), 'client_panel_access') === $t('provisioning_status_disabled'), 'Disabled client displayed as enabled');

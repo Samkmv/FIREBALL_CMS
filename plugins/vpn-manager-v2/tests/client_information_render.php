@@ -93,6 +93,11 @@ if (in_array('--sync-before', $argv, true) || in_array('--sync-after', $argv, tr
         'missing_count' => $before ? 1 : 0, 'obsolete_count' => 0, 'matches' => !$before,
         'can_create_missing' => $before];
 }
+$autoTraffic = in_array('--auto-traffic', $argv, true);
+if ($autoTraffic) {
+    $subscription['expires_at'] = null;
+    $effectiveStatus = ['effective_status' => 'active', 'inactive_reason' => null];
+}
 ob_start();
 if (in_array('--connection', $argv, true)) {
     $connection = array_replace($subscription, $nodes[0], [
@@ -105,6 +110,10 @@ if (in_array('--connection', $argv, true)) {
         'traffic_limit_bytes' => 1024 ** 3 * 10, 'device_limit' => 2, 'ip_limit' => 1, 'node_count' => 1]];
     $trafficInput = \Fireball\VpnManagerV2\Support\TrafficFormatter::inputParts($subscription['traffic_limit_bytes']);
     require dirname(__DIR__) . '/views/admin/subscription-edit.php';
+} elseif (in_array('--profile-traffic', $argv, true)) {
+    $selected = $subscription + ['effective_status' => 'active'];
+    $trafficNodes = $nodes;
+    require dirname(__DIR__) . '/views/public/traffic.php';
 } elseif (in_array('--partial', $argv, true)) {
     $subscriptionId = 14; require dirname(__DIR__) . '/views/admin/partials/subscription-client-info.php';
 } else {

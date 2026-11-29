@@ -2,8 +2,10 @@
 
 namespace Fireball\VpnManagerV2\Controllers\Public;
 
+use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Services\ProfileVpnService;
 use Fireball\VpnManagerV2\Services\SettingsService;
+use Fireball\VpnManagerV2\Services\SubscriptionClientInfoService;
 use Fireball\VpnManagerV2\Services\VpnAccessRequestService;
 use Fireball\VpnManagerV2\Support\ProfileVpnInstructions;
 
@@ -17,6 +19,33 @@ final class ProfileVpnController
     public function show(): string
     {
         return $this->render((int)get_route_param('id'));
+    }
+
+    public function traffic(): never
+    {
+        $userId = (int)(get_user()['id'] ?? 0);
+        if ($userId <= 0 || empty((new SettingsService())->current()['public_account_enabled'])) {
+            abort('', 404);
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: private, no-store');
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        try {
+            $data = (new SubscriptionClientInfoService())->read(
+                (int)get_route_param('id'), (int)get_route_param('node'), trafficOnly: true, ownerId: $userId
+            );
+        } catch (ValidationException) {
+            http_response_code(404);
+            $data = ['error' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_connection_not_found')];
+        } catch (\Throwable $exception) {
+            http_response_code(502);
+            error_log('VPN profile traffic inspection failed: ' . $exception::class);
+            $data = ['error' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_client_inspection_failed')];
+        }
+        echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        exit;
     }
 
     public function requestAccess(): void

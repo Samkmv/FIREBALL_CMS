@@ -888,6 +888,17 @@
         }
     }
 
+    function isTrafficReading(data, section, source) {
+        return data && typeof data.checked_at === 'string'
+            && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(data.checked_at)
+            && Number(data.subscription_id) === Number(section.dataset.subscriptionId)
+            && Number(data.connection_id) === Number(source.dataset.connectionId)
+            && Number(data.server_id) === Number(source.dataset.serverId)
+            && data.traffic && ['upload', 'download', 'total'].every(function (field) {
+                return Number.isSafeInteger(data.traffic[field]) && data.traffic[field] >= 0;
+            });
+    }
+
     function setupClientInspection(button) {
         var card = button.closest('[data-vpn-v2-client-card]');
         var section = button.closest('[data-vpn-v2-client-information]');
@@ -912,14 +923,7 @@
                     headers: {'Accept': 'application/json'}
                 });
                 var data = await response.json();
-                if (!response.ok || !Array.isArray(data.fields) || typeof data.checked_at !== 'string'
-                    || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(data.checked_at)
-                    || Number(data.subscription_id) !== Number(section.dataset.subscriptionId)
-                    || Number(data.connection_id) !== Number(button.dataset.connectionId)
-                    || Number(data.server_id) !== Number(button.dataset.serverId)
-                    || !data.traffic || !['upload', 'download', 'total'].every(function (field) {
-                        return Number.isSafeInteger(data.traffic[field]) && data.traffic[field] >= 0;
-                    })) {
+                if (!response.ok || !isTrafficReading(data, section, button) || !Array.isArray(data.fields)) {
                     throw new Error(button.dataset.failed);
                 }
                 data.fields.forEach(function (field) {
@@ -955,17 +959,20 @@
 
     function setupServerTraffic(button) {
         var section = button.closest('[data-vpn-v2-client-information]');
-        var table = section.querySelector('[data-vpn-v2-server-traffic]');
+        var profile = section.matches('[data-vpn-v2-traffic]');
+        var table = profile ? section : section.querySelector('[data-vpn-v2-server-traffic]');
         var units = JSON.parse(table.dataset.units);
         var result = table.querySelector('[data-vpn-v2-server-traffic-result]');
-        var allClients = Array.from(section.querySelectorAll('[data-vpn-v2-client-inspect]'));
+        var sources = Array.from(section.querySelectorAll('[data-vpn-v2-traffic-source]'));
+        var allClients = profile ? sources : Array.from(section.querySelectorAll('[data-vpn-v2-client-inspect]'));
         var clients = allClients.filter(function (client) { return !client.disabled; });
         var snapshots = JSON.parse(table.dataset.snapshot);
         var readings = {}, failures = {};
         var addBytes = function (total, value) { return Math.min(Number.MAX_SAFE_INTEGER, total + Math.max(0, Number(value))); };
 
         function renderTraffic() {
-            var used = 0, known = false, complete = true, partial = false, failed = false;
+            var used = 0, upload = 0, download = 0, sampleKnown = false;
+            var known = false, complete = true, partial = false, failed = false;
             var checkedAt = null, liveCount = 0;
             snapshots.forEach(function (server) {
                 var serverClients = allClients.filter(function (client) { return Number(client.dataset.serverId) === server.id; });
@@ -990,6 +997,9 @@
                     server.failed = server.failed || serverFailed;
                 }
                 used = addBytes(used, server.used);
+                upload = addBytes(upload, server.upload);
+                download = addBytes(download, server.download);
+                sampleKnown = sampleKnown || server.sample_known;
                 known = known || server.known;
                 complete = complete && server.known && server.missing === 0;
                 partial = partial || server.partial;
@@ -1012,8 +1022,18 @@
             section.querySelector('[data-vpn-v2-usage-value="used"]').textContent = known ? formatMetricBytes(used, units) : '—';
             section.querySelector('[data-vpn-v2-usage-value="remaining"]').textContent = limit <= 0
                 ? section.dataset.unlimitedLabel : complete ? formatMetricBytes(Math.max(0, limit - used), units) : '—';
+            if (profile) {
+                section.querySelector('[data-vpn-v2-usage-value="upload"]').textContent = sampleKnown ? formatMetricBytes(upload, units) : '—';
+                section.querySelector('[data-vpn-v2-usage-value="download"]').textContent = sampleKnown ? formatMetricBytes(download, units) : '—';
+            }
             var progress = section.querySelector('[data-vpn-v2-usage-progress]');
             var percent = limit > 0 && complete ? Math.min(100, Math.round(used / limit * 1000) / 10) : null;
+            var percentLabel = section.querySelector('[data-vpn-v2-usage-percent]');
+            if (percentLabel) {
+                percentLabel.hidden = percent === null;
+                percentLabel.textContent = percent === null ? ''
+                    : percentLabel.dataset.vpnV2UsagePercent.replace('%d', String(Math.round(percent))).replace('%%', '%');
+            }
             progress.hidden = percent === null;
             progress.classList.toggle('d-none', percent === null);
             progress.setAttribute('aria-valuenow', percent === null ? '0' : String(percent));
@@ -1030,7 +1050,7 @@
             warning.hidden = !partial;
             warning.textContent = failed ? section.dataset.failedTrafficLabel : section.dataset.partialTrafficLabel;
             result.classList.toggle('text-warning', partial);
-            result.textContent = partial ? table.dataset.partialLabel : source;
+            result.textContent = profile ? '' : partial ? table.dataset.partialLabel : source;
         }
 
         section.vpnV2RecordTraffic = function (client, data) {
@@ -1039,9 +1059,27 @@
             else { delete readings[id]; failures[id] = true; }
             if (!section.vpnV2TrafficBusy) renderTraffic();
         };
+
+        async function readTraffic(source) {
+            var controller = new AbortController();
+            var timeout = window.setTimeout(function () { controller.abort(); }, 20000);
+            try {
+                var response = await fetch(source.dataset.vpnV2TrafficSource, {
+                    credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+                    headers: {'Accept': 'application/json'}
+                });
+                var data = await response.json();
+                section.vpnV2RecordTraffic(source, response.ok && isTrafficReading(data, section, source) ? data : null);
+            } catch (error) {
+                section.vpnV2RecordTraffic(source, null);
+            } finally {
+                window.clearTimeout(timeout);
+            }
+        }
+
         if (!clients.length) { button.disabled = true; return; }
         var originalChildren = Array.from(button.childNodes);
-        button.addEventListener('click', async function () {
+        async function refreshTraffic(trafficOnly) {
             if (button.disabled) return;
             // An individual inspection may still be running. Do not launch a
             // duplicate batch or mistake its disabled button for missing data.
@@ -1058,11 +1096,13 @@
             result.textContent = button.dataset.loading;
             result.classList.remove('text-danger', 'text-warning');
             readings = {}; failures = {};
+            snapshots.forEach(function (server) { server.live = false; });
             try {
-                // At most two read-only panel inspections at once; never execute a VPN queue here.
-                for (var index = 0; index < clients.length; index += 2) {
-                    await Promise.all(clients.slice(index, index + 2).map(async function (client) {
-                        await client.vpnV2Inspect(true);
+                var batch = trafficOnly ? sources : clients;
+                // At most two read-only panel requests per page at once.
+                for (var index = 0; index < batch.length; index += 2) {
+                    await Promise.all(batch.slice(index, index + 2).map(function (client) {
+                        return trafficOnly ? readTraffic(client) : client.vpnV2Inspect(true);
                     }));
                 }
                 renderTraffic();
@@ -1075,7 +1115,9 @@
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
             }
-        });
+        }
+        button.addEventListener('click', function () { refreshTraffic(profile); });
+        if (sources.length) refreshTraffic(true);
     }
 
     function setupOnline(panel) {

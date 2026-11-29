@@ -151,45 +151,7 @@ $pendingAccessRequest = is_array($pendingAccessRequest ?? null) ? $pendingAccess
                         </div>
                     </div>
 
-                    <section class="vpn-traffic" data-vpn-v2-traffic>
-                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                            <h3 class="h6 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_profile_traffic_title')) ?></h3>
-                            <?php if ((string)($selected['traffic_synced_at_display'] ?? '') !== ''): ?>
-                                <span class="small text-body-secondary"><?= htmlSC(sprintf(
-                                    FireballPluginVpnManagerV2::t('vpn_manager_v2_profile_traffic_updated'),
-                                    (string)$selected['traffic_synced_at_display']
-                                )) ?></span>
-                            <?php endif; ?>
-                        </div>
-                        <div class="row g-3">
-                            <div class="col-12 col-sm-4 vpn-traffic-primary">
-                                <div class="small text-body-secondary mb-1"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_profile_traffic_used')) ?></div>
-                                <div class="vpn-traffic-value" data-vpn-v2-traffic-used><?= htmlSC((string)$selected['traffic_used_display']) ?></div>
-                                <div class="small text-body-secondary mt-1">
-                                    ↑ <?= htmlSC((string)$selected['upload_display']) ?> · ↓ <?= htmlSC((string)$selected['download_display']) ?>
-                                </div>
-                            </div>
-                            <div class="col-12 col-sm-4">
-                                <div class="small text-body-secondary mb-1"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_profile_traffic_remaining')) ?></div>
-                                <div class="fs-5 fw-semibold" data-vpn-v2-traffic-remaining><?= htmlSC((string)$selected['traffic_remaining_display']) ?></div>
-                            </div>
-                            <div class="col-12 col-sm-4">
-                                <div class="small text-body-secondary mb-1"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_profile_traffic_limit')) ?></div>
-                                <div class="fs-5 fw-semibold"><?= htmlSC((string)$selected['traffic_limit_display']) ?></div>
-                            </div>
-                        </div>
-                        <?php if ((int)($selected['traffic_limit_bytes'] ?? 0) > 0): ?>
-                            <div class="progress mt-3" role="progressbar"
-                                 aria-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_profile_traffic_title')) ?>"
-                                 aria-valuenow="<?= (int)$selected['traffic_percent'] ?>" aria-valuemin="0" aria-valuemax="100">
-                                <div class="progress-bar" style="width: <?= (int)$selected['traffic_percent'] ?>%"></div>
-                            </div>
-                            <div class="small text-body-secondary mt-2"><?= htmlSC(sprintf(
-                                FireballPluginVpnManagerV2::t('vpn_manager_v2_profile_traffic_percent_used'),
-                                (int)$selected['traffic_percent']
-                            )) ?></div>
-                        <?php endif; ?>
-                    </section>
+                    <?php require __DIR__ . '/traffic.php'; ?>
 
                     <?php if ($profileInfoText !== ''): ?>
                         <div class="vpn-note d-flex align-items-start gap-3" data-vpn-v2-profile-info>

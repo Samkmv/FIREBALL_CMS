@@ -454,8 +454,10 @@ final class SubscriptionRepository
         return is_array($row) ? $row : null;
     }
 
-    public function nodesForSubscription(int $subscriptionId): array
+    public function nodesForSubscription(int $subscriptionId, ?int $userId = null): array
     {
+        $ownerFilter = $userId !== null ? ' AND sub.user_id = ?' : '';
+        $parameters = $userId !== null ? [$subscriptionId, $userId] : [$subscriptionId];
         return db()->query(
             'SELECT n.id, n.subscription_id, n.server_id, n.inbound_id, n.sort_order,
                     CASE WHEN n.remote_client_id IS NULL OR n.remote_client_id = "" THEN NULL
@@ -474,9 +476,9 @@ final class SubscriptionRepository
              LEFT JOIN users u ON u.id = sub.user_id
              INNER JOIN vpn_v2_servers s ON s.id = n.server_id
              INNER JOIN vpn_v2_inbounds i ON i.id = n.inbound_id
-             WHERE n.subscription_id = ?
+             WHERE n.subscription_id = ?' . $ownerFilter . '
              ORDER BY n.sort_order ASC, n.id ASC',
-            [$subscriptionId]
+            $parameters
         )->get() ?: [];
     }
 

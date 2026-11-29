@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'vpn_manager_v2_client_traffic_loading' => 'Refreshing traffic…',
+    'vpn_manager_v2_client_traffic_unavailable_saved' => 'Some counters could not be refreshed. The latest available data is shown.',
     'vpn_manager_v2_overview_active_total' => 'Available / total',
     'vpn_manager_v2_overview_panel_available' => 'Panel reachable',
     'vpn_manager_v2_discrepancies_reason' => 'Reason',

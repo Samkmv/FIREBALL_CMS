@@ -293,9 +293,12 @@ final class SubscriptionController
         Permissions::authorize(Permissions::VIEW);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: private, no-store');
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         try {
             $data = (new SubscriptionClientInfoService())->read(
-                (int)get_route_param('id'), (int)get_route_param('node')
+                (int)get_route_param('id'), (int)get_route_param('node'), request()->get('traffic') === '1'
             );
         } catch (\Fireball\VpnManagerV2\Exceptions\ValidationException) {
             http_response_code(404);

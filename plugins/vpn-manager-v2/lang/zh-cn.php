@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'vpn_manager_v2_client_traffic_loading' => '正在刷新流量…',
+    'vpn_manager_v2_client_traffic_unavailable_saved' => '部分计数无法刷新，已显示最近可用的数据。',
     'vpn_manager_v2_overview_active_total' => '可用 / 总数',
     'vpn_manager_v2_overview_panel_available' => '面板可访问',
     'vpn_manager_v2_discrepancies_reason' => '原因',

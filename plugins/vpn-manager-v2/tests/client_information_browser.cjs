@@ -26,9 +26,9 @@ const php = process.env.VPN_TEST_PHP || '/Applications/MAMP/bin/php/php8.2.0/bin
             assert.equal(route.request().method(), 'GET', 'Traffic inspection never performs writes');
             if (url.pathname.startsWith('/assets/')) return route.fulfill({ path: root + '/public' + url.pathname });
             if (url.pathname === '/plugins/vpn-manager-v2/assets/vpn-manager-v2.js') return route.fulfill({ path: root + url.pathname });
-            if (url.pathname.endsWith('/client-info')) {
+            if (url.pathname.endsWith('/client-info') || url.pathname.startsWith('/profile/vpn-v2/14/traffic/')) {
                 reads++;
-                const id = Number(url.pathname.split('/').at(-2));
+                const id = Number(url.pathname.split('/').at(url.pathname.endsWith('/client-info') ? -2 : -1));
                 concurrent++; maxConcurrent = Math.max(maxConcurrent, concurrent);
                 await new Promise(resolve => setTimeout(resolve, 75));
                 concurrent--;
@@ -41,9 +41,12 @@ const php = process.env.VPN_TEST_PHP || '/Applications/MAMP/bin/php/php8.2.0/bin
                     traffic: mode === 'zero' ? {upload: 0, download: 0, total: 0}
                         : mode === 'over-limit' ? {upload: 1024 ** 3, download: 19 * 1024 ** 3, total: 20 * 1024 ** 3}
                         : {...result.traffic, download: (id === 8 ? 1 : id === 9 ? 4 : 3) * 1024 ** 3,
-                        total: (id === 8 ? 2 : id === 9 ? 5 : 4) * 1024 ** 3}} });
+                        total: (id === 8 ? 2 : id === 9 ? 5 : 4) * 1024 ** 3},
+                    fields: url.searchParams.has('traffic') || url.pathname.startsWith('/profile/') ? undefined : result.fields}});
             }
             const args = [path.join(__dirname, 'client_information_render.php')];
+            if (url.searchParams.has('auto')) args.push('--auto-traffic');
+            if (url.pathname.startsWith('/profile/')) args.push('--profile-traffic');
             if (url.searchParams.has('unknown')) args.push('--unknown');
             if (url.searchParams.has('multi')) args.push('--multi');
             if (url.searchParams.has('unlimited')) args.push('--unlimited');
@@ -229,6 +232,19 @@ const php = process.env.VPN_TEST_PHP || '/Applications/MAMP/bin/php/php8.2.0/bin
         assert((await values(1)).every(value => value === '4 ГБ'));
         assert((await values(2)).every(value => value === '2 ГБ'));
         assert((await values(3)).every(value => value === '5 ГБ'));
+        for (const path of ['/admin/plugins/vpn-manager-v2/subscriptions/14', '/profile/vpn-v2/14']) {
+            mode = 'success';
+            const oldReads = reads;
+            await page.goto('https://vpn.test' + path + '?auto=1&multi=1&large-limit=1');
+            await page.waitForFunction(() => document.querySelector('[data-vpn-v2-usage-value=used]').textContent === '11 ГБ');
+            assert.equal(reads, oldReads + 3, 'Open refresh reads each connection once');
+            assert.equal(await remaining.innerText(), '19 ГБ');
+            assert.equal(await section.locator('[data-vpn-v2-client-live]:not([hidden])').count(), 0);
+            mode = 'partial';
+            await page.reload();
+            await page.waitForFunction(() => document.querySelector('[data-vpn-v2-usage-value=used]').textContent === '15 ГБ');
+            assert(await section.locator('[data-vpn-v2-usage-warning]').isVisible());
+        }
         const foreign = spawnSync(php, [path.join(__dirname, 'client_information_unit.php'), '--foreign-endpoint'], { encoding: 'utf8' });
         assert.equal(foreign.status, 0);
         assert(foreign.stderr.includes('HTTP_STATUS=404'));

@@ -84,6 +84,10 @@ $summaryCards = [
                 <div class="d-flex flex-wrap gap-2">
                     <button type="button" class="btn btn-sm btn-outline-primary rounded-pill d-inline-flex align-items-center gap-2 text-wrap text-start mw-100"
                             data-vpn-v2-client-inspect="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/connections/' . $clientNodeId . '/client-info')) ?>"
+                            <?php if (($effectiveStatus['effective_status'] ?? '') === 'active'
+                                && in_array($clientNode['status'], ['active', 'disabled'], true) && empty($clientNode['is_obsolete'])): ?>
+                                data-vpn-v2-traffic-source="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId . '/connections/' . $clientNodeId . '/client-info') . '?traffic=1') ?>"
+                            <?php endif; ?>
                             data-server-id="<?= (int)$clientNode['server_id'] ?>" data-connection-id="<?= $clientNodeId ?>"
                             data-loading="<?= htmlSC($clientT('vpn_manager_v2_client_loading')) ?>"
                             data-failed="<?= htmlSC($clientT('vpn_manager_v2_client_inspection_failed')) ?>"

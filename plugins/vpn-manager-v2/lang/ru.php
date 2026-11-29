@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'vpn_manager_v2_client_traffic_loading' => 'Обновляем трафик…',
+    'vpn_manager_v2_client_traffic_unavailable_saved' => 'Не удалось обновить все счётчики. Показаны последние доступные данные.',
     'vpn_manager_v2_overview_active_total' => 'Доступно / всего',
     'vpn_manager_v2_overview_panel_available' => 'Панель доступна',
     'vpn_manager_v2_discrepancies_reason' => 'Причина',

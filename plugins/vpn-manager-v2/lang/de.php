@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'vpn_manager_v2_client_traffic_loading' => 'Verkehrsdaten werden aktualisiert…',
+    'vpn_manager_v2_client_traffic_unavailable_saved' => 'Einige Zähler konnten nicht aktualisiert werden. Die zuletzt verfügbaren Daten werden angezeigt.',
     'vpn_manager_v2_overview_active_total' => 'Verfügbar / gesamt',
     'vpn_manager_v2_overview_panel_available' => 'Panel erreichbar',
     'vpn_manager_v2_discrepancies_reason' => 'Grund',
