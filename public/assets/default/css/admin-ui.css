@@ -1324,10 +1324,12 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
 }
 
 .fb-notifications-menu {
-    width: min(380px, calc(100vw - 24px));
-    max-height: min(560px, calc(100vh - 90px));
-    overflow: auto;
-    padding: 0;
+    --notification-feed-width: 380px;
+    --notification-feed-max-height: 560px;
+}
+
+@media (max-width: 991.98px) {
+    .fb-notifications-menu { --notification-feed-bottom-space: var(--fb-mobile-nav-height); }
 }
 
 .fb-dropdown-heading {

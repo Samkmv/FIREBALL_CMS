@@ -104,45 +104,7 @@ $adminLanguageSwitchPath = uri_without_lang() ?: '/';
             </div>
         <?php endif; ?>
 
-        <div
-            class="dropdown"
-            data-notifications-center
-            data-feed-url="<?= base_href('/notifications/feed') ?>"
-            data-read-url="<?= base_href('/notifications/read') ?>"
-            data-clear-url="<?= base_href('/notifications/clear') ?>"
-            data-clear-confirm="<?= htmlSC(return_translation('notification_clear_confirm')) ?>"
-            data-clear-success="<?= htmlSC(return_translation('notification_cleared')) ?>"
-            data-empty-text="<?= htmlSC(return_translation('notification_empty')) ?>"
-            data-chat-source-label="<?= htmlSC(return_translation('notification_source_chat')) ?>"
-            data-open-label="<?= htmlSC(return_translation('notification_open')) ?>"
-            data-mark-read-label="<?= htmlSC(return_translation('notification_mark_read')) ?>"
-            data-load-error="<?= htmlSC(return_translation('notification_load_error')) ?>"
-            data-retry-label="<?= htmlSC(return_translation('notification_retry')) ?>"
-        >
-            <button
-                type="button"
-                class="fb-icon-button fb-topbar-action position-relative"
-                data-bs-toggle="dropdown"
-                aria-expanded="false"
-                aria-label="<?= htmlSC(return_translation('tpl_notifications')) ?>"
-                data-fb-notifications-toggle
-            >
-                <i class="ci-bell" aria-hidden="true"></i>
-                <span class="fb-notification-badge d-none" data-notifications-badge>0</span>
-            </button>
-            <div class="dropdown-menu dropdown-menu-end fb-notifications-menu">
-                <div class="fb-dropdown-heading fb-notifications-heading">
-                    <strong><?= print_translation('tpl_notifications') ?></strong>
-                    <button type="button" class="fb-notifications-clear d-none" data-notifications-clear>
-                        <i class="ci-trash" aria-hidden="true"></i>
-                        <span><?= print_translation('notification_clear_all') ?></span>
-                    </button>
-                </div>
-                <div class="list-group list-group-flush" data-notifications-list>
-                    <div class="px-3 py-3 text-body-secondary small"><?= print_translation('notification_loading') ?></div>
-                </div>
-            </div>
-        </div>
+        <?= view()->renderPartial('incs/notifications', ['admin' => true]) ?>
 
         <div class="dropdown fb-profile-dropdown">
             <button

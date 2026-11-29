@@ -252,6 +252,9 @@ $postCategoryUrl = static function (?string $slug = null): string {
     <!-- Customs styles -->
     <link rel="stylesheet" href="<?= theme_asset_versioned('vendor/toastr/toastr.min.css') ?>">
     <link rel="stylesheet" href="<?= theme_asset_versioned('css/style.css') ?>">
+    <?php if (check_auth()): ?>
+        <link rel="stylesheet" href="<?= asset_versioned_url(base_url('/assets/default/css/notifications.css'), WWW . '/assets/default/css/notifications.css') ?>">
+    <?php endif; ?>
     <?php if (!empty($requiredAssets['favorites'])): ?>
         <link rel="stylesheet" href="<?= asset_versioned_url(base_url('/assets/default/css/favorites.css'), WWW . '/assets/default/css/favorites.css') ?>">
     <?php endif; ?>
