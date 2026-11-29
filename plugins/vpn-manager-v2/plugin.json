@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "3.8.3",
+  "version": "3.8.4",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Improved mobile VPN navigation, the server overview, and subscription filters.",
     "VPN notifications and push alerts use the recipient’s saved language.",
     "VPN expiration notifications and push alerts display the client name or login.",
     "Added searchable admin quick actions grouped by plugin.",
@@ -58,6 +59,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Improved mobile VPN navigation, the server overview, and subscription filters.",
       "VPN notifications and push alerts use the recipient’s saved language.",
       "VPN expiration notifications and push alerts display the client name or login.",
       "Added searchable admin quick actions grouped by plugin.",
@@ -96,6 +98,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Обновлены мобильная навигация VPN, обзор серверов и фильтры подписок.",
       "Уведомления VPN и push приходят на сохранённом языке получателя.",
       "В уведомлениях и push об окончании VPN видно имя клиента или логин.",
       "Добавлены быстрые действия админки с поиском и группировкой по плагинам.",
@@ -134,6 +137,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Mobile VPN-Navigation, Serverübersicht und Abonnementfilter wurden verbessert.",
       "VPN-Hinweise auf der Website und per Push verwenden die gespeicherte Sprache des Empfängers.",
       "Ablaufhinweise im Web und per Push zeigen den Kundennamen oder Login.",
       "Durchsuchbare Admin-Schnellaktionen nach Plugin gruppiert hinzugefügt.",
@@ -172,6 +176,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "改进移动端 VPN 导航、服务器概览和订阅筛选。",
       "VPN 站内通知和推送使用接收者保存的语言。",
       "VPN 到期站内通知和推送显示客户名称或登录名。",
       "新增按插件分组并可搜索的后台快捷操作。",

@@ -88,6 +88,7 @@
     const createAjaxController = () => {
         let activeRequest = null;
         let searchTimer = null;
+        let retryLoad = null;
 
         if (tableRoots().length === 0) {
             return { load: () => Promise.resolve() };
@@ -119,10 +120,14 @@
             return url;
         };
 
-        const syncForms = (url) => {
+        const syncForms = (url, searchForm) => {
             document.querySelectorAll('[data-admin-table-form]').forEach((form) => {
                 Array.from(form.elements).forEach((field) => {
                     if (!field.name || field.type === 'submit') {
+                        return;
+                    }
+                    const isSearch = field.hasAttribute('data-admin-table-search');
+                    if (isSearch && form === searchForm) {
                         return;
                     }
                     const queryName = field.name === 'q' ? 'search' : field.name;
@@ -130,7 +135,7 @@
                         field.checked = url.searchParams.getAll(queryName).includes(field.value);
                         return;
                     }
-                    if (url.searchParams.has(queryName) || field.type === 'hidden') {
+                    if (url.searchParams.has(queryName) || field.type === 'hidden' || isSearch) {
                         field.value = url.searchParams.get(queryName) || (field.name === 'page' || field.hasAttribute('data-admin-table-page') ? '1' : '');
                     }
                 });
@@ -202,6 +207,7 @@
         };
 
         const load = (url, options = {}) => {
+            window.clearTimeout(searchTimer);
             const roots = tableRoots();
             if (roots.length === 0) {
                 return Promise.resolve();
@@ -213,7 +219,7 @@
             activeRequest = request;
             const jsonRoot = roots.find((root) => root.getAttribute('data-ajax-table-format') === 'json');
             setLoading(true);
-            syncForms(url);
+            syncForms(url, options.searchForm);
 
             return fetch(url.toString(), {
                 headers: {
@@ -229,11 +235,15 @@
                     return jsonRoot ? response.json() : response.text();
                 })
                 .then((payload) => {
+                    if (request.signal.aborted) {
+                        return;
+                    }
                     if (jsonRoot) {
                         applyJsonTable(jsonRoot, payload, url);
                     } else {
                         applyHtmlTables(payload);
                     }
+                    retryLoad = null;
                     tableRoots().forEach((root) => {
                         root.querySelector('[data-admin-table-error]')?.remove();
                         initBootstrapTooltips(root);
@@ -248,12 +258,16 @@
                     }
                 })
                 .catch((error) => {
-                    if (error.name === 'AbortError') {
+                    if (request.signal.aborted) {
                         return;
                     }
                     console.error(error);
                     showError();
-                    window.location.href = url.toString();
+                    if (roots.some((root) => root.hasAttribute('data-admin-table-results'))) {
+                        retryLoad = () => load(options.searchForm ? buildFormUrl(options.searchForm, 1) : url, options);
+                    } else {
+                        window.location.href = url.toString();
+                    }
                 })
                 .finally(() => {
                     if (activeRequest === request) {
@@ -266,7 +280,11 @@
         document.addEventListener('click', (event) => {
             const retry = event.target.closest('[data-admin-table-retry]');
             if (retry) {
-                load(new URL(window.location.href), { pushState: false });
+                if (retryLoad) {
+                    retryLoad();
+                } else {
+                    load(new URL(window.location.href), { pushState: false });
+                }
                 return;
             }
             const link = event.target.closest('[data-ajax-table] .pagination a, [data-ajax-table] thead a');
@@ -287,7 +305,7 @@
                 return;
             }
             event.preventDefault();
-            load(buildFormUrl(form, 1));
+            load(buildFormUrl(form, 1), { searchForm: form });
         });
 
         document.addEventListener('input', (event) => {
@@ -297,7 +315,8 @@
                 return;
             }
             window.clearTimeout(searchTimer);
-            searchTimer = window.setTimeout(() => load(buildFormUrl(form, 1)), 300);
+            activeRequest?.abort();
+            searchTimer = window.setTimeout(() => load(buildFormUrl(form, 1), { searchForm: form }), 300);
         });
 
         document.addEventListener('shown.bs.tab', (event) => {

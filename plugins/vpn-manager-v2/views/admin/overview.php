@@ -22,12 +22,15 @@ $isReady = !empty($migrationStatus['is_ready']) && !empty($overview['is_ready'])
 $metric = static fn(mixed $value): string => $value === null ? '—' : (string)(int)$value;
 $t = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key));
 $summary = [
-    'servers' => 'ci-server',
-    'subscriptions' => 'ci-link',
-    'connections' => 'ci-share-2',
-    'plans' => 'ci-package',
+    'servers' => ['ci-server', 'is-blue'],
+    'subscriptions' => ['ci-link', 'is-purple'],
+    'connections' => ['ci-share-2', 'is-green'],
+    'plans' => ['ci-package', 'is-primary'],
 ];
-$actions = '<a class="btn btn-primary d-inline-flex align-items-center gap-2" href="'
+$actions = '<a class="btn btn-outline-secondary d-inline-flex align-items-center gap-2" href="'
+    . htmlSC(base_href('/admin/plugins/vpn-manager-v2/sync-logs')) . '"><i class="ci-list" aria-hidden="true"></i>'
+    . $t('tab_sync_logs') . '</a>';
+$actions .= '<a class="btn btn-primary d-inline-flex align-items-center gap-2" href="'
     . htmlSC(base_href('/admin/plugins/vpn-manager-v2/subscriptions/create')) . '"><i class="ci-plus" aria-hidden="true"></i>'
     . $t('add_subscription') . '</a>';
 ?>
@@ -61,20 +64,23 @@ $actions = '<a class="btn btn-primary d-inline-flex align-items-center gap-2" hr
 </section>
 
 <section class="row g-2 mb-3" aria-label="<?= $t('overview_primary_title') ?>">
-    <?php foreach ($summary as $key => $icon): ?>
+    <?php foreach ($summary as $key => [$icon, $variant]): ?>
         <?php $item = $overviewData[$key] ?? []; ?>
         <div class="col-6 col-xl-3">
-            <a class="fb-card d-flex flex-column gap-1 h-100 px-3 py-2 text-reset text-decoration-none"
+            <a class="fb-card fb-stat-card fb-vpn-summary-card h-100 <?= htmlSC($variant) ?>"
                href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/' . $key)) ?>">
-                <span class="small text-body-secondary"><i class="<?= htmlSC($icon) ?> me-1" aria-hidden="true"></i><?= $t('overview_' . $key) ?></span>
-                <span>
-                    <strong class="fs-5"><?= htmlSC($metric($item['active'] ?? null)) ?></strong>
-                    <span class="small text-body-secondary">/ <?= htmlSC($metric($item['total'] ?? null)) ?></span>
-                    <span class="visually-hidden"><?= $t(in_array($key, ['subscriptions', 'connections'], true) ? 'overview_available_current' : 'overview_active_total') ?></span>
+                <span class="fb-stat-icon"><i class="<?= htmlSC($icon) ?>" aria-hidden="true"></i></span>
+                <span class="fb-stat-copy">
+                    <span class="small text-body-secondary text-break"><?= $t('overview_' . $key) ?></span>
+                    <span class="d-flex flex-wrap align-items-baseline column-gap-1">
+                        <strong class="fb-stat-value"><?= htmlSC($metric($item['active'] ?? null)) ?></strong>
+                        <span class="small text-body-secondary">/ <?= htmlSC($metric($item['total'] ?? null)) ?></span>
+                        <span class="visually-hidden"><?= $t(in_array($key, ['subscriptions', 'connections'], true) ? 'overview_available_current' : 'overview_active_total') ?></span>
+                    </span>
+                    <?php if ((int)($item['errors'] ?? 0) > 0): ?>
+                        <span class="small text-warning-emphasis"><?= $t('overview_errors') ?> <?= (int)$item['errors'] ?></span>
+                    <?php endif; ?>
                 </span>
-                <?php if ((int)($item['errors'] ?? 0) > 0): ?>
-                    <span class="small text-warning-emphasis"><?= $t('overview_errors') ?> <?= (int)$item['errors'] ?></span>
-                <?php endif; ?>
             </a>
         </div>
     <?php endforeach; ?>
@@ -125,16 +131,17 @@ $actions = '<a class="btn btn-primary d-inline-flex align-items-center gap-2" hr
                          data-enabled="<?= $enabled ? '1' : '0' ?>"
                          data-issue-id="vpnV2PanelIssue<?= $serverId ?>"
                          data-url="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/servers/' . $serverId . '/metrics')) ?>">
-                    <summary class="fb-vpn-metrics-summary py-2">
-                        <span class="d-inline-flex flex-wrap align-items-center column-gap-3 row-gap-1 ms-1">
-                            <strong class="fb-vpn-metrics-name"><?= htmlSC((string)$server['name']) ?></strong>
+                    <summary class="fb-vpn-metrics-summary fb-vpn-server-summary">
+                        <strong class="fb-vpn-metrics-name"><?= htmlSC((string)$server['name']) ?></strong>
+                        <span class="fb-vpn-server-status d-flex flex-wrap gap-1">
                             <span class="badge rounded-pill <?= $badgeClass ?>" data-vpn-v2-server-status aria-live="polite"><?= $t('status_' . $serverStatus) ?></span>
                             <?php if ($enabled && !empty($server['maintenance_mode'])): ?>
                                 <span class="badge rounded-pill text-bg-warning"><?= $t('subscription_notice_maintenance') ?></span>
                             <?php endif; ?>
-                            <span class="small text-body-secondary"><?= $t('overview_cpu') ?> <strong data-vpn-v2-metric="cpu-value">—</strong></span>
-                            <span class="small text-body-secondary"><?= $t('overview_memory') ?> <strong data-vpn-v2-metric="memory-value">—</strong></span>
                         </span>
+                        <span class="small text-body-secondary"><?= $t('overview_cpu') ?> <strong class="text-body-emphasis" data-vpn-v2-metric="cpu-value">—</strong></span>
+                        <span class="small text-body-secondary"><?= $t('overview_memory') ?> <strong class="text-body-emphasis" data-vpn-v2-metric="memory-value">—</strong></span>
+                        <i class="ci-chevron-down fb-vpn-server-chevron text-body-secondary" aria-hidden="true"></i>
                     </summary>
                     <div class="pb-3 pt-1">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
@@ -181,7 +188,6 @@ $actions = '<a class="btn btn-primary d-inline-flex align-items-center gap-2" hr
     </summary>
 
     <div class="pt-3">
-        <a class="btn btn-sm btn-outline-secondary mb-3" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/sync-logs')) ?>"><?= $t('tab_sync_logs') ?></a>
         <div class="row g-3 mb-4">
             <div class="col-6 col-xl-3"><div class="bg-body-tertiary rounded-4 p-3 h-100"><div class="small text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_version')) ?></div><div class="h4 mb-0 mt-2"><?= htmlSC((string)($overview['version'] ?? '—')) ?></div></div></div>
             <div class="col-6 col-xl-3"><div class="bg-body-tertiary rounded-4 p-3 h-100"><div class="small text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_migrations')) ?></div><div class="h4 mb-0 mt-2"><?= (int)($overviewMigrations['applied_count'] ?? 0) ?> / <?= (int)($overviewMigrations['files_count'] ?? 0) ?></div></div></div>

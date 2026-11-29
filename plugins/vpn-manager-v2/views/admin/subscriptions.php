@@ -131,7 +131,7 @@ foreach ($subscriptions as $subscription) {
 
 <?php require __DIR__ . '/partials/tabs.php'; ?>
 
-<section class="mb-3" aria-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscriptions_search_button')) ?>">
+<section class="fb-card p-2 p-sm-3 mb-3" aria-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscriptions_search_button')) ?>">
     <form method="get" action="<?= htmlSC($listUrl) ?>" class="row g-2 align-items-center"
           data-vpn-v2-live-search data-search-failed="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_live_search_failed')) ?>">
         <div class="col-12 col-lg">
@@ -150,7 +150,7 @@ foreach ($subscriptions as $subscription) {
                 >
             </div>
         </div>
-        <div class="col col-lg-3">
+        <div class="col-12 col-sm col-lg-3">
             <label class="visually-hidden" for="vpnV2SubscriptionStatusFilter"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_col_status')) ?></label>
             <select class="form-select" id="vpnV2SubscriptionStatusFilter" name="status">
                 <option value=""><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_subscriptions_filter_all')) ?></option>

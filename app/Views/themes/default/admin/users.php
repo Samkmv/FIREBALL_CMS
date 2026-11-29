@@ -140,7 +140,7 @@ $renderActions = static function (array $item) use ($canManageUsers, $allowAdmin
         : '',
 ]) ?>
 
-    <div class="border rounded-5 p-3 p-md-4 admin-table-card" data-admin-table data-ajax-table="users">
+    <div class="border rounded-5 p-3 p-md-4 admin-table-card" data-admin-table>
         <form method="get" class="position-relative mb-3" style="max-width: 280px" data-admin-table-form>
             <input type="hidden" name="sort" value="<?= htmlSC((string)($sort ?? '')) ?>">
             <input type="hidden" name="direction" value="<?= htmlSC((string)($direction ?? '')) ?>">
@@ -149,6 +149,7 @@ $renderActions = static function (array $item) use ($canManageUsers, $allowAdmin
             <input type="search" name="search" value="<?= htmlSC((string)($search ?? '')) ?>" class="table-search form-control form-icon-start" placeholder="<?= print_translation('admin_table_search_placeholder') ?>" autocomplete="off" data-admin-table-search>
         </form>
 
+        <div data-ajax-table="users" data-admin-table-results>
         <?php if (empty($users)): ?>
             <div class="admin-table-state" data-admin-live-table-empty><?= print_translation('admin_table_empty') ?></div>
         <?php else: ?>
@@ -272,5 +273,6 @@ $renderActions = static function (array $item) use ($canManageUsers, $allowAdmin
             ]) ?>
             <div class="admin-table-state d-none" data-admin-live-table-empty><?= print_translation('admin_table_empty') ?></div>
         <?php endif; ?>
+        </div>
     </div>
 <?= view()->renderPartial('admin/shell_close') ?>

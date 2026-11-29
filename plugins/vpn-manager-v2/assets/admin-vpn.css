@@ -11,8 +11,32 @@
     overflow-wrap: anywhere;
 }
 
+.fb-vpn-nav {
+    gap: 0 1rem;
+}
+
 .fb-vpn-nav .nav-link {
     min-height: 44px;
+}
+
+.fb-vpn-summary-card {
+    min-height: 80px;
+    gap: .75rem;
+    padding: .75rem;
+}
+
+.fb-vpn-summary-card .fb-stat-icon {
+    width: 36px;
+    height: 36px;
+    flex-basis: 36px;
+    border-radius: 11px;
+    font-size: 1rem;
+}
+
+.fb-vpn-summary-card .fb-stat-value {
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
 .fb-vpn-metrics-summary {
@@ -20,6 +44,88 @@
     cursor: pointer;
 }
 
+.fb-vpn-server-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) repeat(2, minmax(0, .65fr)) auto;
+    align-items: center;
+    gap: .375rem .75rem;
+    padding-block: .625rem;
+    list-style: none;
+}
+
+.fb-vpn-server-summary::-webkit-details-marker {
+    display: none;
+}
+
+.fb-vpn-server-status .badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.fb-vpn-server-summary strong[data-vpn-v2-metric] {
+    font-variant-numeric: tabular-nums;
+}
+
+.fb-vpn-server-summary .fb-vpn-server-chevron {
+    grid-column: -2;
+}
+
+details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
+    transform: rotate(180deg);
+}
+
 .fb-vpn-metrics-name {
     overflow-wrap: anywhere;
+}
+
+@media (max-width: 767.98px) {
+    .fb-vpn-server-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    }
+
+    .fb-vpn-server-summary .fb-vpn-server-chevron {
+        grid-row: 1 / span 2;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .fb-vpn-nav {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0 .25rem;
+    }
+
+    .fb-vpn-nav-more {
+        grid-column: span 2;
+    }
+
+    .fb-vpn-nav .nav-link {
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        justify-content: center;
+        gap: .25rem !important;
+        padding: .375rem .1rem;
+        font-size: .75rem;
+        line-height: 1.2;
+        text-align: center;
+        overflow-wrap: anywhere;
+    }
+
+    .fb-vpn-nav .dropdown-toggle::after {
+        display: none;
+    }
+
+    .fb-vpn-summary-card {
+        gap: .5rem;
+        padding: .625rem;
+    }
+
+    .fb-vpn-summary-card .fb-stat-icon {
+        width: 30px;
+        height: 30px;
+        flex-basis: 30px;
+        border-radius: 9px;
+    }
 }
