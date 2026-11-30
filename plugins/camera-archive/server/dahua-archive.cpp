@@ -6,8 +6,11 @@
 #include <ctime>
 #include <fstream>
 #include <iostream>
+#include <optional>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace {
 constexpr std::time_t clock_margin = 5;
@@ -55,6 +58,31 @@ std::time_t epoch(const NET_TIME& time) {
         }
     }
     return result;
+}
+
+template <class Visitor>
+bool query_records(LLONG login, int channel, std::time_t from, std::time_t to, const Visitor& visit) {
+    auto start = device_time(from - clock_margin - 1);
+    auto end = device_time(to + clock_margin + 1);
+    std::array<NET_RECORDFILE_INFO, 512> records{};
+    int count = 0;
+    if (!CLIENT_QueryRecordFile(login, channel, 0, &start, &end, nullptr,
+            records.data(), sizeof(records), &count, 5000, TRUE)) {
+        return CLIENT_GetLastError() == NET_NO_RECORD_FOUND;
+    }
+
+    const int capacity = static_cast<int>(records.size());
+    if (count < 0 || count > capacity) return false;
+    if (count == capacity) {
+        // The SDK may have truncated the response. Search both halves with the same clock margin.
+        if (to - from < 60) return false;
+        const auto middle = from + (to - from) / 2;
+        return query_records(login, channel, from, middle, visit)
+            && query_records(login, channel, middle, to, visit);
+    }
+
+    for (int i = 0; i < count; ++i) visit(records[i]);
+    return true;
 }
 
 bool download(LLONG login, NET_RECORDFILE_INFO& record, char* output) {
@@ -107,32 +135,31 @@ int main(int argc, char** argv) {
         CLIENT_Cleanup();
         return 7;
     }
-    auto start = device_time(from - clock_margin - 1);
-    auto end = device_time(to + clock_margin + 1);
-    std::array<NET_RECORDFILE_INFO, 512> records{};
-    int count = 0;
-    const bool found = CLIENT_QueryRecordFile(login, channel, 0, &start, &end, nullptr,
-        records.data(), sizeof(records), &count, 5000, 1);
-    int status = found && count >= 0 && count < static_cast<int>(records.size()) ? 0 : 4;
-    if (status == 0) {
-        if (video) status = 5;
-        const auto now = std::time(nullptr);
-        for (int i = 0; i < count; ++i) {
-            auto& entry = records[i];
-            if (entry.ch != static_cast<DWORD>(channel)) continue;
-            const auto reported_start = epoch(entry.starttime);
-            const auto reported_end = epoch(entry.endtime);
-            if (!reported_start || !reported_end) continue;
-            const auto first = reported_start - clock_margin;
-            const auto last = reported_end + clock_margin + 1; // Include the final reported second.
-            if (first <= 0 || last <= first || last - first > 3600 || last > now - 5) continue;
-            if (list && first < to && last > from) {
-                std::cout << first << '-' << last << '\n';
-            } else if (video && first == from && last == to) {
-                status = download(login, entry, argv[5]) ? 0 : 6;
-                break;
-            }
+    std::set<std::pair<std::time_t, std::time_t>> clips;
+    std::optional<NET_RECORDFILE_INFO> match;
+    const auto now = std::time(nullptr);
+    const bool complete = query_records(login, channel, from, to, [&](const NET_RECORDFILE_INFO& entry) {
+        if (entry.ch != static_cast<DWORD>(channel)) return;
+        const auto reported_start = epoch(entry.starttime);
+        const auto reported_end = epoch(entry.endtime);
+        if (!reported_start || !reported_end) return;
+        const auto first = reported_start - clock_margin;
+        const auto last = reported_end + clock_margin + 1; // Include the final reported second.
+        if (first <= 0 || last <= first || last - first > 3600 || last > now - 5) return;
+        if (list && first < to && last > from) {
+            clips.emplace(first, last);
+        } else if (video && !match && first == from && last == to) {
+            match = entry;
         }
+    });
+    int status = 4;
+    if (complete && list) {
+        for (const auto& [first, last] : clips) std::cout << first << '-' << last << '\n';
+        status = 0;
+    } else if (complete && match) {
+        status = download(login, *match, argv[5]) ? 0 : 6;
+    } else if (complete) {
+        status = 5;
     }
     CLIENT_Logout(login);
     CLIENT_Cleanup();
