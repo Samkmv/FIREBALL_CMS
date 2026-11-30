@@ -90,16 +90,10 @@ $pageUrl = base_href('/profile/camera-archive');
 
             <section class="mt-4" aria-labelledby="camera-archive-playing">
                 <h2 class="h5" id="camera-archive-playing"><?= htmlSC($clipLabel($clip)) ?></h2>
-                <video class="camera-archive-video rounded-3" controls playsinline preload="metadata"
+                <video class="camera-archive-video rounded-3" controls playsinline preload="none" data-archive-player
                        aria-labelledby="camera-archive-playing" src="<?= htmlSC($pageUrl . '/play/' . $cameraId . '/' . $clipId . '.mp4') ?>"></video>
                 <p class="alert alert-warning mt-2" data-archive-error hidden role="status"><?= $t('play_error') ?></p>
                 <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
-                    <div data-archive-speed hidden>
-                        <label class="form-label small mb-0" for="camera-archive-speed"><?= $t('speed') ?></label>
-                        <select class="form-select form-select-sm d-inline-block w-auto" id="camera-archive-speed">
-                            <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
-                        </select>
-                    </div>
                     <?php if ($canDownload): ?>
                         <a class="btn btn-outline-secondary btn-sm" href="<?= htmlSC($pageUrl . '/download/' . $cameraId . '/' . $clipId . '.mp4') ?>">
                             <i class="ci-download" aria-hidden="true"></i> <?= $t('download') ?>

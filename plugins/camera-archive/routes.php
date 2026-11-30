@@ -1,8 +1,12 @@
 <?php
 
 use Fireball\CameraArchive\ArchiveController;
+use Fireball\CameraArchive\AdminController;
 
 /** @var \FBL\Router $router */
+
+$router->get('/admin/camera-archive', [AdminController::class, 'index'])->middleware(['auth', 'admin']);
+$router->post('/admin/camera-archive/(?P<action>recorder|channel|gateway|test)', [AdminController::class, 'save'])->middleware(['auth', 'admin']);
 
 $router->get('/profile/camera-archive', [ArchiveController::class, 'index'])->middleware(['auth']);
 $router->add(

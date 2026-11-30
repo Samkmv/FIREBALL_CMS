@@ -14,8 +14,6 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/plugins/subscriptions/Plugin.php';
 require dirname(__DIR__) . '/plugins/camera-archive/Plugin.php';
 
-final class FireballPluginCameraManager {}
-
 function verify(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -99,15 +97,15 @@ function fixtures(int $now, string $scratch): array
         CREATE TABLE subscriptions (user_id INTEGER, plan_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, archive_starts_at TEXT, archived_at TEXT);
         CREATE TABLE subscription_plan_permissions (plan_id INTEGER, permission_key TEXT, permission_value TEXT);
         CREATE TABLE subscription_plan_resources (id INTEGER PRIMARY KEY, plan_id INTEGER, resource_type TEXT, resource_id TEXT, can_view INTEGER, can_download INTEGER, archive_days INTEGER, max_fragment_minutes INTEGER);
-        CREATE TABLE camera_manager_sites (id INTEGER, name TEXT, enabled INTEGER);
-        CREATE TABLE camera_manager_cameras (id INTEGER, site_id INTEGER, name TEXT, enabled INTEGER);
+        CREATE TABLE camera_archive_recorders (id INTEGER, name TEXT, host TEXT, enabled INTEGER);
+        CREATE TABLE camera_archive_channels (id INTEGER, recorder_id INTEGER, channel INTEGER, name TEXT, local_archive_id INTEGER, enabled INTEGER);
         INSERT INTO subscription_plan_permissions VALUES
             (1, 'camera_archive.view', 'true'), (2, 'camera_archive.view', 'true'), (2, 'camera_archive.download', 'true'),
             (3, 'camera_archive.view', 'true');
         INSERT INTO subscription_plan_resources VALUES
             (1, 2, 'camera_group', '7', 1, 1, 1, 5), (2, 2, 'camera', '13', 0, 0, NULL, NULL);
-        INSERT INTO camera_manager_sites VALUES (7, 'City', 1), (8, 'Closed', 0);
-        INSERT INTO camera_manager_cameras VALUES (12, 7, 'Main square', 1), (13, 7, 'Entrance', 1), (14, 8, 'Disabled', 1);
+        INSERT INTO camera_archive_recorders VALUES (7, 'City', '', 1), (8, 'Closed', '', 0);
+        INSERT INTO camera_archive_channels VALUES (1000012, 7, 1, 'Main square', 12, 1), (1000013, 7, 2, 'Entrance', 13, 1), (1000014, 8, 3, 'Disabled', 14, 1);
     ");
     $moment = static fn(?int $offset): ?string => $offset === null ? null : date('Y-m-d H:i:s', $now + $offset);
     foreach ([
@@ -147,6 +145,7 @@ if (PHP_SAPI === 'cli-server') {
     $router = new class {
         public array $routes = [];
         public function get(string $path, callable|array $callback): self { return $this->add($path, $callback, ['GET']); }
+        public function post(string $path, callable|array $callback): self { return $this->add($path, $callback, ['POST']); }
         public function add(string $path, callable|array $callback, array $methods): self
         {
             $this->routes[] = [$path, $callback, $methods, []];
@@ -220,7 +219,7 @@ try {
     verify($archive !== null && FireballPluginCameraArchive::ready(), 'Private source can be opened.');
     verify(Archive::open(WWW, [ROOT, WWW]) === null, 'Public source is rejected.');
     verify(Archive::open(CAMERA_ARCHIVE_DIRECTORY, [$scratch]) === null, 'Document root containment is rejected.');
-    verify(array_keys($archive->cameras()) === [13, 12], 'Only cameras at enabled sites are listed.');
+    verify(array_keys(Fireball\CameraArchive\Sources::cameras()) === [12, 13], 'Only cameras at enabled sites are listed.');
     verify($archive->clipFile(12, $clips['link']) === null, 'Linked files are rejected.');
     verify($archive->clipFile(12, '../clip') === null, 'Noncanonical clip IDs are rejected.');
     verify($archive->clipFile(12, $clips['allowed']) === clipPath($clips['allowed']), 'Canonical file is resolved.');
@@ -275,7 +274,7 @@ try {
     $_GET['day'] = date('Y-m-d', $now - 600);
     $html = (new Fireball\CameraArchive\ArchiveController())->index();
     verify(str_contains($html, '/play/12/' . $clips['allowed'] . '.mp4')
-        && !str_contains($html, $clips['crossing']) && !str_contains($html, '/download/'), 'The profile shows only eligible clips and actions.');
+        && str_contains($html, 'data-archive-player') && !str_contains($html, $clips['crossing']) && !str_contains($html, '/download/'), 'The profile shows only eligible clips and actions.');
     $_GET['day'] = date('Y-m-d', $now - 86400 * 2);
     verify(str_contains((new Fireball\CameraArchive\ArchiveController())->index(), 'outside your archive window'), 'Earlier calendar dates are rejected on the server.');
 

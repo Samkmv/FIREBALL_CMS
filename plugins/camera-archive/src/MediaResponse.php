@@ -38,12 +38,9 @@ final class MediaResponse
         return $from <= $to ? [$from, $to] : null;
     }
 
-    public static function send(string $path, string $filename, bool $download): never
+    /** @param resource $file */
+    public static function send($file, string $filename, bool $download): never
     {
-        $file = @fopen($path, 'rb');
-        if ($file === false) {
-            response()->text('', 404);
-        }
         $stat = fstat($file);
         if (!$stat || ($stat['mode'] & 0170000) !== 0100000 || $stat['size'] <= 0) {
             fclose($file);

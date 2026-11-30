@@ -14,15 +14,14 @@ final class ArchiveController
             return $this->page(['message' => 'camera_archive_unavailable']);
         }
 
-        $archive = \FireballPluginCameraArchive::archive();
         $userId = (int)(get_user()['id'] ?? 0);
         $access = new AccessService();
-        $cameras = $archive->cameras();
+        $cameras = Sources::cameras();
         if ($cameras === []) {
             return $this->page(['message' => 'camera_archive_unavailable']);
         }
         $windows = [];
-        foreach ($cameras as $id => $camera) {
+        foreach (array_keys($cameras) as $id) {
             $cameraWindows = $access->archiveWindows($userId, (string)$id);
             if ($cameraWindows !== []) {
                 $windows[$id] = $cameraWindows;
@@ -51,8 +50,20 @@ final class ArchiveController
         }
         $dayStart = $day->getTimestamp();
         $dayEnd = $day->modify('+1 day')->getTimestamp();
+        $camera = $cameras[$cameraId];
+        $clips = [];
+        try {
+            if ($camera['host'] === '') {
+                $clips = \FireballPluginCameraArchive::archive()?->clips($cameraId, $dayStart, $dayEnd) ?? [];
+            } elseif (max($availableFrom, $dayStart - 3600) < min(time(), $dayEnd)) {
+                $clips = (new Gateway())->list($camera, max($availableFrom, $dayStart - 3600), min(time(), $dayEnd));
+                $clips = array_filter($clips, static fn(array $clip): bool => $clip['to'] > $dayStart);
+            }
+        } catch (\Throwable) {
+            $message = 'camera_archive_unavailable';
+        }
         $clips = array_filter(
-            $archive->clips($cameraId, $dayStart, $dayEnd),
+            $clips,
             static fn(array $clip): bool => AccessService::archiveContains($windows[$cameraId], $clip['from'], $clip['to'])
         );
         $requestedClip = request()->get('clip');
@@ -82,11 +93,10 @@ final class ArchiveController
     public function media(): never
     {
         MediaResponse::privateHeaders();
-        $archive = \FireballPluginCameraArchive::ready() ? \FireballPluginCameraArchive::archive() : null;
         $cameraId = (int)get_route_param('camera');
         $clipId = get_route_param('clip');
         $clip = Archive::interval($clipId);
-        if ($archive === null || $clip === null) {
+        if (!\FireballPluginCameraArchive::ready() || $clip === null) {
             response()->text('', 404);
         }
 
@@ -105,11 +115,24 @@ final class ArchiveController
             response()->text('', 403);
         }
 
-        $path = isset($archive->cameras()[$cameraId]) ? $archive->clipFile($cameraId, $clipId) : null;
-        if ($path === null) {
+        $camera = Sources::cameras()[$cameraId] ?? null;
+        if ($camera === null) {
             response()->text('', 404);
         }
-        MediaResponse::send($path, "camera-{$cameraId}-{$clipId}.mp4", $download);
+        if ($camera['host'] !== '') {
+            try {
+                $video = (new Gateway())->video($camera, $clip);
+            } catch (\Throwable) {
+                response()->text('', 502);
+            }
+        } else {
+            $path = \FireballPluginCameraArchive::archive()?->clipFile($cameraId, $clipId);
+            $video = $path !== null ? @fopen($path, 'rb') : false;
+            if ($video === false) {
+                response()->text('', 404);
+            }
+        }
+        MediaResponse::send($video, "camera-{$cameraId}-{$clipId}.mp4", $download);
     }
 
     private function page(array $data): string

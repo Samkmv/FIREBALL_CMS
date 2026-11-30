@@ -5,7 +5,6 @@ namespace Fireball\CameraArchive;
 final class Archive
 {
     private const MAX_CLIP_SECONDS = 3600;
-    private ?array $cameras = null;
 
     private function __construct(private readonly string $root)
     {
@@ -26,38 +25,6 @@ final class Archive
         }
 
         return new self($root);
-    }
-
-    public function cameras(): array
-    {
-        if ($this->cameras !== null) {
-            return $this->cameras;
-        }
-        $this->cameras = [];
-        if (!class_exists(\FireballPluginCameraManager::class, false)) {
-            return [];
-        }
-        $cameraDirectories = [];
-        foreach (new \FilesystemIterator($this->root) as $entry) {
-            $name = $entry->getFilename();
-            if (preg_match('/\A[1-9][0-9]{0,9}\z/', $name) && !$entry->isLink() && $entry->isDir()) {
-                $cameraDirectories[(int)$name] = (int)$name;
-            }
-        }
-        if ($cameraDirectories !== []) {
-            $markers = implode(',', array_fill(0, count($cameraDirectories), '?'));
-            $rows = db()->query(
-                "SELECT c.id, c.name, c.site_id, s.name AS site_name
-                 FROM camera_manager_cameras c
-                 INNER JOIN camera_manager_sites s ON s.id = c.site_id
-                 WHERE c.enabled = 1 AND s.enabled = 1 AND c.id IN ({$markers})
-                 ORDER BY s.name, c.name, c.id",
-                array_values($cameraDirectories)
-            )->get() ?: [];
-            $this->cameras = array_column($rows, null, 'id');
-        }
-
-        return $this->cameras;
     }
 
     public static function interval(string $id): ?array
