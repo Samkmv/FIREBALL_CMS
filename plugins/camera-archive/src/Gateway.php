@@ -9,6 +9,8 @@ use RuntimeException;
 final class Gateway
 {
     private const MAX_VIDEO = 268435456;
+    // Mirrors the clock tolerance in the standalone NetSDK helper.
+    private const RECORDER_CLOCK_MARGIN = 5;
 
     public static function settings(): array
     {
@@ -45,7 +47,11 @@ final class Gateway
         foreach ($data['clips'] as $id) {
             $clip = is_string($id) ? Archive::interval($id) : null;
             if ($clip !== null && $clip['from'] < $to && $clip['to'] > $from) {
-                $clips[$id] = $clip;
+                $recordedFrom = $clip['from'] + self::RECORDER_CLOCK_MARGIN;
+                $recordedTo = $clip['to'] - self::RECORDER_CLOCK_MARGIN - 1;
+                if ($recordedTo >= $recordedFrom) {
+                    $clips[$id] = $clip + ['recorded_from' => $recordedFrom, 'recorded_to' => $recordedTo];
+                }
             }
         }
         uasort($clips, static fn(array $a, array $b): int => [$a['from'], $a['to']] <=> [$b['from'], $b['to']]);

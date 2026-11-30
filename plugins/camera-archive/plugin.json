@@ -10,12 +10,12 @@
     "de": "Kameraarchiv",
     "zh-cn": "摄像头存档"
   },
-  "release_notes": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings."],
+  "release_notes": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings.", "Switch clips without reloading the day's recordings. The gateway deletes temporary video copies after delivery."],
   "release_notes_i18n": {
-    "ru": ["Исправлен поиск в архиве Dahua, когда регистратор возвращает заполненный список из 512 записей."],
-    "en": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings."],
-    "de": ["Die Archivsuche funktioniert auch, wenn ein Dahua-Rekorder eine volle Liste mit 512 Aufnahmen zurückgibt."],
-    "zh-cn": ["修复了大华录像机返回满 512 条录像时的存档搜索问题。"]
+    "ru": ["Исправлен поиск в архиве Dahua, когда регистратор возвращает заполненный список из 512 записей.", "Фрагменты переключаются без повторной загрузки списка за сутки. Временные копии удаляются после передачи."],
+    "en": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings.", "Switch clips without reloading the day's recordings. The gateway deletes temporary video copies after delivery."],
+    "de": ["Die Archivsuche funktioniert auch, wenn ein Dahua-Rekorder eine volle Liste mit 512 Aufnahmen zurückgibt.", "Aufnahmen lassen sich ohne erneutes Laden der Tagesliste wechseln. Temporäre Kopien werden nach der Übertragung gelöscht."],
+    "zh-cn": ["修复了大华录像机返回满 512 条录像时的存档搜索问题。", "切换录像片段时无需重新加载当天的录像列表。临时录像副本在传输完成后删除。"]
   },
   "author": "FIREBALL CMS",
   "update": {

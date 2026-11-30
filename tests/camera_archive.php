@@ -275,6 +275,9 @@ try {
     $html = (new Fireball\CameraArchive\ArchiveController())->index();
     verify(str_contains($html, '/play/12/' . $clips['allowed'] . '.mp4')
         && str_contains($html, 'data-archive-player') && !str_contains($html, $clips['crossing']) && !str_contains($html, '/download/'), 'The profile shows only eligible clips and actions.');
+    verify(str_contains($html, '<optgroup label=') && str_contains($html, 'data-archive-picker')
+        && str_contains($html, 'data-play-url="/profile/camera-archive/play/12/' . $clips['allowed'] . '.mp4"'),
+        'Eligible clips are grouped by hour and carry a protected URL for switching without reloading the day.');
     $_GET['day'] = date('Y-m-d', $now - 86400 * 2);
     verify(str_contains((new Fireball\CameraArchive\ArchiveController())->index(), 'outside your archive window'), 'Earlier calendar dates are rejected on the server.');
 

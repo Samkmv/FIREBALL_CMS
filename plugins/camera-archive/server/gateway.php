@@ -7,6 +7,9 @@ require __DIR__ . '/../src/Archive.php';
 
 use Fireball\CameraArchive\Archive;
 
+const MAX_VIDEO_BYTES = 268435456;
+const VIDEO_WORK_SLOTS = 2;
+
 header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');
 
@@ -97,52 +100,64 @@ $directory = (string)getenv('CAMERA_ARCHIVE_CACHE_DIR');
 if ($directory === '' || !is_dir($directory) || !is_writable($directory)) {
     jsonResponse(503, ['error' => 'cache']);
 }
-$id = hash_hmac('sha256', json_encode($data, JSON_THROW_ON_ERROR), $token);
-$path = $directory . '/' . $id . '.mp4';
-// Fixed lock slots avoid growing the number of lock files with recording history.
-$lock = fopen($directory . '/lock-' . substr($id, 0, 2), 'c');
-if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+$lock = false;
+// Reuse bounded scratch paths, including after a worker is stopped mid-request.
+for ($slot = 0; $slot < VIDEO_WORK_SLOTS; $slot++) {
+    $work = $directory . '/video-work-' . $slot;
+    $candidate = @fopen($work . '.lock', 'c');
+    if ($candidate === false) {
+        continue;
+    }
+    if (flock($candidate, LOCK_EX | LOCK_NB)) {
+        $lock = $candidate;
+        break;
+    }
+    fclose($candidate);
+}
+if ($lock === false) {
     jsonResponse(503, ['error' => 'busy']);
 }
-$rawFile = $directory . '/' . $id . '.dav';
-$temporary = $directory . '/' . $id . '.pending';
+$rawFile = $work . '.dav';
+$temporary = $work . '.mp4';
 $video = false;
 try {
-    $modified = @filemtime($path);
-    if ($modified === false || $modified < time() - 900) {
-        @unlink($rawFile);
-        @unlink($temporary);
-        command(['/usr/bin/timeout', '-k', '1s', '50s', ...$arguments, $rawFile], $input, $environment);
-        $probe = '/usr/bin/ffprobe';
-        $codec = trim(command(['/usr/bin/timeout', '4s', $probe, '-v', 'error', '-select_streams', 'v:0',
-            '-protocol_whitelist', 'file', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', $rawFile]));
-        if ($codec === '') {
-            throw new RuntimeException('No recording video.');
-        }
-        $encode = $codec === 'h264' ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'ultrafast'];
-        command(['/usr/bin/timeout', '-k', '1s', '45s', '/usr/bin/ffmpeg', '-nostdin', '-v', 'error', '-y',
-            '-protocol_whitelist', 'file', '-i', $rawFile, '-map', '0:v:0', '-map', '0:a:0?', ...$encode, '-c:a', 'aac',
-            '-movflags', '+faststart', '-f', 'mp4', $temporary]);
-        $size = filesize($temporary);
-        $duration = (float)trim(command(['/usr/bin/timeout', '4s', $probe, '-v', 'error',
-            '-show_entries', 'format=duration', '-of', 'csv=p=0', $temporary]));
-        if ($size === false || $size <= 0 || $size > 268435456 || $duration <= 0 || $duration > $data['to'] - $data['from']) {
-            throw new RuntimeException('Recording exceeds the permitted interval or size.');
-        }
-        if (!rename($temporary, $path)) {
-            throw new RuntimeException('Unable to cache recording.');
-        }
+    @unlink($rawFile);
+    @unlink($temporary);
+    $fileLimit = '--fsize=' . (MAX_VIDEO_BYTES + 1);
+    command(['/usr/bin/timeout', '-k', '1s', '50s', '/usr/bin/prlimit', $fileLimit, '--core=0', '--', ...$arguments, $rawFile], $input, $environment);
+    $probe = '/usr/bin/ffprobe';
+    $codec = trim(command(['/usr/bin/timeout', '4s', $probe, '-v', 'error', '-select_streams', 'v:0',
+        '-protocol_whitelist', 'file', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', $rawFile]));
+    if ($codec === '') {
+        throw new RuntimeException('No recording video.');
     }
-    $video = fopen($path, 'rb');
+    $encode = $codec === 'h264' ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p'];
+    command(['/usr/bin/timeout', '-k', '1s', '45s', '/usr/bin/prlimit', $fileLimit, '--core=0', '--', '/usr/bin/ffmpeg',
+        '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file', '-i', $rawFile,
+        '-map', '0:v:0', '-map', '0:a:0?', ...$encode, '-c:a', 'aac', '-movflags', '+faststart', '-f', 'mp4', $temporary]);
+    $size = filesize($temporary);
+    $duration = (float)trim(command(['/usr/bin/timeout', '4s', $probe, '-v', 'error',
+        '-show_entries', 'format=duration', '-of', 'csv=p=0', $temporary]));
+    if ($size === false || $size <= 0 || $size > MAX_VIDEO_BYTES || $duration <= 0 || $duration > $data['to'] - $data['from']) {
+        throw new RuntimeException('Recording exceeds the permitted interval or size.');
+    }
+    $video = @fopen($temporary, 'rb');
+    // The open stream keeps the MP4 readable until delivery ends or the worker exits.
+    if ($video === false || !@unlink($temporary)) {
+        throw new RuntimeException('Unable to open transient recording.');
+    }
 } catch (Throwable) {
     // Errors never include credentials, device paths, or captured process output.
+    if (is_resource($video)) {
+        fclose($video);
+    }
+    $video = false;
 } finally {
     @unlink($rawFile);
     @unlink($temporary);
-    flock($lock, LOCK_UN);
-    fclose($lock);
 }
 if ($video === false) {
+    fclose($lock);
     jsonResponse(502, ['error' => 'recording']);
 }
 $stat = fstat($video);
@@ -150,3 +165,4 @@ header('Content-Type: video/mp4');
 header('Content-Length: ' . $stat['size']);
 fpassthru($video);
 fclose($video);
+fclose($lock);

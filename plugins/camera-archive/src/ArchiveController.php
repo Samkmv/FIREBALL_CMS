@@ -57,7 +57,9 @@ final class ArchiveController
                 $clips = \FireballPluginCameraArchive::archive()?->clips($cameraId, $dayStart, $dayEnd) ?? [];
             } elseif (max($availableFrom, $dayStart - 3600) < min(time(), $dayEnd)) {
                 $clips = (new Gateway())->list($camera, max($availableFrom, $dayStart - 3600), min(time(), $dayEnd));
-                $clips = array_filter($clips, static fn(array $clip): bool => $clip['to'] > $dayStart);
+                $clips = array_filter($clips, static fn(array $clip): bool =>
+                    $clip['recorded_from'] < $dayEnd && $clip['recorded_to'] >= $dayStart
+                );
             }
         } catch (\Throwable) {
             $message = 'camera_archive_unavailable';
@@ -68,10 +70,9 @@ final class ArchiveController
         );
         $requestedClip = request()->get('clip');
         $clipId = is_string($requestedClip) && isset($clips[$requestedClip]) ? $requestedClip : array_key_last($clips);
-        $canDownload = $clipId !== null && AccessService::archiveContains(
-            $access->archiveWindows($userId, (string)$cameraId, 'camera_archive.download'),
-            $clips[$clipId]['from'],
-            $clips[$clipId]['to']
+        $downloadWindows = $clips !== [] ? $access->archiveWindows($userId, (string)$cameraId, 'camera_archive.download') : [];
+        $downloadable = array_filter($clips, static fn(array $clip): bool =>
+            AccessService::archiveContains($downloadWindows, $clip['from'], $clip['to'])
         );
 
         return $this->page([
@@ -86,7 +87,7 @@ final class ArchiveController
             'dayEnd' => $dayEnd,
             'clips' => $clips,
             'clipId' => $clipId,
-            'canDownload' => $canDownload,
+            'downloadable' => $downloadable,
         ]);
     }
 

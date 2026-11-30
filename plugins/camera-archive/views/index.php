@@ -47,8 +47,16 @@ $pageUrl = base_href('/profile/camera-archive');
             <?php
             $clip = $clips[$clipId];
             $formatTime = static fn(int $timestamp): string => date($timestamp < $dayStart || $timestamp >= $dayEnd ? 'd.m H:i:s' : 'H:i:s', $timestamp);
-            $clipLabel = static fn(array $recording): string => $formatTime($recording['from']) . ' – ' . $formatTime($recording['to']);
+            $recordedFrom = static fn(array $recording): int => $recording['recorded_from'] ?? $recording['from'];
+            $recordedTo = static fn(array $recording): int => $recording['recorded_to'] ?? $recording['to'];
+            $clipLabel = static fn(array $recording): string => $formatTime($recordedFrom($recording)) . ' – ' . $formatTime($recordedTo($recording));
             $clipUrl = static fn(string $id): string => $pageUrl . '?' . http_build_query(['camera' => $cameraId, 'day' => $date, 'clip' => $id]);
+            $mediaUrl = static fn(string $action, string $id): string => $pageUrl . '/' . $action . '/' . $cameraId . '/' . $id . '.mp4';
+            $groups = [];
+            foreach ($clips as $id => $recording) {
+                $group = date($recordedFrom($recording) < $dayStart ? 'd.m H:00' : 'H:00', $recordedFrom($recording));
+                $groups[$group][$id] = $recording;
+            }
             ?>
             <div class="camera-archive-timeline mt-4">
                 <h2 class="h5"><?= $t('timeline') ?></h2>
@@ -59,12 +67,12 @@ $pageUrl = base_href('/profile/camera-archive');
                     ?>
                     <?php foreach ($clips as $id => $recording): ?>
                         <?php
-                        $from = max($dayStart, $recording['from']);
-                        $to = min($dayEnd, $recording['to']);
+                        $from = max($dayStart, $recordedFrom($recording));
+                        $to = min($dayEnd, max($from, $recordedTo($recording)));
                         ?>
                         <a class="camera-archive-segment<?= $id === $clipId ? ' is-current' : '' ?>"
                            style="left:<?= $position($from - $dayStart) ?>%;width:<?= $position($to - $from) ?>%"
-                           tabindex="-1" href="<?= htmlSC($clipUrl($id)) ?>" title="<?= htmlSC($clipLabel($recording)) ?>"></a>
+                           tabindex="-1" href="<?= htmlSC($clipUrl($id)) ?>" data-archive-clip="<?= htmlSC($id) ?>" title="<?= htmlSC($clipLabel($recording)) ?>"></a>
                     <?php endforeach; ?>
                 </div>
                 <div class="camera-archive-scale d-flex justify-content-between small text-body-secondary" aria-hidden="true">
@@ -73,14 +81,20 @@ $pageUrl = base_href('/profile/camera-archive');
                     <?php endforeach; ?>
                     <span>24:00</span>
                 </div>
-                <form action="<?= htmlSC($pageUrl) ?>" method="get" class="d-flex flex-wrap align-items-end gap-2 mt-3">
+                <form action="<?= htmlSC($pageUrl) ?>" method="get" class="d-flex flex-wrap align-items-end gap-2 mt-3" data-archive-picker>
                     <input type="hidden" name="camera" value="<?= (int)$cameraId ?>">
                     <input type="hidden" name="day" value="<?= htmlSC($date) ?>">
                     <div>
                         <label class="form-label" for="camera-archive-clip"><?= $t('clip') ?></label>
                         <select class="form-select" id="camera-archive-clip" name="clip">
-                            <?php foreach ($clips as $id => $recording): ?>
-                                <option value="<?= htmlSC($id) ?>" <?= $id === $clipId ? 'selected' : '' ?>><?= htmlSC($clipLabel($recording)) ?></option>
+                            <?php foreach ($groups as $hour => $recordings): ?>
+                                <optgroup label="<?= htmlSC($hour) ?>">
+                                    <?php foreach ($recordings as $id => $recording): ?>
+                                        <option value="<?= htmlSC($id) ?>" data-play-url="<?= htmlSC($mediaUrl('play', $id)) ?>"
+                                                <?= isset($downloadable[$id]) ? 'data-download-url="' . htmlSC($mediaUrl('download', $id)) . '"' : '' ?>
+                                                <?= $id === $clipId ? 'selected' : '' ?>><?= htmlSC($clipLabel($recording)) ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -91,11 +105,12 @@ $pageUrl = base_href('/profile/camera-archive');
             <section class="mt-4" aria-labelledby="camera-archive-playing">
                 <h2 class="h5" id="camera-archive-playing"><?= htmlSC($clipLabel($clip)) ?></h2>
                 <video class="camera-archive-video rounded-3" controls playsinline preload="none" data-archive-player
-                       aria-labelledby="camera-archive-playing" src="<?= htmlSC($pageUrl . '/play/' . $cameraId . '/' . $clipId . '.mp4') ?>"></video>
+                       aria-labelledby="camera-archive-playing" src="<?= htmlSC($mediaUrl('play', $clipId)) ?>"></video>
                 <p class="alert alert-warning mt-2" data-archive-error hidden role="status"><?= $t('play_error') ?></p>
                 <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
-                    <?php if ($canDownload): ?>
-                        <a class="btn btn-outline-secondary btn-sm" href="<?= htmlSC($pageUrl . '/download/' . $cameraId . '/' . $clipId . '.mp4') ?>">
+                    <?php if ($downloadable !== []): ?>
+                        <a class="btn btn-outline-secondary btn-sm" data-archive-download
+                           <?= isset($downloadable[$clipId]) ? 'href="' . htmlSC($mediaUrl('download', $clipId)) . '"' : 'hidden' ?>>
                             <i class="ci-download" aria-hidden="true"></i> <?= $t('download') ?>
                         </a>
                     <?php endif; ?>
