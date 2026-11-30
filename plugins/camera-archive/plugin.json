@@ -2,7 +2,7 @@
   "name": "Camera Archive",
   "slug": "camera-archive",
   "class": "FireballPluginCameraArchive",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Private camera recordings in the subscriber profile.",
   "name_i18n": {
     "ru": "Архив камер",
@@ -10,7 +10,13 @@
     "de": "Kameraarchiv",
     "zh-cn": "摄像头存档"
   },
-  "release_notes": ["Configure Dahua recorders and their archive channels in the admin panel. Open authorized archive clips in a dedicated FirePlayer instance."],
+  "release_notes": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings."],
+  "release_notes_i18n": {
+    "ru": ["Исправлен поиск в архиве Dahua, когда регистратор возвращает заполненный список из 512 записей."],
+    "en": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings."],
+    "de": ["Die Archivsuche funktioniert auch, wenn ein Dahua-Rekorder eine volle Liste mit 512 Aufnahmen zurückgibt."],
+    "zh-cn": ["修复了大华录像机返回满 512 条录像时的存档搜索问题。"]
+  },
   "author": "FIREBALL CMS",
   "update": {
     "enabled": true,
