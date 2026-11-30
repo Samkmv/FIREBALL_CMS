@@ -2,7 +2,7 @@
   "name": "Camera Archive",
   "slug": "camera-archive",
   "class": "FireballPluginCameraArchive",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Private camera recordings in the subscriber profile.",
   "name_i18n": {
     "ru": "Архив камер",
@@ -10,12 +10,12 @@
     "de": "Kameraarchiv",
     "zh-cn": "摄像头存档"
   },
-  "release_notes": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings.", "Switch clips without reloading the day's recordings. The gateway deletes temporary video copies after delivery."],
+  "release_notes": ["Dahua search reads larger batches to speed up busy days. Prepare one MP4 for viewing or downloading a selected 10-minute window."],
   "release_notes_i18n": {
-    "ru": ["Исправлен поиск в архиве Dahua, когда регистратор возвращает заполненный список из 512 записей.", "Фрагменты переключаются без повторной загрузки списка за сутки. Временные копии удаляются после передачи."],
-    "en": ["Fixed archive searches when a Dahua recorder returns a full batch of 512 recordings.", "Switch clips without reloading the day's recordings. The gateway deletes temporary video copies after delivery."],
-    "de": ["Die Archivsuche funktioniert auch, wenn ein Dahua-Rekorder eine volle Liste mit 512 Aufnahmen zurückgibt.", "Aufnahmen lassen sich ohne erneutes Laden der Tagesliste wechseln. Temporäre Kopien werden nach der Übertragung gelöscht."],
-    "zh-cn": ["修复了大华录像机返回满 512 条录像时的存档搜索问题。", "切换录像片段时无需重新加载当天的录像列表。临时录像副本在传输完成后删除。"]
+    "ru": ["Ускорен поиск Dahua за сутки с большим числом записей. Можно подготовить один MP4 за выбранные 10 минут для просмотра и скачивания."],
+    "en": ["Dahua search reads larger batches to speed up busy days. Prepare one MP4 for viewing or downloading a selected 10-minute window."],
+    "de": ["Größere Abfragen beschleunigen die Dahua-Archivsuche. Für ein ausgewähltes 10-Minuten-Fenster lässt sich eine MP4-Datei zur Wiedergabe oder zum Download erstellen."],
+    "zh-cn": ["增加批次大小，加快大华录像搜索。可将所选的十分钟时段制作为一个 MP4 文件以便观看或下载。"]
   },
   "author": "FIREBALL CMS",
   "update": {

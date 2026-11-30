@@ -63,4 +63,58 @@
             openClip(id);
         });
     }
+
+    const exportForm = archive.querySelector('[data-archive-export]');
+    if (!exportForm) return;
+    const submit = exportForm.querySelector('button[type="submit"]');
+    const play = exportForm.querySelector('[data-export-play]');
+    const save = exportForm.querySelector('[data-export-download]');
+    const status = exportForm.querySelector('[data-export-status]');
+    exportForm.hidden = false;
+
+    const setExportState = (state) => {
+        status.textContent = exportForm.dataset[state];
+        play.hidden = state !== 'ready';
+        if (save) save.hidden = state !== 'ready';
+        submit.disabled = state === 'preparing';
+    };
+    const getState = async (url, options) => {
+        const response = await fetch(url, { ...options, cache: 'no-store', headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error('Archive export request failed');
+        const { state } = await response.json();
+        return state;
+    };
+    const poll = async () => {
+        try {
+            const state = await getState(exportForm.dataset.statusUrl);
+            if (state === 'preparing') {
+                window.setTimeout(poll, 3000);
+                return;
+            }
+            setExportState(state === 'ready' ? state : 'failed');
+        } catch {
+            setExportState('failed');
+        }
+    };
+    exportForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        setExportState('preparing');
+        try {
+            const state = await getState(exportForm.action, { method: 'POST', body: new FormData(exportForm) });
+            if (state === 'preparing') window.setTimeout(poll, 3000);
+            else setExportState(['ready', 'busy'].includes(state) ? state : 'failed');
+        } catch {
+            setExportState('failed');
+        }
+    });
+    play.addEventListener('click', () => {
+        error.hidden = true;
+        if (download) download.hidden = true;
+        markers.get(current)?.classList.remove('is-current');
+        current = null;
+        heading.textContent = exportForm.dataset.title;
+        player.load(exportForm.dataset.playUrl, { autoplay: true }).catch(() => {
+            if (current === null) showError();
+        });
+    });
 })();

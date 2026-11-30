@@ -33,6 +33,17 @@ $pageUrl = base_href('/profile/camera-archive');
                     <input class="form-control" id="camera-archive-day" type="date" name="day"
                            value="<?= htmlSC($date) ?>" min="<?= htmlSC($firstDay) ?>" max="<?= htmlSC($lastDay) ?>" required>
                 </div>
+                <div class="col-7 col-md-auto">
+                    <label class="form-label" for="camera-archive-slot"><?= $t('time') ?></label>
+                    <select class="form-select" id="camera-archive-slot" name="slot">
+                        <option value=""><?= $t('all_day') ?></option>
+                        <?php foreach ($slots as $index => $window): ?>
+                            <option value="<?= $index ?>" <?= $index === $slot ? 'selected' : '' ?>>
+                                <?= htmlSC(date('H:i', $window['from']) . ' – ' . ($window['to'] === $dayEnd ? '24:00' : date('H:i', $window['to']))) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
                 <div class="col-auto">
                     <button class="btn btn-primary" type="submit"><?= $t('show') ?></button>
                 </div>
@@ -50,7 +61,7 @@ $pageUrl = base_href('/profile/camera-archive');
             $recordedFrom = static fn(array $recording): int => $recording['recorded_from'] ?? $recording['from'];
             $recordedTo = static fn(array $recording): int => $recording['recorded_to'] ?? $recording['to'];
             $clipLabel = static fn(array $recording): string => $formatTime($recordedFrom($recording)) . ' – ' . $formatTime($recordedTo($recording));
-            $clipUrl = static fn(string $id): string => $pageUrl . '?' . http_build_query(['camera' => $cameraId, 'day' => $date, 'clip' => $id]);
+            $clipUrl = static fn(string $id): string => $pageUrl . '?' . http_build_query(['camera' => $cameraId, 'day' => $date, 'slot' => $slot, 'clip' => $id]);
             $mediaUrl = static fn(string $action, string $id): string => $pageUrl . '/' . $action . '/' . $cameraId . '/' . $id . '.mp4';
             $groups = [];
             foreach ($clips as $id => $recording) {
@@ -62,28 +73,29 @@ $pageUrl = base_href('/profile/camera-archive');
                 <h2 class="h5"><?= $t('timeline') ?></h2>
                 <div class="camera-archive-track rounded-2" aria-hidden="true">
                     <?php
-                    $dayLength = $dayEnd - $dayStart;
-                    $position = static fn(int $seconds): string => number_format($seconds * 100 / $dayLength, 5, '.', '');
+                    $rangeLength = $rangeEnd - $rangeStart;
+                    $position = static fn(int $seconds): string => number_format($seconds * 100 / $rangeLength, 5, '.', '');
                     ?>
                     <?php foreach ($clips as $id => $recording): ?>
                         <?php
-                        $from = max($dayStart, $recordedFrom($recording));
-                        $to = min($dayEnd, max($from, $recordedTo($recording)));
+                        $from = max($rangeStart, $recordedFrom($recording));
+                        $to = min($rangeEnd, max($from, $recordedTo($recording)));
                         ?>
                         <a class="camera-archive-segment<?= $id === $clipId ? ' is-current' : '' ?>"
-                           style="left:<?= $position($from - $dayStart) ?>%;width:<?= $position($to - $from) ?>%"
+                           style="left:<?= $position($from - $rangeStart) ?>%;width:<?= $position($to - $from) ?>%"
                            tabindex="-1" href="<?= htmlSC($clipUrl($id)) ?>" data-archive-clip="<?= htmlSC($id) ?>" title="<?= htmlSC($clipLabel($recording)) ?>"></a>
                     <?php endforeach; ?>
                 </div>
                 <div class="camera-archive-scale d-flex justify-content-between small text-body-secondary" aria-hidden="true">
                     <?php foreach ([0, 0.25, 0.5, 0.75] as $tick): ?>
-                        <span><?= htmlSC(date('H:i', $dayStart + (int)($dayLength * $tick))) ?></span>
+                        <span><?= htmlSC(date('H:i', $rangeStart + (int)round($rangeLength * $tick))) ?></span>
                     <?php endforeach; ?>
-                    <span>24:00</span>
+                    <span><?= $rangeEnd === $dayEnd ? '24:00' : htmlSC(date('H:i', $rangeEnd)) ?></span>
                 </div>
                 <form action="<?= htmlSC($pageUrl) ?>" method="get" class="d-flex flex-wrap align-items-end gap-2 mt-3" data-archive-picker>
                     <input type="hidden" name="camera" value="<?= (int)$cameraId ?>">
                     <input type="hidden" name="day" value="<?= htmlSC($date) ?>">
+                    <?php if ($slot !== null): ?><input type="hidden" name="slot" value="<?= $slot ?>"><?php endif; ?>
                     <div>
                         <label class="form-label" for="camera-archive-clip"><?= $t('clip') ?></label>
                         <select class="form-select" id="camera-archive-clip" name="clip">
@@ -107,6 +119,29 @@ $pageUrl = base_href('/profile/camera-archive');
                 <video class="camera-archive-video rounded-3" controls playsinline preload="none" data-archive-player
                        aria-labelledby="camera-archive-playing" src="<?= htmlSC($mediaUrl('play', $clipId)) ?>"></video>
                 <p class="alert alert-warning mt-2" data-archive-error hidden role="status"><?= $t('play_error') ?></p>
+                <?php if ($export !== null): ?>
+                    <?php
+                    $exportUrl = static fn(string $action, string $extension = ''): string =>
+                        $pageUrl . '/window/' . $action . '/' . $cameraId . '/' . $export . $extension;
+                    $exportTitle = date('H:i', $rangeStart) . ' – ' . ($rangeEnd === $dayEnd ? '24:00' : date('H:i', $rangeEnd));
+                    ?>
+                    <form action="<?= htmlSC($exportUrl('prepare')) ?>" method="post" class="mt-3" data-archive-export
+                          data-status-url="<?= htmlSC($exportUrl('status')) ?>"
+                          data-play-url="<?= htmlSC($exportUrl('play', '.mp4')) ?>" data-title="<?= htmlSC($exportTitle) ?>"
+                          data-preparing="<?= $t('preparing_window') ?>" data-ready="<?= $t('window_ready') ?>"
+                          data-failed="<?= $t('window_error') ?>" data-busy="<?= $t('window_busy') ?>" hidden>
+                        <?= get_csrf_field() ?>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-outline-primary btn-sm" type="submit"><?= $t('prepare_window') ?></button>
+                            <button class="btn btn-primary btn-sm" type="button" data-export-play hidden><?= $t('open') ?></button>
+                            <?php if ($exportDownload): ?>
+                                <a class="btn btn-outline-secondary btn-sm" data-export-download hidden
+                                   href="<?= htmlSC($exportUrl('download', '.mp4')) ?>"><?= $t('download') ?></a>
+                            <?php endif; ?>
+                        </div>
+                        <p class="small text-body-secondary mt-2 mb-0" data-export-status role="status"></p>
+                    </form>
+                <?php endif; ?>
                 <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
                     <?php if ($downloadable !== []): ?>
                         <a class="btn btn-outline-secondary btn-sm" data-archive-download

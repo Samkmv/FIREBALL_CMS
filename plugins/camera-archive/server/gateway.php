@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 // Standalone server endpoint. The CMS calls it over authenticated HTTPS.
 require __DIR__ . '/../src/Archive.php';
+require __DIR__ . '/command.php';
 
 use Fireball\CameraArchive\Archive;
 
@@ -20,25 +21,6 @@ function jsonResponse(int $status, array $body): never
     exit(json_encode($body, JSON_THROW_ON_ERROR));
 }
 
-function command(array $arguments, string $input = '', ?array $environment = null): string
-{
-    $process = proc_open($arguments, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
-        $pipes, null, $environment);
-    if (!is_resource($process)) {
-        throw new RuntimeException('Process unavailable.');
-    }
-    fwrite($pipes[0], $input);
-    fclose($pipes[0]);
-    $output = stream_get_contents($pipes[1], 65536);
-    fclose($pipes[1]);
-    $status = proc_close($process);
-    if ($status !== 0 || $output === false) {
-        throw new RuntimeException('Process failed.', $status);
-    }
-
-    return $output;
-}
-
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     jsonResponse(405, ['error' => 'method']);
 }
@@ -52,7 +34,7 @@ if (!preg_match('/\A[a-fA-F0-9]{64}\z/', $token)
 $raw = file_get_contents('php://input', false, null, 0, 8193);
 $data = is_string($raw) && strlen($raw) <= 8192 ? json_decode($raw, true) : null;
 if (!is_array($data)
-    || !in_array($data['action'] ?? null, ['list', 'video'], true)
+    || !in_array($data['action'] ?? null, ['list', 'video', 'window_prepare', 'window_status', 'window_video'], true)
     || !is_string($data['host'] ?? null) || !filter_var($data['host'], FILTER_VALIDATE_IP)
     || !is_int($data['port'] ?? null) || $data['port'] < 1 || $data['port'] > 65535
     || !is_int($data['channel'] ?? null) || $data['channel'] < 1 || $data['channel'] > 4096
@@ -76,7 +58,7 @@ $arguments = [$helper, $data['action'], (string)$data['channel'], (string)$data[
 
 if ($data['action'] === 'list') {
     try {
-        $result = command(['/usr/bin/timeout', '-k', '1s', '15s', ...$arguments], $input, $environment);
+        $result = cameraArchiveCommand(['/usr/bin/timeout', '-k', '1s', '15s', ...$arguments], $input, $environment);
         $clips = [];
         foreach (explode("\n", trim($result)) as $clipId) {
             $interval = Archive::interval($clipId);
@@ -99,6 +81,18 @@ if ($data['action'] === 'list') {
 $directory = (string)getenv('CAMERA_ARCHIVE_CACHE_DIR');
 if ($directory === '' || !is_dir($directory) || !is_writable($directory)) {
     jsonResponse(503, ['error' => 'cache']);
+}
+if (str_starts_with($data['action'], 'window_')) {
+    require __DIR__ . '/../src/MediaResponse.php';
+    require __DIR__ . '/WindowExport.php';
+    if ($data['to'] - $data['from'] !== CameraArchiveWindowExport::SECONDS || $data['to'] > time() - 5
+        || !is_int($data['access_from'] ?? null) || $data['access_from'] > $data['from']
+        || !is_int($data['access_to'] ?? null) || $data['access_to'] < $data['to'] || $data['access_to'] > time() + 5
+        || (isset($data['head']) && !is_bool($data['head']))
+        || (isset($data['range']) && (!is_string($data['range']) || strlen($data['range']) > 100))) {
+        jsonResponse(400, ['error' => 'window_request']);
+    }
+    CameraArchiveWindowExport::handle($directory, $data, $helper, $input, $token);
 }
 $lock = false;
 // Reuse bounded scratch paths, including after a worker is stopped mid-request.
@@ -124,19 +118,19 @@ try {
     @unlink($rawFile);
     @unlink($temporary);
     $fileLimit = '--fsize=' . (MAX_VIDEO_BYTES + 1);
-    command(['/usr/bin/timeout', '-k', '1s', '50s', '/usr/bin/prlimit', $fileLimit, '--core=0', '--', ...$arguments, $rawFile], $input, $environment);
+    cameraArchiveCommand(['/usr/bin/timeout', '-k', '1s', '50s', '/usr/bin/prlimit', $fileLimit, '--core=0', '--', ...$arguments, $rawFile], $input, $environment);
     $probe = '/usr/bin/ffprobe';
-    $codec = trim(command(['/usr/bin/timeout', '4s', $probe, '-v', 'error', '-select_streams', 'v:0',
+    $codec = trim(cameraArchiveCommand(['/usr/bin/timeout', '4s', $probe, '-v', 'error', '-select_streams', 'v:0',
         '-protocol_whitelist', 'file', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', $rawFile]));
     if ($codec === '') {
         throw new RuntimeException('No recording video.');
     }
     $encode = $codec === 'h264' ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p'];
-    command(['/usr/bin/timeout', '-k', '1s', '45s', '/usr/bin/prlimit', $fileLimit, '--core=0', '--', '/usr/bin/ffmpeg',
+    cameraArchiveCommand(['/usr/bin/timeout', '-k', '1s', '45s', '/usr/bin/prlimit', $fileLimit, '--core=0', '--', '/usr/bin/ffmpeg',
         '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file', '-i', $rawFile,
         '-map', '0:v:0', '-map', '0:a:0?', ...$encode, '-c:a', 'aac', '-movflags', '+faststart', '-f', 'mp4', $temporary]);
     $size = filesize($temporary);
-    $duration = (float)trim(command(['/usr/bin/timeout', '4s', $probe, '-v', 'error',
+    $duration = (float)trim(cameraArchiveCommand(['/usr/bin/timeout', '4s', $probe, '-v', 'error',
         '-show_entries', 'format=duration', '-of', 'csv=p=0', $temporary]));
     if ($size === false || $size <= 0 || $size > MAX_VIDEO_BYTES || $duration <= 0 || $duration > $data['to'] - $data['from']) {
         throw new RuntimeException('Recording exceeds the permitted interval or size.');

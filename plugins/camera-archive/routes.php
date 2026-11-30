@@ -15,6 +15,11 @@ $router->add(
     ['GET', 'HEAD']
 )->middleware(['auth']);
 
+$windowRoute = '/profile/camera-archive/window/(?P<action>%s)/(?P<camera>[1-9][0-9]{0,9})/(?P<clip>[1-9][0-9]{0,9}-[1-9][0-9]{0,9})';
+$router->post(sprintf($windowRoute, 'prepare'), [ArchiveController::class, 'window'])->middleware(['auth']);
+$router->get(sprintf($windowRoute, 'status'), [ArchiveController::class, 'window'])->middleware(['auth']);
+$router->add(sprintf($windowRoute, 'play|download') . '\\.mp4', [ArchiveController::class, 'window'], ['GET', 'HEAD'])->middleware(['auth']);
+
 $router->get('/plugins/camera-archive/assets/(?P<file>archive\.css|archive\.js)', static function (): never {
     $file = get_route_param('file');
     header('Content-Type: ' . ($file === 'archive.css' ? 'text/css' : 'application/javascript') . '; charset=utf-8');

@@ -1,6 +1,5 @@
 // Build against the vendor's Linux NetSDK headers and library.
 #include "dhnetsdk.h"
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <ctime>
@@ -11,10 +10,13 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 constexpr std::time_t clock_margin = 5;
 constexpr auto max_bytes = 256 * 1024 * 1024;
+constexpr int record_capacity = 2048;
+constexpr int legacy_record_limit = 512;
 std::atomic<bool> finished{false};
 
 void CALLBACK on_progress(LLONG, DWORD, DWORD received, LDWORD) {
@@ -64,16 +66,15 @@ template <class Visitor>
 bool query_records(LLONG login, int channel, std::time_t from, std::time_t to, const Visitor& visit) {
     auto start = device_time(from - clock_margin - 1);
     auto end = device_time(to + clock_margin + 1);
-    std::array<NET_RECORDFILE_INFO, 512> records{};
+    std::vector<NET_RECORDFILE_INFO> records(record_capacity);
     int count = 0;
     if (!CLIENT_QueryRecordFile(login, channel, 0, &start, &end, nullptr,
-            records.data(), sizeof(records), &count, 5000, TRUE)) {
+            records.data(), static_cast<int>(records.size() * sizeof(NET_RECORDFILE_INFO)), &count, 5000, TRUE)) {
         return CLIENT_GetLastError() == NET_NO_RECORD_FOUND;
     }
 
-    const int capacity = static_cast<int>(records.size());
-    if (count < 0 || count > capacity) return false;
-    if (count == capacity) {
+    if (count < 0 || count > record_capacity) return false;
+    if (count == legacy_record_limit || count == record_capacity) {
         // The SDK may have truncated the response. Search both halves with the same clock margin.
         if (to - from < 60) return false;
         const auto middle = from + (to - from) / 2;
@@ -85,25 +86,27 @@ bool query_records(LLONG login, int channel, std::time_t from, std::time_t to, c
     return true;
 }
 
-bool download(LLONG login, NET_RECORDFILE_INFO& record, char* output) {
+bool download(LLONG login, NET_RECORDFILE_INFO& record, char* output, bool window_file) {
     const auto handle = CLIENT_DownloadByRecordFile(login, &record, output, on_progress, 0);
     if (!handle) return false;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(38);
+    const auto byte_limit = window_file ? 2 * max_bytes : max_bytes;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(window_file ? 130 : 38);
     while (!finished.load() && std::chrono::steady_clock::now() < until) {
         std::ifstream partial(output, std::ios::binary | std::ios::ate);
-        if (partial && partial.tellg() > max_bytes) break;
+        if (partial && partial.tellg() > byte_limit) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     const bool complete = finished.load();
     CLIENT_StopDownload(handle);
     std::ifstream file(output, std::ios::binary | std::ios::ate);
-    return complete && file && file.tellg() > 0 && file.tellg() <= max_bytes;
+    return complete && file && file.tellg() > 0 && file.tellg() <= byte_limit;
 }
 }
 
 int main(int argc, char** argv) {
     const bool list = argc == 5 && std::string(argv[1]) == "list";
-    const bool video = argc == 6 && std::string(argv[1]) == "video";
+    const bool window_file = argc == 6 && std::string(argv[1]) == "window-file";
+    const bool video = window_file || (argc == 6 && std::string(argv[1]) == "video");
     if (!list && !video) return 2;
 
     std::string host, port, username, password;
@@ -157,7 +160,7 @@ int main(int argc, char** argv) {
         for (const auto& [first, last] : clips) std::cout << first << '-' << last << '\n';
         status = 0;
     } else if (complete && match) {
-        status = download(login, *match, argv[5]) ? 0 : 6;
+        status = download(login, *match, argv[5], window_file) ? 0 : 6;
     } else if (complete) {
         status = 5;
     }

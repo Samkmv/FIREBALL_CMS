@@ -7,6 +7,8 @@ use Fireball\Subscriptions\Services\AccessService;
 
 final class ArchiveController
 {
+    private const SLOT_SECONDS = 600;
+
     public function index(): string
     {
         MediaResponse::privateHeaders();
@@ -50,15 +52,22 @@ final class ArchiveController
         }
         $dayStart = $day->getTimestamp();
         $dayEnd = $day->modify('+1 day')->getTimestamp();
+        $slots = [];
+        for ($start = $dayStart; $start < $dayEnd; $start += self::SLOT_SECONDS) {
+            $slots[] = ['from' => $start, 'to' => min($start + self::SLOT_SECONDS, $dayEnd)];
+        }
+        $slot = Sources::integer(request()->get('slot'), 0, count($slots) - 1);
+        $rangeStart = $slot !== null ? $slots[$slot]['from'] : $dayStart;
+        $rangeEnd = $slot !== null ? $slots[$slot]['to'] : $dayEnd;
         $camera = $cameras[$cameraId];
         $clips = [];
         try {
             if ($camera['host'] === '') {
-                $clips = \FireballPluginCameraArchive::archive()?->clips($cameraId, $dayStart, $dayEnd) ?? [];
-            } elseif (max($availableFrom, $dayStart - 3600) < min(time(), $dayEnd)) {
-                $clips = (new Gateway())->list($camera, max($availableFrom, $dayStart - 3600), min(time(), $dayEnd));
+                $clips = \FireballPluginCameraArchive::archive()?->clips($cameraId, $rangeStart, $rangeEnd) ?? [];
+            } elseif (max($availableFrom, $rangeStart - 3600) < min(time(), $rangeEnd)) {
+                $clips = (new Gateway())->list($camera, max($availableFrom, $rangeStart - 3600), min(time(), $rangeEnd));
                 $clips = array_filter($clips, static fn(array $clip): bool =>
-                    $clip['recorded_from'] < $dayEnd && $clip['recorded_to'] >= $dayStart
+                    $clip['recorded_from'] < $rangeEnd && $clip['recorded_to'] >= $rangeStart
                 );
             }
         } catch (\Throwable) {
@@ -74,6 +83,10 @@ final class ArchiveController
         $downloadable = array_filter($clips, static fn(array $clip): bool =>
             AccessService::archiveContains($downloadWindows, $clip['from'], $clip['to'])
         );
+        $export = $slot !== null && $clipId !== null && $camera['host'] !== ''
+            && $rangeEnd - $rangeStart === self::SLOT_SECONDS && $rangeEnd <= time() - 5
+            && AccessService::archiveContains($windows[$cameraId], $rangeStart, $rangeEnd)
+            ? $rangeStart . '-' . $rangeEnd : null;
 
         return $this->page([
             'message' => $message,
@@ -85,10 +98,69 @@ final class ArchiveController
             'date' => $day->format('Y-m-d'),
             'dayStart' => $dayStart,
             'dayEnd' => $dayEnd,
+            'slots' => $slots,
+            'slot' => $slot,
+            'rangeStart' => $rangeStart,
+            'rangeEnd' => $rangeEnd,
             'clips' => $clips,
             'clipId' => $clipId,
             'downloadable' => $downloadable,
+            'export' => $export,
+            'exportDownload' => $export !== null && AccessService::archiveContains($downloadWindows, $rangeStart, $rangeEnd),
         ]);
+    }
+
+    public function window(): never
+    {
+        MediaResponse::privateHeaders();
+        $cameraId = (int)get_route_param('camera');
+        $id = get_route_param('clip');
+        $clip = Archive::interval($id);
+        if (!\FireballPluginCameraArchive::ready() || $clip === null
+            || $clip['to'] - $clip['from'] !== self::SLOT_SECONDS || $clip['to'] > time() - 5) {
+            response()->text('', 404);
+        }
+
+        $action = get_route_param('action');
+        $userId = (int)(get_user()['id'] ?? 0);
+        $access = new AccessService();
+        $viewWindow = self::windowAccess($access->archiveWindows($userId, (string)$cameraId), $clip);
+        $download = $action === 'download';
+        $downloadWindow = $download ? self::windowAccess(
+            $access->archiveWindows($userId, (string)$cameraId, 'camera_archive.download'), $clip
+        ) : $viewWindow;
+        if ($viewWindow === null || $downloadWindow === null) {
+            response()->text('', 403);
+        }
+        $bounds = [
+            'from' => max($viewWindow['from'], $downloadWindow['from']),
+            'to' => min($viewWindow['to'], $downloadWindow['to']),
+        ];
+        $camera = Sources::cameras()[$cameraId] ?? null;
+        if ($camera === null || $camera['host'] === '') {
+            response()->text('', 404);
+        }
+        try {
+            $gateway = new Gateway();
+            if ($action === 'prepare' || $action === 'status') {
+                response()->json(['state' => $gateway->windowState($camera, $clip, $bounds, $action === 'prepare')]);
+            }
+            $gateway->streamWindow($camera, $clip, $bounds, "camera-{$cameraId}-{$id}.mp4", $download);
+        } catch (\Throwable) {
+            response()->text('', 502);
+        }
+    }
+
+    private static function windowAccess(array $windows, array $clip): ?array
+    {
+        $allowed = null;
+        foreach ($windows as $window) {
+            if (AccessService::archiveContains([$window], $clip['from'], $clip['to'])
+                && ($allowed === null || $window['from'] < $allowed['from'])) {
+                $allowed = $window;
+            }
+        }
+        return $allowed;
     }
 
     public function media(): never

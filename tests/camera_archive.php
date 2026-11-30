@@ -278,6 +278,16 @@ try {
     verify(str_contains($html, '<optgroup label=') && str_contains($html, 'data-archive-picker')
         && str_contains($html, 'data-play-url="/profile/camera-archive/play/12/' . $clips['allowed'] . '.mp4"'),
         'Eligible clips are grouped by hour and carry a protected URL for switching without reloading the day.');
+    $startOfDay = strtotime($_GET['day']);
+    $allowed = Archive::interval($clips['allowed']);
+    if ($allowed['from'] >= $startOfDay) {
+        $_GET['slot'] = (string)intdiv($allowed['from'] - $startOfDay, 600);
+        $windowHtml = (new Fireball\CameraArchive\ArchiveController())->index();
+        verify(str_contains($windowHtml, 'name="slot" value="' . $_GET['slot'] . '"')
+            && str_contains($windowHtml, $clips['allowed']) && !str_contains($windowHtml, $clips['crossing']),
+            'A 10-minute window keeps its selection without widening media access.');
+        unset($_GET['slot']);
+    }
     $_GET['day'] = date('Y-m-d', $now - 86400 * 2);
     verify(str_contains((new Fireball\CameraArchive\ArchiveController())->index(), 'outside your archive window'), 'Earlier calendar dates are rejected on the server.');
 
@@ -325,6 +335,12 @@ try {
         [$status, $headers, $body] = $get($download, 2);
         verify($status === 200 && $body === $payload && str_contains($headers, 'Content-Disposition: attachment'), 'Authorized MP4 download.');
         verify($get($play . $clips['link'] . '.mp4', 1)[0] === 404, 'A symlink is unavailable from the media route.');
+        $windowId = ($now - 1200) . '-' . ($now - 600);
+        $windowPlay = $route . '/window/play/12/' . $windowId . '.mp4';
+        verify($get($windowPlay, 0)[0] === 401 && $get($windowPlay, 1, ['Range: bytes=0-3'])[0] === 403,
+            'Combined exports require authentication and authorization for the entire window.');
+        verify($get($route . '/window/download/12/' . $windowId . '.mp4', 1)[0] === 403,
+            'Combined MP4 downloads require the separate download permission.');
         verify($get('/plugins/camera-archive/assets/archive.js', 0)[0] === 200, 'Archive JavaScript is served by the asset route.');
         echo "PASS: authenticated archive HTTP routes and byte ranges.\n";
     }
