@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 use Fireball\CameraArchive\Archive;
+use Fireball\CameraArchive\AdminController;
 use Fireball\CameraArchive\MediaResponse;
+use Fireball\CameraArchive\Sources;
 use Fireball\Subscriptions\Services\AccessService;
 use Fireball\Subscriptions\Services\MediaTokenService;
 use Fireball\Subscriptions\Support\SubscriptionStatus;
 
 date_default_timezone_set('Europe/Moscow');
 define('CHAT_ENCRYPTION_KEY', str_repeat('camera-archive-test-', 4));
+define('PAGINATION_SETTINGS', ['perPage' => 25, 'midSize' => 2, 'maxPages' => 7, 'tpl' => 'pagination/base']);
 require dirname(__DIR__) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/plugins/subscriptions/Plugin.php';
 require dirname(__DIR__) . '/plugins/camera-archive/Plugin.php';
@@ -39,10 +42,35 @@ function base_url(string $path): string { return $path; }
 function base_href(string $path): string { return $path; }
 function htmlSC(string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
 function return_translation(string $key): string { return $GLOBALS['archiveTestLang'][$key] ?? $key; }
+function print_translation(string $key): string { return htmlSC(return_translation($key)); }
+function get_csrf_field(): string { return '<input type="hidden" name="csrf_token" value="fixture">'; }
+function abort(): never { response()->text('', 404); }
+function session(): FBL\Session
+{
+    return new class extends FBL\Session {
+        public function __construct() {}
+    };
+}
 function get_user(): array { return ['id' => (int)($_COOKIE['fixture-user'] ?? 0)]; }
 function get_route_param(string $key): string { return $GLOBALS['archiveTestParams'][$key] ?? ''; }
 function request(): FBL\Request { return new FBL\Request((string)$_SERVER['REQUEST_URI']); }
 function response(): FBL\Response { return new FBL\Response(); }
+
+function view(): object
+{
+    return new class {
+        public function renderPartial(string $name, array $data = []): string
+        {
+            if ($name === 'admin/shell_open' || $name === 'admin/shell_close') {
+                return $name === 'admin/shell_open' ? ($data['actions'] ?? '') : '';
+            }
+            extract($data, EXTR_SKIP);
+            ob_start();
+            require dirname(__DIR__) . '/app/Views/themes/default/' . $name . '.php';
+            return (string)ob_get_clean();
+        }
+    };
+}
 
 function plugin_view(string $slug, string $view, array $data): string
 {
@@ -81,6 +109,16 @@ final class ArchiveTestDatabase extends FBL\Database
         }
         return $rows;
     }
+
+    public function getOne(): array|false
+    {
+        return $this->result->fetchArray(SQLITE3_ASSOC);
+    }
+
+    public function getInsertId(): string
+    {
+        return (string)$this->sqlite->lastInsertRowID();
+    }
 }
 
 function db(): ArchiveTestDatabase { return $GLOBALS['archiveTestDb']; }
@@ -97,15 +135,26 @@ function fixtures(int $now, string $scratch): array
         CREATE TABLE subscriptions (user_id INTEGER, plan_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, archive_starts_at TEXT, archived_at TEXT);
         CREATE TABLE subscription_plan_permissions (plan_id INTEGER, permission_key TEXT, permission_value TEXT);
         CREATE TABLE subscription_plan_resources (id INTEGER PRIMARY KEY, plan_id INTEGER, resource_type TEXT, resource_id TEXT, can_view INTEGER, can_download INTEGER, archive_days INTEGER, max_fragment_minutes INTEGER);
-        CREATE TABLE camera_archive_recorders (id INTEGER, name TEXT, host TEXT, enabled INTEGER);
-        CREATE TABLE camera_archive_channels (id INTEGER, recorder_id INTEGER, channel INTEGER, name TEXT, local_archive_id INTEGER, enabled INTEGER);
+        CREATE TABLE camera_archive_recorders (
+            id INTEGER PRIMARY KEY, name TEXT, host TEXT, sdk_port INTEGER DEFAULT 37777, timezone TEXT DEFAULT 'Europe/Moscow',
+            username TEXT DEFAULT '', password_encrypted TEXT DEFAULT '', enabled INTEGER,
+            city TEXT DEFAULT '', street TEXT DEFAULT '', house TEXT DEFAULT ''
+        );
+        CREATE TABLE camera_archive_channels (
+            id INTEGER PRIMARY KEY, recorder_id INTEGER, channel INTEGER, name TEXT, local_archive_id INTEGER, enabled INTEGER,
+            city TEXT DEFAULT '', street TEXT DEFAULT '', house TEXT DEFAULT '',
+            UNIQUE (recorder_id, channel), UNIQUE (local_archive_id)
+        );
         INSERT INTO subscription_plan_permissions VALUES
             (1, 'camera_archive.view', 'true'), (2, 'camera_archive.view', 'true'), (2, 'camera_archive.download', 'true'),
             (3, 'camera_archive.view', 'true');
         INSERT INTO subscription_plan_resources VALUES
             (1, 2, 'camera_group', '7', 1, 1, 1, 5), (2, 2, 'camera', '13', 0, 0, NULL, NULL);
-        INSERT INTO camera_archive_recorders VALUES (7, 'City', '', 1), (8, 'Closed', '', 0);
-        INSERT INTO camera_archive_channels VALUES (1000012, 7, 1, 'Main square', 12, 1), (1000013, 7, 2, 'Entrance', 13, 1), (1000014, 8, 3, 'Disabled', 14, 1);
+        INSERT INTO camera_archive_recorders (id, name, host, enabled, city, street, house)
+            VALUES (7, 'City', '', 1, 'Тестоград', 'Берёзовая', '24'), (8, 'Closed', '', 0, '', '', '');
+        INSERT INTO camera_archive_channels (id, recorder_id, channel, name, local_archive_id, enabled, city, street, house)
+            VALUES (1000012, 7, 1, 'Main square', 12, 1, '', '', ''), (1000013, 7, 2, 'Entrance', 13, 1, 'Тестоград', 'Берёзовая', '25'),
+                (1000014, 8, 3, 'Disabled', 14, 1, '', '', '');
     ");
     $moment = static fn(?int $offset): ?string => $offset === null ? null : date('Y-m-d H:i:s', $now + $offset);
     foreach ([
@@ -161,6 +210,9 @@ if (PHP_SAPI === 'cli-server') {
         }
         if (in_array('auth', $middleware, true) && get_user()['id'] <= 0) {
             response()->text('', 401);
+        }
+        if (in_array('admin', $middleware, true) && get_user()['id'] !== 99) {
+            response()->text('', 403);
         }
         $GLOBALS['archiveTestParams'] = $matches;
         if (is_array($callback)) {
@@ -291,6 +343,61 @@ try {
     $_GET['day'] = date('Y-m-d', $now - 86400 * 2);
     verify(str_contains((new Fireball\CameraArchive\ArchiveController())->index(), 'outside your archive window'), 'Earlier calendar dates are rejected on the server.');
 
+    $admin = new AdminController();
+    $_GET = ['search' => 'БЕРЁЗОВАЯ, 24'];
+    $_SERVER['REQUEST_URI'] = '/admin/camera-archive?search=' . urlencode($_GET['search']);
+    $recorderHtml = $admin->index();
+    verify(str_contains($recorderHtml, 'data-admin-table-search')
+        && str_contains($recorderHtml, 'data-ajax-table="camera-archive-recorders"')
+        && str_contains($recorderHtml, '/recorders/7') && !str_contains($recorderHtml, '/recorders/8')
+        && !str_contains($recorderHtml, 'Main square'), 'Recorder search matches Cyrillic address and renders an independent CMS table.');
+    $GLOBALS['archiveTestParams'] = ['section' => 'cameras'];
+    $_SERVER['REQUEST_URI'] = '/admin/camera-archive/cameras?search=' . urlencode($_GET['search']);
+    $cameraHtml = $admin->index();
+    verify(str_contains($cameraHtml, 'data-ajax-table="camera-archive-cameras"')
+        && str_contains($cameraHtml, 'Main square') && !str_contains($cameraHtml, 'Entrance')
+        && str_contains($cameraHtml, 'href="/admin/camera-archive/recorders/7">City'),
+        'Camera search uses the inherited address and links to the owning recorder.');
+    $_GET['search'] = '25';
+    verify(str_contains($admin->index(), 'Entrance'), 'A camera with an explicit address can be found under its own house.');
+    $_GET['search'] = 'Closed';
+    verify(str_contains($admin->index(), 'Recorder disabled'), 'An enabled camera under a disabled recorder is shown as unavailable.');
+
+    $connection = ['name' => 'Test Dahua', 'source_type' => 'dahua', 'host' => '192.0.2.17', 'sdk_port' => '37777',
+        'timezone' => 'Europe/Moscow', 'username' => 'fixture', 'enabled' => '1'];
+    $newRecorder = Sources::saveRecorder($connection + ['password' => 'test-secret', 'city' => 'Город', 'street' => 'Улица', 'house' => '17А']);
+    $saved = Sources::recorder($newRecorder);
+    verify($saved !== null && $saved['password_encrypted'] !== 'test-secret'
+        && Sources::address($saved) === 'Город, Улица, 17А', 'Recorder creation stores structured address and encrypted credentials.');
+    Sources::saveRecorder(['id' => $newRecorder, 'name' => 'East'] + $connection);
+    $savedAgain = Sources::recorder($newRecorder);
+    verify($savedAgain['name'] === 'East' && $savedAgain['password_encrypted'] === $saved['password_encrypted']
+        && Sources::address($savedAgain) === 'Город, Улица, 17А', 'Editing a recorder preserves its saved password and address when omitted.');
+    Sources::saveChannel(['recorder_id' => $newRecorder, 'channel' => '1', 'name' => 'Fresh camera', 'enabled' => '1']);
+    $newCamera = Sources::channel((int)db()->getInsertId());
+    verify($newCamera['recorder_id'] === $newRecorder && $newCamera['local_archive_id'] === null,
+        'A Dahua camera is attached to the selected recorder without a directory ID.');
+    Sources::saveChannel(['id' => $newCamera['id'], 'recorder_id' => $newRecorder, 'channel' => '2', 'name' => 'Renamed camera',
+        'city' => 'Город', 'street' => 'Улица', 'house' => '18']);
+    verify(Sources::address(Sources::channel($newCamera['id'])) === 'Город, Улица, 18', 'Camera editing saves a building override under the same ID.');
+    try {
+        Sources::saveChannel(['id' => $newCamera['id'], 'recorder_id' => 7, 'channel' => '1', 'name' => 'Wrong parent', 'local_archive_id' => '777']);
+        verify(false, 'A camera ID cannot be reassigned to a different recorder through the form.');
+    } catch (InvalidArgumentException) {
+        verify(Sources::channel($newCamera['id'])['recorder_id'] === $newRecorder, 'Rejected reassignment preserves the camera association.');
+    }
+    try {
+        Sources::saveRecorder(['id' => $newRecorder, 'house' => '19'] + $connection);
+        verify(false, 'An incomplete address cannot be saved.');
+    } catch (InvalidArgumentException) {
+        verify(Sources::address(Sources::recorder($newRecorder)) === 'Город, Улица, 17А', 'An invalid address leaves the saved fields intact.');
+    }
+    $GLOBALS['archiveTestParams'] = ['section' => 'recorders', 'id' => (string)$newRecorder];
+    $editorHtml = $admin->editor();
+    verify(str_contains($editorHtml, 'Password saved') && !str_contains($editorHtml, $saved['password_encrypted'])
+        && !str_contains($editorHtml, 'test-secret') && str_contains($editorHtml, '/admin/camera-archive/test'),
+        'Recorder editor retains the archive check and keeps password material out of its response.');
+
     if (in_array('--http', $argv, true)) {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         verify($socket !== false, 'Test requires a loopback socket.');
@@ -305,47 +412,67 @@ try {
         );
         verify(is_resource($server), 'PHP HTTP fixture must start.');
         fclose($pipes[0]);
-        $get = static function (string $path, int $user, array $headers = [], bool $head = false) use ($address): array {
+        $http = static function (string $path, int $user, array $headers = [], bool $head = false, ?array $form = null) use ($address): array {
             $request = curl_init('http://' . $address . $path);
             curl_setopt_array($request, [
                 CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_NOBODY => $head,
                 CURLOPT_HTTPHEADER => $headers, CURLOPT_COOKIE => 'fixture-user=' . $user,
                 CURLOPT_TIMEOUT => 3,
             ]);
+            if ($form !== null) {
+                curl_setopt($request, CURLOPT_POSTFIELDS, http_build_query($form));
+            }
             $data = curl_exec($request);
             $info = curl_getinfo($request);
             return [$info['http_code'], substr((string)$data, 0, $info['header_size']), substr((string)$data, $info['header_size'])];
         };
         $route = '/profile/camera-archive';
-        for ($attempt = 0; $attempt < 30 && $get($route, 0)[0] === 0; $attempt++) {
+        for ($attempt = 0; $attempt < 30 && $http($route, 0)[0] === 0; $attempt++) {
             usleep(50000);
         }
         $play = $route . '/play/12/';
         $download = $route . '/download/12/' . $clips['allowed'] . '.mp4';
-        verify($get($route, 0)[0] === 401, 'Profile route is authenticated.');
-        verify($get($play . $clips['allowed'] . '.mp4', 0)[0] === 401, 'Media route is authenticated.');
-        verify($get($play . $clips['crossing'] . '.mp4', 1, ['Range: bytes=0-3'])[0] === 403, 'A range request cannot retrieve an out-of-window clip.');
-        [$status, $headers, $body] = $get($play . $clips['allowed'] . '.mp4', 1, ['Range: bytes=0-3']);
+        verify($http($route, 0)[0] === 401, 'Profile route is authenticated.');
+        verify($http($play . $clips['allowed'] . '.mp4', 0)[0] === 401, 'Media route is authenticated.');
+        verify($http($play . $clips['crossing'] . '.mp4', 1, ['Range: bytes=0-3'])[0] === 403, 'A range request cannot retrieve an out-of-window clip.');
+        [$status, $headers, $body] = $http($play . $clips['allowed'] . '.mp4', 1, ['Range: bytes=0-3']);
         verify($status === 206 && $body === 'arch' && str_contains($headers, 'Content-Range: bytes 0-3/')
             && str_contains($headers, 'no-store'), 'Authorized range response contains exactly the requested bytes and forbids caching.');
-        verify($get($play . $clips['allowed'] . '.mp4', 1, ['Range: bytes=99-'])[0] === 416, 'Unsatisfiable range returns 416.');
-        [$status, $headers, $body] = $get($play . $clips['allowed'] . '.mp4', 1, [], true);
+        verify($http($play . $clips['allowed'] . '.mp4', 1, ['Range: bytes=99-'])[0] === 416, 'Unsatisfiable range returns 416.');
+        [$status, $headers, $body] = $http($play . $clips['allowed'] . '.mp4', 1, [], true);
         verify($status === 200 && $body === '' && str_contains($headers, 'Content-Length: ' . strlen($payload)), 'HEAD returns metadata without a body.');
-        verify($get($download, 1)[0] === 403, 'Direct download checks the download permission.');
-        [$status, $headers, $body] = $get($download, 2);
+        verify($http($download, 1)[0] === 403, 'Direct download checks the download permission.');
+        [$status, $headers, $body] = $http($download, 2);
         verify($status === 200 && $body === $payload && str_contains($headers, 'Content-Disposition: attachment'), 'Authorized MP4 download.');
-        verify($get($play . $clips['link'] . '.mp4', 1)[0] === 404, 'A symlink is unavailable from the media route.');
+        verify($http($play . $clips['link'] . '.mp4', 1)[0] === 404, 'A symlink is unavailable from the media route.');
         $windowId = ($now - 1200) . '-' . ($now - 600);
         $windowPlay = $route . '/window/play/12/' . $windowId . '.mp4';
-        verify($get($windowPlay, 0)[0] === 401 && $get($windowPlay, 1, ['Range: bytes=0-3'])[0] === 403,
+        verify($http($windowPlay, 0)[0] === 401 && $http($windowPlay, 1, ['Range: bytes=0-3'])[0] === 403,
             'Combined exports require authentication and authorization for the entire window.');
-        verify($get($route . '/window/download/12/' . $windowId . '.mp4', 1)[0] === 403,
+        verify($http($route . '/window/download/12/' . $windowId . '.mp4', 1)[0] === 403,
             'Combined MP4 downloads require the separate download permission.');
-        verify($get('/plugins/camera-archive/assets/archive.js', 0)[0] === 200, 'Archive JavaScript is served by the asset route.');
+        verify($http('/plugins/camera-archive/assets/archive.js', 0)[0] === 200, 'Archive JavaScript is served by the asset route.');
+        $adminRoute = '/admin/camera-archive';
+        verify($http($adminRoute, 0)[0] === 401 && $http($adminRoute . '/cameras', 1)[0] === 403,
+            'Archive administration requires an authenticated administrator.');
+        foreach (['', '/cameras', '/recorders/new', '/recorders/7', '/cameras/new?recorder=7', '/cameras/1000012', '/settings'] as $path) {
+            verify($http($adminRoute . $path, 99)[0] === 200, 'Admin section or form responds for ' . $path);
+        }
+        [$status, , $cameraResults] = $http($adminRoute . '/cameras?recorder=7&search=' . urlencode('БЕРЁЗОВАЯ 24'), 99,
+            ['X-Requested-With: XMLHttpRequest']);
+        verify($status === 200 && str_contains($cameraResults, 'Main square') && !str_contains($cameraResults, 'Entrance')
+            && str_contains($cameraResults, 'data-admin-table-results'), 'AJAX search honors both the address and recorder filters.');
+        verify($http($adminRoute . '/recorders/99999', 99)[0] === 404, 'A missing recorder returns 404.');
+        verify($http('/plugins/camera-archive/assets/admin.js', 99)[0] === 200, 'Admin form JavaScript is served by the asset route.');
+        $cameraForm = ['csrf_token' => 'fixture', 'recorder_id' => 7, 'channel' => 3, 'name' => 'New local camera', 'local_archive_id' => 55];
+        [$status, $headers] = $http($adminRoute . '/channel', 99, form: $cameraForm);
+        verify($status === 302 && str_contains($headers, "Location: {$adminRoute}/cameras\r\n"), 'Saving a camera redirects to the camera list.');
+        [$status, $headers] = $http($adminRoute . '/channel', 99, form: ['local_archive_id' => ''] + $cameraForm);
+        verify($status === 302 && str_contains($headers, "Location: {$adminRoute}/cameras/new\r\n"), 'An invalid camera submission returns to its form.');
         echo "PASS: authenticated archive HTTP routes and byte ranges.\n";
     }
 
-    echo "PASS: archive activation, continuity, expiry, retention, permissions, file selection and profile rendering.\n";
+    echo "PASS: archive access, media, profile and admin tables, source forms and address associations.\n";
 } finally {
     if (is_resource($server)) {
         proc_terminate($server);

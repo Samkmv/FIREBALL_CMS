@@ -6,6 +6,9 @@ use Fireball\CameraArchive\AdminController;
 /** @var \FBL\Router $router */
 
 $router->get('/admin/camera-archive', [AdminController::class, 'index'])->middleware(['auth', 'admin']);
+$router->get('/admin/camera-archive/(?P<section>cameras)', [AdminController::class, 'index'])->middleware(['auth', 'admin']);
+$router->get('/admin/camera-archive/(?P<section>recorders|cameras)/(?P<id>new|[1-9][0-9]{0,9})', [AdminController::class, 'editor'])->middleware(['auth', 'admin']);
+$router->get('/admin/camera-archive/settings', [AdminController::class, 'settings'])->middleware(['auth', 'admin']);
 $router->post('/admin/camera-archive/(?P<action>recorder|channel|gateway|test)', [AdminController::class, 'save'])->middleware(['auth', 'admin']);
 
 $router->get('/profile/camera-archive', [ArchiveController::class, 'index'])->middleware(['auth']);
@@ -20,7 +23,7 @@ $router->post(sprintf($windowRoute, 'prepare'), [ArchiveController::class, 'wind
 $router->get(sprintf($windowRoute, 'status'), [ArchiveController::class, 'window'])->middleware(['auth']);
 $router->add(sprintf($windowRoute, 'play|download') . '\\.mp4', [ArchiveController::class, 'window'], ['GET', 'HEAD'])->middleware(['auth']);
 
-$router->get('/plugins/camera-archive/assets/(?P<file>archive\.css|archive\.js)', static function (): never {
+$router->get('/plugins/camera-archive/assets/(?P<file>archive\.css|archive\.js|admin\.js)', static function (): never {
     $file = get_route_param('file');
     header('Content-Type: ' . ($file === 'archive.css' ? 'text/css' : 'application/javascript') . '; charset=utf-8');
     header('X-Content-Type-Options: nosniff');

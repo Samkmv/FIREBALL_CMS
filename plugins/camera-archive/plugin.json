@@ -10,12 +10,12 @@
     "de": "Kameraarchiv",
     "zh-cn": "摄像头存档"
   },
-  "release_notes": ["Dahua search reads larger batches to speed up busy days. Prepare one MP4 for viewing or downloading a selected 10-minute window."],
+  "release_notes": ["Dahua search reads larger batches to speed up busy days. Prepare one MP4 for viewing or downloading a selected 10-minute window.", "Separate recorder and camera lists, with live search and building addresses."],
   "release_notes_i18n": {
-    "ru": ["Ускорен поиск Dahua за сутки с большим числом записей. Можно подготовить один MP4 за выбранные 10 минут для просмотра и скачивания."],
-    "en": ["Dahua search reads larger batches to speed up busy days. Prepare one MP4 for viewing or downloading a selected 10-minute window."],
-    "de": ["Größere Abfragen beschleunigen die Dahua-Archivsuche. Für ein ausgewähltes 10-Minuten-Fenster lässt sich eine MP4-Datei zur Wiedergabe oder zum Download erstellen."],
-    "zh-cn": ["增加批次大小，加快大华录像搜索。可将所选的十分钟时段制作为一个 MP4 文件以便观看或下载。"]
+    "ru": ["Ускорен поиск Dahua за сутки с большим числом записей. Можно подготовить один MP4 за выбранные 10 минут для просмотра и скачивания.", "Отдельные списки регистраторов и камер с поиском при вводе и адресами домов."],
+    "en": ["Dahua search reads larger batches to speed up busy days. Prepare one MP4 for viewing or downloading a selected 10-minute window.", "Separate recorder and camera lists, with live search and building addresses."],
+    "de": ["Größere Abfragen beschleunigen die Dahua-Archivsuche. Für ein ausgewähltes 10-Minuten-Fenster lässt sich eine MP4-Datei zur Wiedergabe oder zum Download erstellen.", "Separate Listen für Rekorder und Kameras mit Livesuche und Gebäudeadressen."],
+    "zh-cn": ["增加批次大小，加快大华录像搜索。可将所选的十分钟时段制作为一个 MP4 文件以便观看或下载。", "录像机和摄像头使用独立列表，支持实时搜索和楼栋地址。"]
   },
   "author": "FIREBALL CMS",
   "update": {

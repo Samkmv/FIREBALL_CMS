@@ -7,6 +7,8 @@ use InvalidArgumentException;
 
 final class Sources
 {
+    public const ADDRESS_FIELDS = ['city' => 120, 'street' => 190, 'house' => 50];
+
     private static ?array $active = null;
 
     public static function cameras(): array
@@ -28,20 +30,25 @@ final class Sources
     public static function recorders(): array
     {
         return db()->query(
-            "SELECT id, name, host, sdk_port, timezone, username, enabled,
-                    (password_encrypted <> '') AS has_password FROM camera_archive_recorders ORDER BY id"
+            "SELECT id, name, host, sdk_port, timezone, username, enabled, city, street, house,
+                    (password_encrypted <> '') AS has_password FROM camera_archive_recorders ORDER BY name, id"
         )->get() ?: [];
     }
 
     public static function channels(): array
     {
-        $rows = db()->query('SELECT * FROM camera_archive_channels ORDER BY channel')->get() ?: [];
-        $groups = [];
-        foreach ($rows as $row) {
-            $groups[(int)$row['recorder_id']][] = $row;
-        }
+        return db()->query('SELECT * FROM camera_archive_channels ORDER BY recorder_id, channel')->get() ?: [];
+    }
 
-        return $groups;
+    public static function channel(int $id): ?array
+    {
+        return db()->query('SELECT * FROM camera_archive_channels WHERE id = ?', [$id])->getOne() ?: null;
+    }
+
+    public static function address(array $source): string
+    {
+        return implode(', ', array_filter([$source['city'] ?? '', $source['street'] ?? '', $source['house'] ?? ''],
+            static fn(string $part): bool => $part !== ''));
     }
 
     public static function recorder(int $id): ?array
@@ -62,6 +69,11 @@ final class Sources
         $port = self::integer($data['sdk_port'] ?? '', 1, 65535);
         $timezone = (string)($data['timezone'] ?? '');
         $password = (string)($data['password'] ?? '');
+        if (($data['source_type'] ?? null) === 'local') {
+            $host = '';
+        } elseif (($data['source_type'] ?? null) === 'dahua' && $host === '') {
+            throw new InvalidArgumentException(return_translation('camera_archive_admin_host_required'));
+        }
         if ($host !== '' && (!filter_var($host, FILTER_VALIDATE_IP) || $username === '' || $port === null
             || preg_match('/[\x00-\x1f\x7f]/', $username . $password) || strlen($username) > 63 || strlen($password) > 63
             || !in_array($timezone, \DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC), true))) {
@@ -79,19 +91,20 @@ final class Sources
             throw new InvalidArgumentException('Для другого типа источника добавьте новый регистратор.');
         }
 
+        $address = self::addressValues($data, $existing ?? []);
         $values = [$name, $host, $port ?? 37777, $host === '' ? 'Europe/Moscow' : $timezone,
-            $host === '' ? '' : $username, $host === '' ? '' : $encrypted, $enabled];
+            $host === '' ? '' : $username, $host === '' ? '' : $encrypted, $enabled, ...$address];
         if ($existing !== null) {
             // Preserve a password submitted concurrently when this form leaves it blank.
             if ($password === '' && $host !== '') {
                 unset($values[5]);
                 db()->query(
-                    'UPDATE camera_archive_recorders SET name=?, host=?, sdk_port=?, timezone=?, username=?, enabled=? WHERE id=?',
+                    'UPDATE camera_archive_recorders SET name=?, host=?, sdk_port=?, timezone=?, username=?, enabled=?, city=?, street=?, house=? WHERE id=?',
                     [...array_values($values), $id]
                 );
             } else {
                 db()->query(
-                    'UPDATE camera_archive_recorders SET name=?, host=?, sdk_port=?, timezone=?, username=?, password_encrypted=?, enabled=? WHERE id=?',
+                    'UPDATE camera_archive_recorders SET name=?, host=?, sdk_port=?, timezone=?, username=?, password_encrypted=?, enabled=?, city=?, street=?, house=? WHERE id=?',
                     [...$values, $id]
                 );
             }
@@ -99,7 +112,7 @@ final class Sources
         }
 
         db()->query(
-            'INSERT INTO camera_archive_recorders (name, host, sdk_port, timezone, username, password_encrypted, enabled) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO camera_archive_recorders (name, host, sdk_port, timezone, username, password_encrypted, enabled, city, street, house) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             $values
         );
 
@@ -109,7 +122,11 @@ final class Sources
     public static function saveChannel(array $data): void
     {
         $id = (int)($data['id'] ?? 0);
+        $existing = $id > 0 ? self::channel($id) : null;
         $recorderId = (int)($data['recorder_id'] ?? 0);
+        if ($id > 0 && ($existing === null || (int)$existing['recorder_id'] !== $recorderId)) {
+            throw new InvalidArgumentException(return_translation('camera_archive_admin_camera_recorder_mismatch'));
+        }
         $recorder = self::recorder($recorderId);
         $channel = self::integer($data['channel'] ?? '', 1, 4096);
         $name = self::name($data['name'] ?? '');
@@ -118,18 +135,40 @@ final class Sources
         if ($recorder === null || $channel === null || ($local && $legacyId === null)) {
             throw new InvalidArgumentException('Укажите канал от 1 до 4096 и ID каталога для локального источника.');
         }
-        $values = [$channel, $name, $local ? $legacyId : null, empty($data['enabled']) ? 0 : 1];
+        $values = [$channel, $name, $local ? $legacyId : null, empty($data['enabled']) ? 0 : 1,
+            ...self::addressValues($data, $existing ?? [])];
         if ($id > 0) {
             db()->query(
-                'UPDATE camera_archive_channels SET channel=?, name=?, local_archive_id=?, enabled=? WHERE id=? AND recorder_id=?',
+                'UPDATE camera_archive_channels SET channel=?, name=?, local_archive_id=?, enabled=?, city=?, street=?, house=? WHERE id=? AND recorder_id=?',
                 [...$values, $id, $recorderId]
             );
             return;
         }
         db()->query(
-            'INSERT INTO camera_archive_channels (channel, name, local_archive_id, enabled, recorder_id) VALUES (?, ?, ?, ?, ?)',
+            'INSERT INTO camera_archive_channels (channel, name, local_archive_id, enabled, city, street, house, recorder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             [...$values, $recorderId]
         );
+    }
+
+    private static function addressValues(array $data, array $existing): array
+    {
+        if (array_intersect_key($data, self::ADDRESS_FIELDS) === []) {
+            $data = $existing;
+        }
+        $values = [];
+        foreach (self::ADDRESS_FIELDS as $key => $limit) {
+            $value = $data[$key] ?? '';
+            if (!is_string($value) || mb_strlen($value = trim($value)) > $limit) {
+                throw new InvalidArgumentException(return_translation('camera_archive_admin_address_invalid'));
+            }
+            $values[] = $value;
+        }
+        $filled = array_filter($values, static fn(string $value): bool => $value !== '');
+        if ($filled !== [] && count($filled) !== count($values)) {
+            throw new InvalidArgumentException(return_translation('camera_archive_admin_address_invalid'));
+        }
+
+        return $values;
     }
 
     public static function integer(mixed $value, int $min, int $max): ?int
