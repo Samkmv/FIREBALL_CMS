@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "3.8.9",
+  "version": "4.0.0-dev.1",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,9 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Development build. Preserve confirmed connections during incomplete inventory and retain stable client credentials and subIds.",
+    "Read 3x-ui API declarations and use the verified client export when comparing records with one inbound.",
+    "Refresh only the repaired client's confirmed configuration, retain allowed REALITY server names, and count traffic across verified client replacement.",
     "Refresh traffic counters automatically when opening a VPN subscription in the admin panel or user profile.",
     "Move additional operation commands into the table header action menu.",
     "Restore compact, wrapping VPN navigation on mobile screens.",

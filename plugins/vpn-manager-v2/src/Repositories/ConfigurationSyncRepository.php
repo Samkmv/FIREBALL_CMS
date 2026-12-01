@@ -35,7 +35,7 @@ final class ConfigurationSyncRepository
              LEFT JOIN users u ON u.id = sub.user_id
              INNER JOIN vpn_v2_servers s ON s.id = n.server_id
              INNER JOIN vpn_v2_inbounds i ON i.id = n.inbound_id
-             WHERE n.server_id = ? AND n.status NOT IN (\'deleted\', \'deleting\')
+             WHERE n.server_id = ? AND n.status NOT IN (\'deleted\', \'deleting\', \'pending_remote_delete\', \'delete_failed\')
              ORDER BY n.id ASC',
             [$serverId]
         )->get() ?: [];
@@ -72,7 +72,7 @@ final class ConfigurationSyncRepository
         $database->beginTransaction();
         try {
             $current = $database->query(
-                'SELECT id, subscription_id, server_id, inbound_id, client_uuid,
+                'SELECT id, subscription_id, server_id, inbound_id, client_uuid, remote_client_id,
                         encrypted_client_credential, desired_enabled, status, sync_status,
                         lkg_snapshot_json, lkg_snapshot_hash, lkg_snapshot_version
                  FROM vpn_v2_subscription_nodes WHERE id = ? FOR UPDATE',
@@ -81,8 +81,8 @@ final class ConfigurationSyncRepository
             if (!is_array($current)) {
                 throw new \RuntimeException('VPN connection disappeared during synchronization.');
             }
-            if ($current['status'] === 'deleted' && $current['sync_status'] === 'server_removed') {
-                throw new \Fireball\VpnManagerV2\Exceptions\ObsoleteOperationException('server_removed_locally');
+            if (in_array($current['status'] ?? '', ['deleted', 'deleting', 'pending_remote_delete', 'delete_failed'], true)) {
+                throw new \Fireball\VpnManagerV2\Exceptions\ObsoleteOperationException('connection_removed_or_being_removed');
             }
             $previousHash = trim((string)($current['lkg_snapshot_hash'] ?? ''));
             $changed = $previousHash === '' || !hash_equals($previousHash, $hash);
@@ -96,7 +96,10 @@ final class ConfigurationSyncRepository
             $clientUuid = $usesPassword
                 ? trim((string)($node['client_uuid'] ?? $current['client_uuid'] ?? ''))
                 : ($remoteCredential !== '' ? $remoteCredential : trim((string)($snapshot['client_uuid'] ?? '')));
-            $remoteClientId = $usesPassword ? null : ($remoteCredential !== '' ? $remoteCredential : null);
+            $remoteClientId = $current['remote_client_id'] ?? null;
+            if ($remoteClientId === null && !$usesPassword && $remoteCredential !== '') {
+                $remoteClientId = $remoteCredential;
+            }
             $encryptedCredential = $credentials->encryptForStorage($protocol, $remoteCredential);
             $remoteName = trim((string)($snapshot['client_email'] ?? $node['remote_client_name'] ?? ''));
 
@@ -264,18 +267,19 @@ final class ConfigurationSyncRepository
         db()->query(
             "UPDATE vpn_v2_subscription_nodes
              SET status = 'missing_remote',
-                 remote_client_id = CASE WHEN ? = 1 THEN NULL ELSE remote_client_id END,
                  sync_status = CASE WHEN ? = 1 OR sync_status = 'replacement_pending'
                                     THEN 'replacement_pending' ELSE 'missing_remote' END,
-                 sync_error = ?, last_operation_id = ?, last_sync_at = ?, updated_at = ? WHERE id = ? AND status NOT IN ('deleted', 'deleting')",
+                 sync_error = ?, last_operation_id = ?, last_sync_at = ?, updated_at = ?
+             WHERE id = ? AND (status NOT IN ('deleted', 'deleting', 'pending_remote_delete', 'delete_failed')
+                 OR (? = 1 AND status = 'deleted' AND sync_status = 'remote_deleted'))",
             [
-                (int)$replacement,
                 (int)$replacement,
                 \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_remote_client_missing'),
                 $operationId,
                 $now,
                 $now,
                 (int)$node['id'],
+                (int)$replacement,
             ]
         );
     }
@@ -291,34 +295,23 @@ final class ConfigurationSyncRepository
         return $this->archiveRemoteDeletedConnection($nodeId, $operationId);
     }
 
-    /**
-     * Дочищает старые missing_remote, которые до патча оставались в таблице.
-     * Берём только узлы с доказательством прежнего успешного присутствия в 3x-ui.
-     */
-    public function archiveConfirmedMissingRemoteNodes(int $limit = 500): array
+    public function markInventoryUncertain(int $nodeId, ?string $operationId = null): void
     {
-        $limit = max(1, min(2000, $limit));
-        $rows = db()->query(
-            "SELECT id, subscription_id
-             FROM vpn_v2_subscription_nodes
-             WHERE status = 'missing_remote' AND sync_status <> 'replacement_pending'
-               AND (
-                    last_seen_remote_at IS NOT NULL
-                    OR (last_remote_hash IS NOT NULL AND last_remote_hash <> '')
-                    OR (lkg_snapshot_hash IS NOT NULL AND lkg_snapshot_hash <> '')
-               )
-             ORDER BY id ASC
-             LIMIT " . $limit
-        )->get() ?: [];
-
-        $subscriptionIds = [];
-        foreach ($rows as $row) {
-            if ($this->archiveRemoteDeletedConnection((int)$row['id'], null)) {
-                $subscriptionIds[(int)$row['subscription_id']] = true;
-            }
-        }
-
-        return array_keys($subscriptionIds);
+        $now = date('Y-m-d H:i:s');
+        db()->query(
+            "UPDATE vpn_v2_subscription_nodes
+             SET sync_status = 'inventory_unconfirmed', sync_error = ?, last_operation_id = ?,
+                 last_sync_at = ?, updated_at = ?
+             WHERE id = ? AND status NOT IN ('deleted', 'deleting')
+               AND sync_status <> 'replacement_pending'",
+            [
+                \FireballPluginVpnManagerV2::t('vpn_manager_v2_sync_status_value_inventory_unconfirmed'),
+                $operationId,
+                $now,
+                $now,
+                $nodeId,
+            ]
+        );
     }
 
     private function archiveRemoteDeletedConnection(int $nodeId, ?string $operationId): bool
@@ -412,13 +405,14 @@ final class ConfigurationSyncRepository
         db()->query(
             "UPDATE vpn_v2_servers
              SET status = 'online', last_check_at = ?, last_success_at = ?, last_auth_at = ?,
-                 last_sync_at = ?, capabilities_json = ?, last_error = NULL, updated_at = ? WHERE id = ? AND status <> 'archived'",
+                 last_sync_at = ?, capabilities_json = ?, api_version = ?, last_error = NULL, updated_at = ? WHERE id = ? AND status <> 'archived'",
             [
                 $now,
                 $now,
                 $now,
                 $now,
                 json_encode($capabilities, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $capabilities['discovery']['panel_version'] ?? null,
                 $now,
                 $serverId,
             ]

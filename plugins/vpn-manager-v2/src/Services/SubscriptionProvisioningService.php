@@ -466,7 +466,8 @@ final class SubscriptionProvisioningService
                 $repository->markNodeActive(
                     $nodeId,
                     $storedRemoteIdentity,
-                    empty($payload['enable']) ? 'disabled' : 'active'
+                    empty($payload['enable']) ? 'disabled' : 'active',
+                    createdRemote: true
                 );
                 $repository->logEvent(
                     'node.client_created_after_partial_response',
@@ -497,7 +498,8 @@ final class SubscriptionProvisioningService
             $repository->markNodeActive(
                 $nodeId,
                 $storedRemoteIdentity,
-                empty($payload['enable']) ? 'disabled' : 'active'
+                empty($payload['enable']) ? 'disabled' : 'active',
+                createdRemote: true
             );
             $repository->logEvent(
                 'node.client_created',

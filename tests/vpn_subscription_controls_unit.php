@@ -131,7 +131,7 @@ $database->pdo->exec('CREATE TABLE vpn_v2_inbounds (id INTEGER, server_id INTEGE
 $database->pdo->exec('CREATE TABLE vpn_v2_subscription_nodes (id INTEGER, subscription_id INTEGER, server_id INTEGER, inbound_id INTEGER,
  sort_order INTEGER, remote_client_id TEXT, client_uuid TEXT, encrypted_client_credential TEXT, client_email TEXT,
  client_sub_id TEXT, flow TEXT, traffic_limit_bytes INTEGER, sync_status TEXT, lkg_snapshot_json TEXT, lkg_snapshot_hash TEXT,
- lkg_validity TEXT, updated_at TEXT, status TEXT, is_obsolete INTEGER)');
+ lkg_validity TEXT, updated_at TEXT, status TEXT, is_obsolete INTEGER, desired_enabled INTEGER DEFAULT 1)');
 $database->pdo->exec('CREATE TABLE vpn_v2_plan_nodes (id INTEGER, plan_id INTEGER, server_id INTEGER, inbound_id INTEGER, sort_order INTEGER, is_enabled INTEGER)');
 for ($i=1;$i<=3;$i++) {
     $database->query('INSERT INTO vpn_v2_servers (id,is_enabled,maintenance_mode) VALUES (?,?,?)', [$i, $i===2 ? 0:1, $i===3 ? 1:0]);

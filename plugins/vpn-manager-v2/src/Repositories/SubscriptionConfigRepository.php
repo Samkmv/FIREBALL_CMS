@@ -67,7 +67,7 @@ final class SubscriptionConfigRepository
                     s.panel_url, s.country_code, s.country_name, s.city, s.show_flag, s.maintenance_mode,
                     s.updated_at AS server_updated_at,
                     i.id AS inbound_id, i.remote_inbound_id, i.name AS inbound_name,
-                    i.remark AS inbound_remark, i.protocol, i.port, i.network, i.security,
+                    i.remark AS inbound_remark, i.status AS inbound_status, i.protocol, i.port, i.network, i.security,
                     i.settings_json, i.stream_settings_json, i.synced_at,
                     i.updated_at AS inbound_updated_at
              FROM vpn_v2_subscription_nodes n
@@ -76,9 +76,11 @@ final class SubscriptionConfigRepository
              INNER JOIN vpn_v2_subscriptions sub ON sub.id = n.subscription_id
              LEFT JOIN vpn_v2_plan_nodes pn ON pn.plan_id = sub.plan_id
                AND pn.server_id = n.server_id AND pn.inbound_id = n.inbound_id AND pn.is_enabled = 1
-             WHERE n.subscription_id IN (" . $placeholders . ") AND n.status = 'active'
+             WHERE n.subscription_id IN (" . $placeholders . ") AND n.status = 'active' AND n.desired_enabled = 1
                AND (n.is_obsolete = 0 OR pn.id IS NOT NULL)
-               AND s.is_enabled = 1 AND i.is_enabled = 1 AND i.status = 'active'
+               AND s.is_enabled = 1 AND i.is_enabled = 1
+               AND (i.status = 'active' OR (i.status = 'sync_missing' AND n.lkg_validity = 'valid'
+                    AND n.lkg_snapshot_json IS NOT NULL AND n.lkg_snapshot_json <> ''))
              ORDER BY COALESCE(pn.sort_order, n.sort_order) ASC, pn.id ASC, n.id ASC",
             $subscriptionIds
         )->get() ?: [];
@@ -91,7 +93,10 @@ final class SubscriptionConfigRepository
                 $decoded = json_decode((string)$row['lkg_snapshot_json'], true);
                 $snapshot = is_array($decoded) ? $decoded : [];
             }
-            unset($row['lkg_snapshot_json']);
+            if (($row['inbound_status'] ?? '') === 'sync_missing' && $snapshot === []) {
+                continue;
+            }
+            unset($row['lkg_snapshot_json'], $row['inbound_status']);
             $nodes[] = $snapshot !== [] ? array_replace($row, $snapshot) : $row;
         }
 

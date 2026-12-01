@@ -2,16 +2,20 @@
 
 namespace Fireball\VpnManagerV2\Services;
 
+use Fireball\VpnManagerV2\Clients\NativeXrayClient;
 use Fireball\VpnManagerV2\Clients\ThreeXuiCapabilities;
+use Fireball\VpnManagerV2\Clients\ThreeXuiClient;
 use Fireball\VpnManagerV2\Clients\ServerClientFactory;
 use Fireball\VpnManagerV2\Clients\ThreeXuiClientInterface;
 use Fireball\VpnManagerV2\Clients\ThreeXuiResponseMapper;
+use Fireball\VpnManagerV2\Exceptions\ThreeXuiException;
 use Fireball\VpnManagerV2\Exceptions\VpnManagerV2Exception;
 use Fireball\VpnManagerV2\Repositories\ConfigurationSyncRepository;
 use Fireball\VpnManagerV2\Repositories\InboundRepository;
 use Fireball\VpnManagerV2\Repositories\OperationQueueRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Repositories\SyncAuditRepository;
+use Fireball\VpnManagerV2\Support\ServerConfigurationSignature;
 
 final class ConfigurationSyncService
 {
@@ -55,7 +59,13 @@ final class ConfigurationSyncService
             $repository->beginRemoteInventorySync($serverId);
             $localInbounds = $this->indexInbounds($repository->inboundsForServer($serverId));
             $remoteClients = $this->remoteClients($remoteInbounds, $localInbounds);
+            $identities = $this->indexRemoteClients($remoteClients);
             $nodes = $repository->nodesForServer($serverId);
+            $discovery = $client instanceof ThreeXuiClient ? $this->discoverCapabilities($client, $server) : [];
+            $globalClients = $client instanceof ThreeXuiClient && $nodes !== [] && !empty($discovery['advertised']['client_export'])
+                ? ($client->exportClientInventory() ?? [])
+                : [];
+            $remoteSync = new RemoteClientSyncService();
             $matchedRemote = [];
             $changedSubscriptions = [];
             $counts = [
@@ -73,51 +83,43 @@ final class ConfigurationSyncService
             ];
 
             foreach ($nodes as $node) {
-                $match = $this->match($node, $remoteClients);
+                $match = $this->match($node, $identities);
                 if ($match['conflict']) {
                     $counts['conflicts']++;
+                    $conflictType = $match['conflict'];
+                    $repository->markInventoryUncertain((int)$node['id'], $operationId);
                     ($this->audit ?? new SyncAuditRepository())->conflict([
-                        'conflict_type' => 'ambiguous_match',
+                        'conflict_type' => $conflictType,
                         'server_id' => $serverId,
                         'subscription_id' => (int)$node['subscription_id'],
                         'connection_id' => (int)$node['id'],
                         'local_value' => $this->maskedIdentity($node),
-                        'remote_value' => 'multiple_candidates',
+                        'remote_value' => $conflictType === 'ambiguous_match' ? 'multiple_candidates' : null,
                         'recommended_action' => 'manual_link',
                         'operation_id' => $operationId,
                     ]);
-                    $this->log($node, $source, $operationId, 'sync_conflict', $started, 'ambiguous_match');
+                    $this->log($node, $source, $operationId, 'sync_conflict', $started, $conflictType);
                     continue;
                 }
                 if (!is_array($match['remote'])) {
                     $counts['missing']++;
-                    if (!isset($receivedInboundIds[(int)$node['remote_inbound_id']])
-                        || !empty($server['maintenance_mode'])
+                    if (!empty($server['maintenance_mode'])
                         || (string)($node['sync_status'] ?? '') === 'replacement_pending') {
-                        // The recovery workflow remaps targets before recreating clients.
                         continue;
                     }
 
-                    // Раньше подтверждённый клиент, исчезнувший из успешной
-                    // инвентаризации 3x-ui, считается удалённым на стороне 3x-ui.
-                    if (!$preserveMissing && $this->wasConfirmedRemote($node)) {
-                        if ($repository->archiveRemoteDeletedNode($node, $operationId)) {
-                            $counts['deleted']++;
-                            $changedSubscriptions[(int)$node['subscription_id']] = true;
-                        }
-                        $this->log(
-                            $node,
-                            $source,
-                            $operationId,
-                            'remote_deleted',
-                            $started,
-                            'client_deleted_remote'
-                        );
+                    // A missing result is not proof of remote deletion. Keep the
+                    // last confirmed configuration until identity can be verified.
+                    if ($preserveMissing || $this->wasConfirmedRemote($node)) {
+                        $repository->markInventoryUncertain((int)$node['id'], $operationId);
+                        $this->log($node, $source, $operationId, 'inventory_unconfirmed', $started, 'client_missing');
                         continue;
                     }
 
-                    // Никогда не подтверждённые узлы остаются provisioning-ошибкой
-                    // и по-прежнему могут быть восстановлены автоматически.
+                    if (!isset($receivedInboundIds[(int)$node['remote_inbound_id']])) {
+                        continue;
+                    }
+
                     $repository->markMissingRemote($node, $operationId);
                     if ($this->shouldRestore($node)) {
                         ($this->operations ?? new OperationQueueRepository())->enqueue(
@@ -216,7 +218,12 @@ final class ConfigurationSyncService
                     $counts['queued']++;
                 }
 
-                $policyClient = (new RemoteClientSyncService())->readClientState($client, $remote['raw_inbound'], $node) ?? $remote['client'];
+                $policyClient = $remoteSync->resolveGlobalPolicy(
+                    $client,
+                    $remote['client'],
+                    $globalClients[$remoteName] ?? null,
+                    (int)$remote['raw_inbound']['id']
+                );
                 $snapshotClient = $policyClient;
                 $snapshotClient['email'] = $expectedName;
                 $snapshot = ($this->snapshots ?? new ConfigurationSnapshotService())->fromRemote(
@@ -301,7 +308,7 @@ final class ConfigurationSyncService
             foreach (array_keys($changedSubscriptions) as $subscriptionId) {
                 ($this->revisions ?? new VpnSubscriptionRevisionService())->touchConfig((int)$subscriptionId);
             }
-            $capabilities = (new ThreeXuiCapabilities())->detect($remoteInbounds);
+            $capabilities = (new ThreeXuiCapabilities())->detect($remoteInbounds, $discovery, $client instanceof NativeXrayClient);
             $repository->markServerSynced($serverId, $capabilities, count($remoteInbounds));
 
             return $counts;
@@ -377,6 +384,34 @@ final class ConfigurationSyncService
         return ServerClientFactory::create(($this->secrets ?? new ServerSecretService())->clientConfig($server));
     }
 
+    private function discoverCapabilities(ThreeXuiClient $client, array $server): array
+    {
+        $stored = json_decode((string)($server['capabilities_json'] ?? ''), true);
+        $discovery = $stored['discovery'] ?? [];
+        $signature = ServerConfigurationSignature::hash($server);
+        if (($discovery['checked_at'] ?? 0) > time() - 86400
+            && hash_equals($signature, (string)($discovery['configuration_signature'] ?? ''))) {
+            return $discovery;
+        }
+
+        $versions = [];
+        try {
+            $status = $client->serverStatus();
+            foreach (['panel_version' => $status['panelVersion'] ?? null, 'xray_version' => $status['xray']['version'] ?? null] as $name => $version) {
+                if (is_string($version) && preg_match('/\A[a-zA-Z0-9.+_-]{1,80}\z/', $version) === 1) {
+                    $versions[$name] = $version;
+                }
+            }
+        } catch (ThreeXuiException) {
+            // Versions are diagnostic metadata. Inventory remains usable.
+        }
+
+        return $client->discoverAdvertisedMethods() + $versions + [
+            'checked_at' => time(),
+            'configuration_signature' => $signature,
+        ];
+    }
+
     private function indexInbounds(array $inbounds): array
     {
         $indexed = [];
@@ -426,45 +461,72 @@ final class ConfigurationSyncService
         return $items;
     }
 
-    private function match(array $node, array $remoteClients): array
+    private function indexRemoteClients(array $remoteClients): array
     {
-        $candidates = [];
+        $index = ['credentials' => [], 'names' => []];
+        foreach ($remoteClients as $position => $remote) {
+            $identity = $remote['identity'];
+            if ($identity['uuid'] !== '') {
+                $index['credentials'][$identity['uuid']][$position] = $remote;
+            }
+            if ($identity['name'] !== '') {
+                $index['names'][$identity['name']][$position] = $remote;
+            }
+        }
+
+        return $index;
+    }
+
+    private function match(array $node, array $index): array
+    {
         $localCredential = (new RemoteClientCredentialService())->credential($node);
-        $replacing = ($node['sync_status'] ?? '') === 'replacement_pending';
+        $requireCredential = $this->wasConfirmedRemote($node)
+            || ($node['sync_status'] ?? '') === 'replacement_pending';
         $expectedName = trim((string)($node['remote_client_name'] ?? ''))
             ?: trim((string)($node['client_email'] ?? ''));
-        foreach ($remoteClients as $remote) {
-            $identity = $remote['identity'];
-            $credentialMatches = $localCredential !== ''
-                && hash_equals($localCredential, (string)$identity['uuid']);
-            $nameMatches = $expectedName !== '' && hash_equals($expectedName, (string)$identity['name']);
-            // A shared subId or a reused numeric REST id cannot identify a client.
-            if (!$credentialMatches && ($replacing || !$nameMatches)) {
+        $credentialMatches = $index['credentials'][$localCredential] ?? [];
+        $nameMatches = $index['names'][$expectedName] ?? [];
+        $candidates = $requireCredential ? $credentialMatches : $credentialMatches + $nameMatches;
+        if ($candidates === []) {
+            return [
+                'remote' => null,
+                'conflict' => $requireCredential && $nameMatches !== [] ? 'credential_mismatch' : null,
+            ];
+        }
+
+        $best = null;
+        $bestScore = 0;
+        $ambiguous = false;
+        $subIdMismatch = false;
+        $subId = trim((string)($node['client_sub_id'] ?? ''));
+        $remoteId = trim((string)($node['remote_client_id'] ?? ''));
+        foreach ($candidates as $position => $remote) {
+            $remoteSubId = $remote['identity']['sub_id'];
+            if ($requireCredential && $subId !== '' && $remoteSubId !== '' && !hash_equals($subId, $remoteSubId)) {
+                $subIdMismatch = true;
                 continue;
             }
-            $score = $credentialMatches ? 90 : 60;
-            if ($credentialMatches && $nameMatches) { $score += 20; }
-            if (trim((string)($node['remote_client_id'] ?? '')) !== ''
-                && hash_equals((string)$node['remote_client_id'], (string)$identity['remote_client_id'])) {
+            $score = isset($credentialMatches[$position])
+                ? (isset($nameMatches[$position]) ? 110 : 90)
+                : 60;
+            if ($remoteId !== '' && hash_equals($remoteId, $remote['identity']['remote_client_id'])) {
                 $score += 10;
             }
-            if ($score > 0 && (int)$remote['inbound']['id'] === (int)$node['inbound_id']) {
+            if ((int)$remote['inbound']['id'] === (int)$node['inbound_id']) {
                 $score += 5;
             }
-            if ($score > 0) {
-                $candidates[] = ['score' => $score, 'remote' => $remote];
+            if ($score > $bestScore) {
+                $best = $remote;
+                $bestScore = $score;
+                $ambiguous = false;
+            } elseif ($score === $bestScore) {
+                $ambiguous = true;
             }
         }
-        if ($candidates === []) {
-            return ['remote' => null, 'conflict' => false];
-        }
-        usort($candidates, static fn(array $a, array $b): int => $b['score'] <=> $a['score']);
-        $best = (int)$candidates[0]['score'];
-        $bestCandidates = array_values(array_filter($candidates, static fn(array $item): bool => (int)$item['score'] === $best));
 
         return [
-            'remote' => count($bestCandidates) === 1 ? $bestCandidates[0]['remote'] : null,
-            'conflict' => count($bestCandidates) !== 1,
+            'remote' => $ambiguous ? null : $best,
+            'conflict' => $ambiguous ? 'ambiguous_match' : ($best === null && $subIdMismatch ? 'client_sub_id_mismatch' : null),
         ];
     }
 
@@ -481,7 +543,8 @@ final class ConfigurationSyncService
 
     private function wasConfirmedRemote(array $node): bool
     {
-        return !empty($node['last_seen_remote_at'])
+        return in_array((string)($node['status'] ?? ''), ['active', 'disabled'], true)
+            || !empty($node['last_seen_remote_at'])
             || trim((string)($node['last_remote_hash'] ?? '')) !== ''
             || trim((string)($node['lkg_snapshot_hash'] ?? '')) !== '';
     }

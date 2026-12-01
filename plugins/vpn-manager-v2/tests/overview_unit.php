@@ -82,6 +82,8 @@ $tables = [
     'vpn_v2_inbounds',
     'vpn_v2_plans',
     'vpn_v2_plan_nodes',
+    'vpn_v2_server_presets',
+    'vpn_v2_server_preset_nodes',
     'vpn_v2_subscriptions',
     'vpn_v2_subscription_nodes',
     'vpn_v2_subscription_items',
@@ -91,6 +93,7 @@ $tables = [
     'vpn_v2_access_requests',
 ];
 $columns = [
+    'vpn_v2_plans.server_preset_id',
     'vpn_v2_servers.auth_type',
     'vpn_v2_subscriptions.revision',
     'vpn_v2_subscriptions.subscription_token_hash',
@@ -100,6 +103,10 @@ $columns = [
     'vpn_v2_subscription_nodes.flow',
     'vpn_v2_subscription_nodes.sort_order',
     'vpn_v2_subscription_nodes.traffic_used_bytes',
+    'vpn_v2_subscription_nodes.traffic_base_download',
+    'vpn_v2_subscription_nodes.traffic_base_upload',
+    'vpn_v2_subscription_nodes.traffic_base_bytes',
+    'vpn_v2_subscription_nodes.traffic_generation',
     'vpn_v2_subscription_nodes.encrypted_client_credential',
     'vpn_v2_subscription_nodes.presence_last_online_at',
     'vpn_v2_subscription_items.effective_status',

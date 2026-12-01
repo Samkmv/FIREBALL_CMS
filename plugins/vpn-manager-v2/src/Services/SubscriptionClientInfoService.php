@@ -8,6 +8,7 @@ use Fireball\VpnManagerV2\Exceptions\ProvisioningException;
 use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
+use Fireball\VpnManagerV2\Support\TrafficCounters;
 use Fireball\VpnManagerV2\Support\TrafficFormatter;
 
 /** Read-only inspection: never reconcile, enqueue, reset counters or save panel state. */
@@ -43,7 +44,7 @@ final class SubscriptionClientInfoService
         if ($trafficOnly) {
             $key = 'vpn-v2:traffic-preview:' . hash('sha256', serialize([
                 $subscriptionId, $nodeId, $node['user_id'], $node['server_id'], $node['inbound_id'],
-                $node['remote_client_id'], $node['client_email'], $node['last_sync_at'],
+                $node['remote_client_id'], $node['client_email'], $node['last_sync_at'], $node['traffic_generation'] ?? 0,
                 $inbound['remote_inbound_id'], $server['updated_at'] ?? null,
             ]));
             $cached = cache()->get($key);
@@ -73,6 +74,9 @@ final class SubscriptionClientInfoService
         }
         if (is_array($record) && isset($record['email']) && (string)$record['email'] !== $email) {
             throw new ProvisioningException('Traffic belongs to a different client.');
+        }
+        if ($trafficOnly && (int)($node['traffic_generation'] ?? 0) > 0) {
+            $traffic = TrafficCounters::cumulative($node, $traffic);
         }
         $result = ['connection_id' => $nodeId, 'subscription_id' => $subscriptionId,
             'server_id' => (int)$node['server_id'], 'traffic' => $traffic,

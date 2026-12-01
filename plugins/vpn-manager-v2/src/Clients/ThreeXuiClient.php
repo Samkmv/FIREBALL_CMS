@@ -145,6 +145,55 @@ final class ThreeXuiClient implements ThreeXuiClientInterface
         return $status;
     }
 
+    public function discoverAdvertisedMethods(): array
+    {
+        try {
+            $this->authenticate();
+            $document = $this->requestJson('GET', $this->config->endpoint('/panel/api/openapi.json'));
+            $advertised = (new ThreeXuiCapabilities())->advertisedMethods($document);
+
+            return ['status' => $advertised === null ? 'unverified' : 'advertised', 'advertised' => $advertised];
+        } catch (ThreeXuiAuthenticationException $exception) {
+            return ['status' => $exception->getCode() === 403 ? 'forbidden' : 'unverified', 'advertised' => null];
+        } catch (ThreeXuiHttpException $exception) {
+            return ['status' => $this->isEndpointFallbackStatus($exception) ? 'unavailable' : 'unverified', 'advertised' => null];
+        } catch (ThreeXuiResponseException | ThreeXuiTransportException) {
+            return ['status' => 'unverified', 'advertised' => null];
+        }
+    }
+
+    /**
+     * A bounded read of the portable inventory. An empty export proves nothing
+     * about entries seen in a separate inbound response.
+     */
+    public function exportClientInventory(): ?array
+    {
+        try {
+            $this->authenticate();
+            $document = $this->requestJson('GET', $this->config->endpoint('/panel/api/clients/export'));
+        } catch (ThreeXuiAuthenticationException | ThreeXuiHttpException | ThreeXuiResponseException | ThreeXuiTransportException) {
+            return null;
+        }
+
+        $rows = $document['obj'] ?? null;
+        if (!is_array($rows) || !array_is_list($rows)) {
+            return null;
+        }
+        $indexed = [];
+        foreach ($rows as $row) {
+            $record = $row['client'] ?? null;
+            $email = $record['email'] ?? null;
+            $inboundIds = $row['inboundIds'] ?? [];
+            if (!is_array($record) || !is_string($email) || $email === '' || !is_array($inboundIds)
+                || isset($indexed[$email])) {
+                return null;
+            }
+            $indexed[$email] = ['client' => $record, 'inbound_ids' => $inboundIds];
+        }
+
+        return $indexed;
+    }
+
     public function listInbounds(): array
     {
         $this->authenticate();
@@ -750,7 +799,7 @@ final class ThreeXuiClient implements ThreeXuiClientInterface
             $key = $this->config->authType === 'token'
                 ? 'vpn_manager_v2_error_api_token_scope'
                 : 'vpn_manager_v2_error_authentication_failed';
-            throw new ThreeXuiAuthenticationException($this->message($key));
+            throw new ThreeXuiAuthenticationException($this->message($key), 403);
         }
         if ($response->status < 200 || $response->status >= 300) {
             throw new ThreeXuiHttpException(

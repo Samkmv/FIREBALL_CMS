@@ -2,6 +2,8 @@
 
 namespace Fireball\VpnManagerV2\Repositories;
 
+use Fireball\VpnManagerV2\Support\TrafficCounters;
+
 final class AutomationRepository
 {
     public const ACCESSIBLE_SUBSCRIPTION_STATUSES = ['active', 'partial_sync', 'sync_error'];
@@ -15,7 +17,7 @@ final class AutomationRepository
                     n.encrypted_client_credential,
                     n.client_email, n.client_sub_id, n.protocol, n.network, n.security, n.flow,
                     n.status, n.traffic_limit_bytes, n.traffic_used_bytes,
-                    n.upload_bytes, n.download_bytes, n.traffic_synced_at,
+                    n.upload_bytes, n.download_bytes, n.traffic_synced_at, n.traffic_generation,
                     n.traffic_sync_status, n.last_sync_at,
                     sub.user_id, sub.status AS subscription_status, sub.starts_at, sub.expires_at,
                     sub.device_limit, sub.ip_limit, sub.traffic_limit_bytes AS subscription_traffic_limit_bytes,
@@ -36,7 +38,8 @@ final class AutomationRepository
         int $nodeId,
         int $remoteUsedBytes,
         ?int $remoteUploadBytes = null,
-        ?int $remoteDownloadBytes = null
+        ?int $remoteDownloadBytes = null,
+        ?int $expectedGeneration = null
     ): array
     {
         $database = db();
@@ -46,17 +49,29 @@ final class AutomationRepository
         }
         try {
             $row = $database->query(
-                'SELECT subscription_id, traffic_used_bytes, upload_bytes, download_bytes
+                'SELECT subscription_id, status, traffic_used_bytes, upload_bytes, download_bytes,
+                        traffic_generation, traffic_base_bytes, traffic_base_upload, traffic_base_download
                  FROM vpn_v2_subscription_nodes WHERE id = ? FOR UPDATE',
                 [$nodeId]
             )->getOne();
             if (!is_array($row)) {
                 throw new \RuntimeException('VPN Manager V2 traffic node was not found.');
             }
+            if ($expectedGeneration !== null && ($expectedGeneration !== (int)($row['traffic_generation'] ?? 0)
+                || ($row['status'] ?? 'active') !== 'active')) {
+                if ($ownsTransaction) {
+                    $database->commit();
+                }
+
+                return ['ignored' => true];
+            }
             $stored = max(0, (int)($row['traffic_used_bytes'] ?? 0));
-            $confirmed = max($stored, max(0, $remoteUsedBytes));
-            $upload = max((int)($row['upload_bytes'] ?? 0), max(0, (int)($remoteUploadBytes ?? 0)));
-            $download = max((int)($row['download_bytes'] ?? 0), max(0, (int)($remoteDownloadBytes ?? 0)));
+            $cumulative = TrafficCounters::cumulative($row, [
+                'total' => $remoteUsedBytes, 'upload' => $remoteUploadBytes, 'download' => $remoteDownloadBytes,
+            ]);
+            $confirmed = $cumulative['total'];
+            $upload = $cumulative['upload'];
+            $download = $cumulative['download'];
             $now = date('Y-m-d H:i:s');
             $database->query(
                 'UPDATE vpn_v2_subscription_nodes
@@ -128,6 +143,8 @@ final class AutomationRepository
             $database->query(
                 "UPDATE vpn_v2_subscription_nodes
                  SET traffic_used_bytes = 0, upload_bytes = 0, download_bytes = 0,
+                     traffic_base_bytes = 0, traffic_base_upload = 0, traffic_base_download = 0,
+                     traffic_generation = traffic_generation + 1,
                      traffic_synced_at = ?, traffic_sync_status = 'synced',
                      last_sync_at = ?, last_error = NULL, updated_at = ? WHERE id = ?",
                 [$now, $now, $now, $nodeId]
