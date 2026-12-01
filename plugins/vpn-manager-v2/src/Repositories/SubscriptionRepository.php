@@ -564,7 +564,8 @@ final class SubscriptionRepository
                     n.client_uuid, n.encrypted_client_credential, n.client_email, n.remote_client_name, n.country_code,
                     n.client_sub_id, n.protocol, n.network,
                     n.security, n.flow, n.status, n.desired_enabled, n.is_obsolete,
-                    n.traffic_limit_bytes, n.traffic_used_bytes,
+                    n.traffic_limit_bytes, n.traffic_used_bytes, n.upload_bytes, n.download_bytes,
+                    n.traffic_generation, n.traffic_base_bytes, n.traffic_base_upload, n.traffic_base_download,
                     n.last_sync_at, n.last_error, sub.user_id, sub.plan_id,
                     sub.status AS subscription_status, sub.starts_at, sub.expires_at,
                     sub.device_limit, sub.ip_limit, sub.traffic_limit_bytes AS subscription_traffic_limit_bytes,
@@ -704,16 +705,25 @@ final class SubscriptionRepository
         return is_array($row) ? $row : null;
     }
 
-    public function markNodeActive(int $id, ?string $remoteClientId, string $status = 'active'): void
-    {
+    public function markNodeActive(
+        int $id,
+        ?string $remoteClientId,
+        string $status = 'active',
+        bool $createdRemote = false
+    ): void {
         $status = $status === 'disabled' ? 'disabled' : 'active';
         $now = date('Y-m-d H:i:s');
         db()->query(
             "UPDATE vpn_v2_subscription_nodes
              SET remote_client_id = ?, status = ?, is_obsolete = 0,
+                 traffic_base_bytes = IF(? AND sync_status = 'replacement_pending', COALESCE(traffic_used_bytes, 0), traffic_base_bytes),
+                 traffic_base_upload = IF(? AND sync_status = 'replacement_pending', COALESCE(upload_bytes, 0), traffic_base_upload),
+                 traffic_base_download = IF(? AND sync_status = 'replacement_pending', COALESCE(download_bytes, 0), traffic_base_download),
+                 traffic_generation = traffic_generation + IF(? AND sync_status = 'replacement_pending', 1, 0),
                  sync_status = 'synced', sync_error = NULL,
                  last_sync_at = ?, last_error = NULL, updated_at = ? WHERE id = ? AND status = 'creating'",
-            [$remoteClientId, $status, $now, $now, $id]
+            [$remoteClientId, $status, (int)$createdRemote, (int)$createdRemote,
+                (int)$createdRemote, (int)$createdRemote, $now, $now, $id]
         );
     }
 
@@ -752,11 +762,13 @@ final class SubscriptionRepository
              SET flow = ?, traffic_limit_bytes = ?,
                  device_limit = COALESCE(?, device_limit),
                  expires_at = CASE WHEN ? = 1 THEN ? ELSE expires_at END,
-                 traffic_used_bytes = COALESCE(?, traffic_used_bytes), status = ?,
+                 traffic_used_bytes = IF(traffic_generation = 0,
+                     GREATEST(COALESCE(traffic_used_bytes, 0), COALESCE(?, 0)), traffic_used_bytes),
+                 status = ?,
                  desired_enabled = COALESCE(?, desired_enabled), is_obsolete = 0,
                  sync_status = 'synced', sync_error = NULL,
                  last_sync_at = ?, last_error = NULL, updated_at = ?
-             WHERE id = ?",
+             WHERE id = ? AND status NOT IN ('deleted', 'deleting', 'pending_remote_delete', 'delete_failed')",
             [
                 $flow,
                 $trafficLimitBytes,

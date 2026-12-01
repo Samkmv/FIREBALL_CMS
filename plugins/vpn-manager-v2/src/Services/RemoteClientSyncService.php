@@ -108,21 +108,47 @@ final class RemoteClientSyncService
         $verifier = $this->verifier ?? new ClientVerifier();
         $remote = $verifier->findInInbound($inbound, (new RemoteClientCredentialService())->credential($node),
             (string)$node['client_email'], (string)($node['remote_client_id'] ?? ''), (string)($node['client_sub_id'] ?? ''));
-        if ($remote !== null && method_exists($client, 'findGlobalClient')) {
-            $global = $client->findGlobalClient((string)$remote['email']);
-            if ($global !== null) {
-                $record = $global['client'];
+        return $remote === null ? null : $this->resolveGlobalPolicy($client, $remote);
+    }
+
+    public function resolveGlobalPolicy(
+        ThreeXuiClientInterface $client,
+        array $remote,
+        ?array $exported = null,
+        ?int $remoteInboundId = null
+    ): array {
+        $verifier = $this->verifier ?? new ClientVerifier();
+        $email = (string)($remote['email'] ?? '');
+        $record = $exported['client'] ?? null;
+        $attachments = $exported['inbound_ids'] ?? [];
+        // The tag's export approximates the effective flow for multi-inbound
+        // clients. Keep the existing factual lookup for those cases and for
+        // mismatched or incomplete export entries.
+        $validExport = is_array($record) && $attachments === [$remoteInboundId]
+            && (string)($record['subId'] ?? '') === (string)($remote['subId'] ?? $remote['subid'] ?? '')
+            && (string)($record['flow'] ?? '') === (string)($remote['flow'] ?? '');
+        if ($validExport) {
+            try {
                 $verifier->assertStableCredential($record, $remote);
-                // Current 3x-ui keeps these values on the global client record.
-                // The inbound JSON is a projection and may lag behind it.
-                foreach (['limitHwid', 'limitIp', 'totalGB', 'expiryTime', 'enable', 'flow',
-                    'reset', 'resetDay', 'resetWeekday', 'resetMax'] as $field) {
-                    if (array_key_exists($field, $record)) {
-                        $remote[$field] = $record[$field];
-                    }
+            } catch (\Fireball\VpnManagerV2\Exceptions\ClientVerificationException) {
+                $validExport = false;
+            }
+        }
+        if (!$validExport) {
+            $record = $email !== '' && method_exists($client, 'findGlobalClient')
+                ? ($client->findGlobalClient($email)['client'] ?? null)
+                : null;
+        }
+        if ($record !== null) {
+            $verifier->assertStableCredential($record, $remote);
+            foreach (['limitHwid', 'limitIp', 'totalGB', 'expiryTime', 'enable', 'flow',
+                'reset', 'resetDay', 'resetWeekday', 'resetMax'] as $field) {
+                if (array_key_exists($field, $record)) {
+                    $remote[$field] = $record[$field];
                 }
             }
         }
+
         return $remote;
     }
 

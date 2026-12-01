@@ -6,7 +6,16 @@ require dirname(__DIR__, 3) . '/config/config.php';
 require ROOT . '/vendor/autoload.php';
 require ROOT . '/helpers/helpers.php';
 
-new FBL\Application();
+$fixtureDsn = getenv('FIREBALL_VPN_TEST_DSN');
+if ($fixtureDsn !== false && $fixtureDsn !== '') {
+    $app = new FBL\Application(false);
+    $app->db = new FBL\Database(new PDO($fixtureDsn, 'root', '', [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]));
+} else {
+    new FBL\Application();
+}
 require dirname(__DIR__) . '/Plugin.php';
 FBL\Language::registerPluginLanguage('vpn-manager-v2', dirname(__DIR__) . '/lang');
 
@@ -30,6 +39,7 @@ final class RecoveryFakeThreeXuiClient implements ThreeXuiClientInterface
     /** @var array<int, array<int, array<string, mixed>>> */
     public array $clients = [];
     public int $addCalls = 0;
+    public int $inventoryCalls = 0;
     public bool $failAdds = false;
 
     public function authenticate(): void {}
@@ -41,6 +51,7 @@ final class RecoveryFakeThreeXuiClient implements ThreeXuiClientInterface
 
     public function listInbounds(): array
     {
+        $this->inventoryCalls++;
         return array_map(fn(int $id): array => $this->getInbound($id), array_keys($this->clients));
     }
 
@@ -238,6 +249,26 @@ try {
     $assert(count($config->nodesForServer($serverId)) === 4, 'Inventory must include manual customers without CMS users');
     $assert(count($recovery->subscriptions($serverId)) === 3, 'Expired subscriptions must be excluded');
     db()->query("UPDATE vpn_v2_subscription_nodes SET sync_status = 'synced' WHERE server_id = ?", [$serverId]);
+    $inventory = new \Fireball\VpnManagerV2\Services\ConfigurationSyncService(clientFactory: static fn() => $remote);
+    $remote->clients[90002] = [];
+    $savedClients = $remote->clients;
+    $inventory->syncServer($serverId, preserveMissing: true);
+    $confirmed = $plans->node($second['nodeId']);
+    $assert($confirmed['lkg_snapshot_hash'] !== null, 'The fixture has no confirmed snapshot to preserve');
+    $remote->clients = [];
+    $partial = $inventory->syncServer($serverId);
+    $unconfirmed = $plans->node($second['nodeId']);
+    $assert($partial['deleted'] === 0 && $partial['queued'] === 0
+        && $unconfirmed['status'] === 'active' && $unconfirmed['sync_status'] === 'inventory_unconfirmed'
+        && $unconfirmed['lkg_snapshot_hash'] === $confirmed['lkg_snapshot_hash'],
+        'Incomplete inventory archived, reprovisioned or replaced a confirmed connection');
+    $delivery = new \Fireball\VpnManagerV2\Repositories\SubscriptionConfigRepository();
+    $assert($delivery->activeNode($second['nodeId']) !== null
+        && $delivery->activeNode($suspended['nodeId']) === null,
+        'The confirmed profile was lost or a suspended connection bypassed access checks');
+    $remote->clients = $savedClients;
+    $inventory->syncServer($serverId, preserveMissing: true);
+    $assert($plans->node($second['nodeId'])['sync_status'] === 'synced', 'The original client did not recover after an incomplete listing');
     $config->archiveRemoteDeletedNode($plans->node($first['nodeId']));
     db()->query("UPDATE vpn_v2_inbounds SET status = 'sync_missing' WHERE id = ?", [$oldInbound]);
     $recovery->remap($serverId, [$oldInbound => $newInbound]);
@@ -250,6 +281,7 @@ try {
     $reconciler = new VpnPlanSubscriptionReconciler(provisioning: $provisioning, remoteSync: $remoteSync);
     $sync = new \Fireball\VpnManagerV2\Services\ConfigurationSyncService(clientFactory: $factory);
     $processor = new \Fireball\VpnManagerV2\Services\RemoteOperationProcessor(sync: $sync, reconciler: $reconciler, remoteSync: $remoteSync);
+    $recoveryInventoryCalls = $remote->inventoryCalls;
     $repairPayload = ['repair_server_id' => $serverId, 'repair_server_signature' => \Fireball\VpnManagerV2\Support\ServerConfigurationSignature::hash((new \Fireball\VpnManagerV2\Repositories\ServerRepository())->findWithSecrets($serverId))];
     $operation = $queue->enqueue('sync_subscription', 'manual_sync', $serverId, $first['subscriptionId'], null, $repairPayload, $adminId);
     $assert($recovery->operation($serverId, $operation['operation_id']) !== null && $recovery->operation($serverId + 1, $operation['operation_id']) === null, 'Processing must be scoped to the selected server');
@@ -264,6 +296,8 @@ try {
     $next = $queue->enqueue('sync_subscription', 'manual_sync', $serverId, $second['subscriptionId'], null, $repairPayload, $adminId);
     $processor->processOperation($next['operation_id']);
     $assert($queue->progress($next['operation_id'])['status'] === 'completed', 'Other manual subscriptions also recover');
+    $assert($remote->inventoryCalls === $recoveryInventoryCalls,
+        'Targeted recovery requested a full inventory for each subscription');
     foreach ([$first, $second] as $fixture) {
         $node = $plans->node($fixture['nodeId']);
         $assert($node['status'] === 'active' && (int)$node['inbound_id'] === $newInbound, 'Recovered node remains active under the current target');
@@ -272,6 +306,20 @@ try {
         $assert($node['client_uuid'] === $fixture['uuid'], 'Client credential must not change');
         $assert(db()->query('SELECT subscription_token FROM vpn_v2_subscriptions WHERE id = ?', [$fixture['subscriptionId']])->getOne()['subscription_token'] === $fixture['token'], 'Subscription URL token must not change');
         $assert((int)$node['traffic_used_bytes'] >= 77, 'Recovery must preserve traffic accounting');
+        (new \Fireball\VpnManagerV2\Repositories\SubscriptionRepository())->updateNodeConfirmed(
+            (int)$node['id'], null, 1048576, 5
+        );
+        $assert((int)$plans->node($fixture['nodeId'])['traffic_used_bytes'] === 77, 'Lower remote usage erased confirmed traffic');
+        $trafficRepository = new AutomationRepository();
+        $assert(!empty($trafficRepository->recordNodeTraffic((int)$node['id'], 510, 200, 310, 0)['ignored']),
+            'A response from the previous generation was credited to the replacement');
+        $traffic = $trafficRepository->recordNodeTraffic((int)$node['id'], 5, 2, 3, 1);
+        $repeat = $trafficRepository->recordNodeTraffic((int)$node['id'], 5, 2, 3, 1);
+        $assert($traffic['stored_bytes'] === 82 && $repeat['stored_bytes'] === 82
+            && $traffic['upload_bytes'] === 32 && $traffic['download_bytes'] === 50,
+            'New traffic must accumulate once on top of the confirmed counters');
+        $assert($trafficRepository->recalculateSubscriptionTraffic($fixture['subscriptionId']) === 82,
+            'Subscription traffic does not reflect the replacement counters');
         $assert($remote->findClient(90002, $fixture['uuid']) !== null, 'Client must actually exist on replacement panel');
     }
     $suspendedOp = $queue->enqueue('sync_subscription', 'manual_sync', $serverId, $suspended['subscriptionId'], null, $repairPayload, $adminId);

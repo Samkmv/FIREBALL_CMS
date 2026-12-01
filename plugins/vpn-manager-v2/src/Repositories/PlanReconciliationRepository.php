@@ -257,7 +257,8 @@ final class PlanReconciliationRepository
             'SELECT n.id, n.subscription_id, n.server_id, n.inbound_id, n.remote_client_id,
                     n.client_uuid, n.encrypted_client_credential, n.client_email, n.client_sub_id, n.protocol, n.network,
                     n.security, n.flow, n.status, n.desired_enabled, n.is_obsolete,
-                    n.traffic_limit_bytes, n.traffic_used_bytes, n.last_sync_at, n.last_error,
+                    n.traffic_limit_bytes, n.traffic_used_bytes, n.last_sync_at, n.last_error, n.sync_status,
+                    n.lkg_snapshot_hash, n.lkg_snapshot_json, n.lkg_validity,
                     sub.user_id, sub.plan_id, sub.status AS subscription_status,
                     sub.starts_at, sub.expires_at, sub.device_limit, sub.ip_limit,
                     sub.traffic_limit_bytes AS subscription_traffic_limit_bytes, sub.created_by

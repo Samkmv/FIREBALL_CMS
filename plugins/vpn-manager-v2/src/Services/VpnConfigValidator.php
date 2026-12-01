@@ -56,10 +56,13 @@ final class VpnConfigValidator
         }
 
         if ($security === 'reality') {
-            foreach (['pbk', 'sid', 'sni', 'fp'] as $key) {
+            foreach (['pbk', 'sni', 'fp'] as $key) {
                 if (!$this->usable($params[$key] ?? null)) {
                     $this->invalid();
                 }
+            }
+            if (!is_string($params['sid'] ?? null) || preg_match('/\A(?:[a-f0-9]{2}){0,8}\z/i', $params['sid']) !== 1) {
+                $this->invalid();
             }
         } elseif ($security === 'tls') {
             if (!$this->usable($params['sni'] ?? null)) {

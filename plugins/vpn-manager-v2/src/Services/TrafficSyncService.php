@@ -67,8 +67,12 @@ final class TrafficSyncService
                     $nodeId,
                     $remoteUsed,
                     $traffic['upload'],
-                    $traffic['download']
+                    $traffic['download'],
+                    (int)($node['traffic_generation'] ?? 0)
                 );
+                if (!empty($result['ignored'])) {
+                    continue;
+                }
                 $synced++;
                 $unchanged += (int)$result['stored_bytes'] === (int)$result['previous_bytes'] ? 1 : 0;
                 $touchedSubscriptions[$subscriptionId] = true;

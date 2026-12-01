@@ -292,7 +292,7 @@ final class RemoteOperationProcessor
         }
 
         // Explicit server replacement is allowed to restore clients which the
-        // old inventory scan archived. Scheduled scans keep deletion semantics.
+        // old inventory scan archived. Scheduled scans retain the confirmed configuration.
         $repairTargets = [];
         if ($repairServerId > 0 && $plans->eligibleSubscription($subscriptionId)) {
             foreach ($plans->activePlanNodes((int)$subscription['plan_id']) as $target) {
@@ -339,12 +339,12 @@ final class RemoteOperationProcessor
         // Re-read the subscription because reconciliation may have changed its state.
         $subscription = $plans->subscription($subscriptionId) ?? $subscription;
         $nodeRows = $plans->subscriptionNodes($subscriptionId);
-        $serverIds = ($this->configuration ?? new ConfigurationSyncRepository())
-            ->serverIdsForSubscription($subscriptionId);
-
-        if ($repairServerId > 0) {
-            $serverIds = [$repairServerId];
-        }
+        // Recovery confirms its snapshots from the same factual reads that
+        // verify the repaired clients. A full panel scan per subscription is
+        // unnecessary and would inspect unrelated customers.
+        $serverIds = $repairServerId === 0
+            ? ($this->configuration ?? new ConfigurationSyncRepository())->serverIdsForSubscription($subscriptionId)
+            : [];
         $pushable = array_values(array_filter(
             $nodeRows,
             static fn(array $node): bool => empty($node['is_obsolete'])
@@ -369,7 +369,7 @@ final class RemoteOperationProcessor
                 }
 
                 $push = ($this->remoteSync ?? new RemoteClientSyncService())
-                    ->push($node, $subscription);
+                    ->push($node, $subscription, refreshSnapshot: $repairServerId > 0);
 
                 ($this->subscriptions ?? new SubscriptionRepository())->updateNodeConfirmed(
                     (int)$node['id'],
@@ -380,7 +380,11 @@ final class RemoteOperationProcessor
                     !empty($node['desired_enabled'])
                 );
 
-                $result['changed'] += !empty($push['remote_updated']) ? 1 : 0;
+                $snapshotChanged = !empty($push['snapshot_changed']);
+                if ($snapshotChanged) {
+                    (new VpnSubscriptionRevisionService())->touchConfig($subscriptionId);
+                }
+                $result['changed'] += !empty($push['remote_updated']) || $snapshotChanged ? 1 : 0;
             } catch (\Throwable) {
                 $result['errors']++;
             }
@@ -397,7 +401,7 @@ final class RemoteOperationProcessor
         foreach ($serverIds as $serverId) {
             try {
                 $sync = ($this->sync ?? new ConfigurationSyncService())
-                    ->syncServer($serverId, $source, $operationId, $repairServerId === $serverId);
+                    ->syncServer($serverId, $source, $operationId);
                 $result['changed'] += (int)($sync['changed'] ?? 0);
                 $result['errors'] += (int)($sync['errors'] ?? 0);
                 $result['errors'] += (int)($sync['conflicts'] ?? 0);
@@ -430,7 +434,9 @@ final class RemoteOperationProcessor
                     null
                 );
             }
-            $result['errors'] = 0;
+            if ($repairServerId === 0) {
+                $result['errors'] = 0;
+            }
         } else {
             $result['errors'] = max(1, $result['errors']);
             if ($repairServerId === 0) {

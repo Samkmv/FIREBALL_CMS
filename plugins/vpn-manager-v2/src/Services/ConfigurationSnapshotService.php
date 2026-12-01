@@ -15,6 +15,17 @@ final class ConfigurationSnapshotService
         $credentials = new RemoteClientCredentialService();
         $remoteCredential = $credentials->remoteCredential($protocol, $client);
         $usesPassword = $credentials->usesPassword($protocol);
+        if ($security === 'reality' && ($node['lkg_validity'] ?? '') === 'valid') {
+            $previous = $this->json($node['lkg_snapshot_json'] ?? []);
+            $reality = new RealityClientParameters();
+            $previousSni = $reality->resolve($this->json($previous['stream_settings_json'] ?? []))['sni'];
+            if ($previousSni !== null) {
+                $selectedSni = $reality->resolve($stream, $previousSni)['sni'];
+                if ($selectedSni !== null && $selectedSni !== $reality->resolve($stream)['sni']) {
+                    $stream['realitySettings']['settings']['serverName'] = $selectedSni;
+                }
+            }
+        }
         // Inbound settings contain every remote client. They must never be copied
         // into a per-connection snapshot or exposed by the subscription endpoint.
         unset($settings['clients']);
@@ -47,7 +58,8 @@ final class ConfigurationSnapshotService
                 ? hash('sha256', $remoteCredential)
                 : null,
             'client_email' => (string)($client['email'] ?? $node['client_email'] ?? ''),
-            'client_sub_id' => (string)($client['subId'] ?? $client['subid'] ?? $node['client_sub_id'] ?? ''),
+            'client_sub_id' => trim((string)($client['subId'] ?? $client['subid'] ?? ''))
+                ?: (string)($node['client_sub_id'] ?? ''),
             'flow' => $this->nullable($client['flow'] ?? $node['flow'] ?? null),
             'enable' => (bool)($client['enable'] ?? true),
         ]);
@@ -75,16 +87,9 @@ final class ConfigurationSnapshotService
         }
         if ($protocol === 'vless' && $security === 'reality') {
             $stream = $this->json($snapshot['stream_settings_json'] ?? []);
-            $reality = is_array($stream['realitySettings'] ?? null) ? $stream['realitySettings'] : [];
-            $settings = is_array($reality['settings'] ?? null) ? $reality['settings'] : [];
-            $publicKey = trim((string)($settings['publicKey'] ?? $reality['publicKey'] ?? ''));
-            $serverName = $this->firstValue([
-                $settings['serverName'] ?? null,
-                $settings['serverNames'] ?? null,
-                $reality['serverName'] ?? null,
-                $reality['serverNames'] ?? null,
-            ]);
-            if ($publicKey === '' || $serverName === '') {
+            $params = (new RealityClientParameters())->resolve($stream);
+            if ($params['pbk'] === null || $params['sni'] === null
+                || (isset($stream['realitySettings']['shortIds']) && $params['sid'] === null)) {
                 return 'reality_required_field_missing';
             }
         }
@@ -139,28 +144,6 @@ final class ConfigurationSnapshotService
         }
 
         return is_array($decoded) ? $decoded : [];
-    }
-
-    private function firstValue(array $values): string
-    {
-        foreach ($values as $value) {
-            if (is_array($value)) {
-                $nested = $this->firstValue($value);
-                if ($nested !== '') {
-                    return $nested;
-                }
-                continue;
-            }
-            if (!is_scalar($value)) {
-                continue;
-            }
-            $value = trim((string)$value);
-            if ($value !== '' && $value !== '[redacted]') {
-                return $value;
-            }
-        }
-
-        return '';
     }
 
     private function encode(array $value): string

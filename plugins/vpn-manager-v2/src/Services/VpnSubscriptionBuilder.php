@@ -196,35 +196,7 @@ final class VpnSubscriptionBuilder
     private function addSecurity(array &$params, array $stream, string $security, string $host): void
     {
         if ($security === 'reality') {
-            $reality = is_array($stream['realitySettings'] ?? null) ? $stream['realitySettings'] : [];
-            $settings = is_array($reality['settings'] ?? null) ? $reality['settings'] : [];
-            $params['sni'] = $this->firstValue([
-                $settings['serverName'] ?? null,
-                $reality['serverName'] ?? null,
-                $reality['serverNames'] ?? null,
-            ]);
-            $params['fp'] = $this->firstValue([
-                $settings['fingerprint'] ?? null,
-                $reality['fingerprint'] ?? null,
-                'chrome',
-            ]);
-            $params['pbk'] = $this->firstValue([
-                $settings['publicKey'] ?? null,
-                $reality['publicKey'] ?? null,
-            ]);
-            $params['sid'] = $this->firstValue([
-                $reality['shortIds'] ?? null,
-                $reality['shortId'] ?? null,
-                $settings['shortId'] ?? null,
-            ]);
-            $params['spx'] = $this->firstValue([
-                $settings['spiderX'] ?? null,
-                $reality['spiderX'] ?? null,
-            ]);
-            $params['pqv'] = $this->firstValue([
-                $settings['mldsa65Verify'] ?? null,
-                $reality['mldsa65Verify'] ?? null,
-            ]);
+            $params += (new RealityClientParameters())->resolve($stream);
 
             return;
         }
@@ -411,7 +383,11 @@ final class VpnSubscriptionBuilder
 
     private function filterParams(array $params): array
     {
-        return array_filter($params, static fn(mixed $value): bool => $value !== null && $value !== '');
+        return array_filter(
+            $params,
+            static fn(mixed $value, string $key): bool => $value !== null && ($value !== '' || $key === 'sid'),
+            ARRAY_FILTER_USE_BOTH
+        );
     }
 
     private function json(string $value): array
