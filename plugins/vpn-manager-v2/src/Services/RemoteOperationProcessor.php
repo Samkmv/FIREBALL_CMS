@@ -11,6 +11,7 @@ use Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Repositories\SyncAuditRepository;
+use Fireball\VpnManagerV2\Support\VpnReconciliationLock;
 
 final class RemoteOperationProcessor
 {
@@ -79,7 +80,10 @@ final class RemoteOperationProcessor
         }
         $started = microtime(true);
         try {
-            $result = $this->execute($operation);
+            $serverId = (int)($operation['server_id'] ?? 0);
+            $result = $serverId > 0
+                ? (new VpnReconciliationLock())->server($serverId, fn(): array => $this->execute($operation))
+                : $this->execute($operation);
             $processed = max(1, (int)($result['processed'] ?? 1));
             $total = max($processed, (int)($result['total'] ?? $processed));
             if ((int)($result['errors'] ?? 0) > 0) {

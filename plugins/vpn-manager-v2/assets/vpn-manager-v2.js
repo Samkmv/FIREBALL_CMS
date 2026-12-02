@@ -800,6 +800,12 @@
         var progress = container.querySelector('[data-vpn-recovery-progress]');
         var csrf = container.querySelector('input[type="hidden"]');
         var resumeForms = container.querySelectorAll('[data-vpn-recovery-resume]');
+        var applyForm = container.querySelector('[data-vpn-recovery-apply]');
+        var previewButton = applyForm.querySelector('[data-vpn-recovery-preview-button]');
+        var applyButton = applyForm.querySelector('button[type="submit"]');
+        var confirmation = applyForm.elements.namedItem('confirmation');
+        var previewPanel = container.querySelector('[data-vpn-recovery-preview]');
+        var selectionVersion = 0;
 
         async function json(url, options) {
             var response = await fetch(url, Object.assign({credentials: 'same-origin', headers: {'Accept': 'application/json'}}, options));
@@ -807,6 +813,47 @@
             if (!response.ok) throw new Error(data.error || container.dataset.failed);
             return data;
         }
+
+        function invalidatePreview() {
+            selectionVersion++;
+            confirmation.value = '';
+            previewPanel.hidden = true;
+            applyButton.disabled = true;
+        }
+
+        previewButton.addEventListener('click', async function () {
+            if (busy || !applyForm.reportValidity()) return;
+            invalidatePreview();
+            var submittedVersion = selectionVersion;
+            busy = true;
+            previewButton.disabled = true;
+            progress.textContent = '';
+            try {
+                var data = await json(container.dataset.previewUrl, {method: 'POST', body: new FormData(applyForm)});
+                if (selectionVersion !== submittedVersion) return;
+                previewPanel.querySelector('[data-vpn-recovery-preview-summary]').textContent = container.dataset.previewSummary
+                    .replace('%d', Number(data.subscription_count)).replace('%d', Number(data.moving));
+                var rows = previewPanel.querySelector('[data-vpn-recovery-preview-rows]');
+                rows.replaceChildren();
+                data.rows.forEach(function (row) {
+                    var item = document.createElement('li');
+                    item.textContent = row.source + ' → ' + (row.destination || container.dataset.previewSkip)
+                        + ' · ' + container.dataset.previewPlanCount.replace('%d', Number(row.plan_count));
+                    rows.appendChild(item);
+                });
+                confirmation.value = data.confirmation;
+                previewPanel.hidden = false;
+                applyButton.disabled = false;
+            } catch (error) {
+                progress.textContent = error.message || container.dataset.failed;
+            } finally {
+                busy = false;
+                previewButton.disabled = false;
+            }
+        });
+        applyForm.querySelectorAll('select[name^="mapping["]').forEach(function (field) {
+            field.addEventListener('change', invalidatePreview);
+        });
 
         async function run(ids, retry) {
             var succeeded = 0;
@@ -858,7 +905,9 @@
             try {
                 var ids;
                 if (apply) {
-                    var data = await json(form.action, {method: 'POST', body: new FormData(form)});
+                    var body = new FormData(form);
+                    invalidatePreview();
+                    var data = await json(form.action, {method: 'POST', body: body});
                     ids = data.operation_ids || [];
                     progress.textContent = data.message || '';
                 } else ids = JSON.parse(form.dataset.operationIds || '[]');
@@ -867,14 +916,14 @@
                 progress.textContent = error.message || container.dataset.failed;
             } finally {
                 busy = false;
-                if (apply) button.disabled = false;
+                if (apply) button.disabled = !confirmation.value;
                 else button.disabled = JSON.parse(form.dataset.operationIds || '[]').length === 0;
             }
         }
 
-        container.querySelector('[data-vpn-recovery-apply]').addEventListener('submit', function (event) {
+        applyForm.addEventListener('submit', function (event) {
             event.preventDefault();
-            start(event.currentTarget, true);
+            if (confirmation.value) start(event.currentTarget, true);
         });
         resumeForms.forEach(function (form) {
             form.addEventListener('submit', function (event) {
@@ -882,10 +931,6 @@
                 start(form, false);
             });
         });
-        if (container.dataset.autoResume === '1') {
-            var pending = container.querySelector('[data-vpn-recovery-resume][data-retry="0"]:not([hidden])');
-            if (pending) start(pending, false);
-        }
     }
 
     function isTrafficReading(data, section, source) {

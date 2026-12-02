@@ -162,6 +162,24 @@ final class ThreeXuiClient implements ThreeXuiClientInterface
         }
     }
 
+    public function downloadPanelDatabase(): string
+    {
+        $url = $this->config->endpoint('/panel/api/server/getDb');
+        if (parse_url($url, PHP_URL_SCHEME) !== 'https' || !$this->config->verifySsl
+            || ($this->config->authType === 'password' && parse_url($this->config->panelUrl, PHP_URL_SCHEME) !== 'https')) {
+            throw new ThreeXuiResponseException($this->message('vpn_manager_v2_backup_https_required'));
+        }
+
+        $this->authenticate();
+        $response = $this->request('GET', $url);
+        if ($response->status !== 200
+            || strtolower(trim(explode(';', $response->contentType, 2)[0])) !== 'application/octet-stream') {
+            throw new ThreeXuiResponseException($this->message('vpn_manager_v2_backup_download_failed'));
+        }
+
+        return $response->body;
+    }
+
     /**
      * A bounded read of the portable inventory. An empty export proves nothing
      * about entries seen in a separate inbound response.

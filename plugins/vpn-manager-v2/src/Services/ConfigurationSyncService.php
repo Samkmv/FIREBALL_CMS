@@ -16,6 +16,7 @@ use Fireball\VpnManagerV2\Repositories\OperationQueueRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Repositories\SyncAuditRepository;
 use Fireball\VpnManagerV2\Support\ServerConfigurationSignature;
+use Fireball\VpnManagerV2\Support\VpnReconciliationLock;
 
 final class ConfigurationSyncService
 {
@@ -36,6 +37,12 @@ final class ConfigurationSyncService
     }
 
     public function syncServer(int $serverId, string $source = 'reconciliation', ?string $operationId = null, bool $preserveMissing = false): array
+    {
+        return (new VpnReconciliationLock())->server($serverId,
+            fn(): array => $this->syncServerLocked($serverId, $source, $operationId, $preserveMissing));
+    }
+
+    private function syncServerLocked(int $serverId, string $source, ?string $operationId, bool $preserveMissing): array
     {
         $started = microtime(true);
         $repository = $this->repository ?? new ConfigurationSyncRepository();
