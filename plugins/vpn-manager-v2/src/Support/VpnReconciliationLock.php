@@ -30,6 +30,11 @@ final class VpnReconciliationLock
         return $this->within('vpn_v2:external_source:' . $sourceId, $callback, 0);
     }
 
+    public function server(int $serverId, callable $callback): mixed
+    {
+        return $this->within('vpn_v2:server_operation:' . $serverId, $callback, 0);
+    }
+
     private function within(string $name, callable $callback, int $timeout): mixed
     {
         $timeout = max(0, min(15, $timeout));

@@ -1,14 +1,21 @@
 // Real recovery template and script; all panel/queue responses are isolated fixtures.
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require(process.env.FIREBALL_PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '../../..');
 const php = process.env.FIREBALL_PHP || 'php';
-const fixture = unchecked => execFileSync(php, [path.join(__dirname, 'server_recovery_fixture.php'), ...(unchecked ? ['--unchecked'] : [])], {encoding: 'utf8'});
+const artifacts = path.join(root, 'tests', 'artifacts', 'vpn-safe-operations');
+const fixture = unchecked => {
+    const html = execFileSync(php, [path.join(__dirname, 'server_recovery_fixture.php'), ...(unchecked ? ['--unchecked'] : [])], {encoding: 'utf8'});
+    assert(!/Warning:|Fatal error:/i.test(html), 'The recovery view emitted a PHP diagnostic');
+    return html;
+};
 (async () => {
     const browser = await chromium.launch({headless: true});
     try {
+        fs.mkdirSync(artifacts, {recursive: true});
         const page = await browser.newPage();
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
@@ -19,7 +26,20 @@ const fixture = unchecked => execFileSync(php, [path.join(__dirname, 'server_rec
         await page.route('https://vpn.test/**', async route => {
             const url = new URL(route.request().url());
             if (url.pathname.startsWith('/assets/')) return route.fulfill({path: path.join(root, 'public', url.pathname)});
-            if (url.pathname.endsWith('/apply')) return route.fulfill({status: rejectApply ? 422 : 200, contentType: 'application/json', body: JSON.stringify(rejectApply ? {error: 'Проверьте панель'} : {operation_ids: ['one', 'two']})});
+            if (url.pathname.endsWith('/preview')) {
+                const body = route.request().postData();
+                assert(body.includes('name="needCSRFToken"\r\n\r\nfixture'));
+                assert(body.includes('name="mapping[10]"\r\n\r\n20'));
+                return route.fulfill({contentType: 'application/json', json: {
+                    confirmation: 'preview-confirmation', subscription_count: 2, moving: 1,
+                    rows: [{source: 'Прежнее подключение', destination: 'Новая панель', plan_count: 2}],
+                }});
+            }
+            if (url.pathname.endsWith('/apply')) {
+                assert(route.request().postData().includes('name="confirmation"\r\n\r\npreview-confirmation'));
+                return route.fulfill({status: rejectApply ? 422 : 200,
+                    json: rejectApply ? {error: 'Проверьте панель'} : {operation_ids: ['one', 'two']}});
+            }
             if (url.pathname.endsWith('/process')) {
                 const body = route.request().postData();
                 const id = /name="operation_id"\r\n\r\n([^\r]+)/.exec(body)[1];
@@ -37,18 +57,34 @@ const fixture = unchecked => execFileSync(php, [path.join(__dirname, 'server_rec
             unchecked = true;
             await page.goto('https://vpn.test/admin/plugins/vpn-manager-v2/servers/1/recovery');
             await page.addScriptTag({path: path.join(root, 'plugins/vpn-manager-v2/assets/vpn-manager-v2.js')});
-            const apply = page.locator('[data-vpn-recovery-apply] button');
+            const apply = page.locator('[data-vpn-recovery-apply] button[type="submit"]');
+            const preview = page.locator('[data-vpn-recovery-preview-button]');
             assert(await apply.isDisabled(), 'Restoration cannot start before panel inspection');
+            assert(await preview.isDisabled());
             assert(await page.locator('select').isDisabled());
             unchecked = false;
             await page.reload();
             await page.addScriptTag({path: path.join(root, 'plugins/vpn-manager-v2/assets/vpn-manager-v2.js')});
             assert.equal(await page.locator('select').inputValue(), '20', 'Unique matching replacement is suggested');
+            assert(await apply.isDisabled());
+            await preview.click();
+            const panel = page.locator('[data-vpn-recovery-preview]');
+            await panel.waitFor();
+            assert((await panel.textContent()).includes('Прежнее подключение → Новая панель'));
+            assert(await apply.isEnabled());
+            await page.locator('select').dispatchEvent('change');
+            assert(await apply.isDisabled(), 'Changing the mapping invalidates approval');
+            await preview.click();
+            await panel.waitFor();
+            assert(await page.locator('#vpn-panel-backups').isVisible());
+            await page.screenshot({path: path.join(artifacts, 'recovery-' + width + '.png'), fullPage: true});
             rejectApply = true;
             await apply.click();
             await page.waitForFunction(() => document.querySelector('[data-vpn-recovery-progress]').textContent === 'Проверьте панель');
-            assert(await apply.isEnabled(), 'An unsuccessful request remains recoverable');
+            assert(await apply.isDisabled(), 'Approval cannot be reused after an unsuccessful request');
             rejectApply = false; requests = [];
+            await preview.click();
+            await panel.waitFor();
             await apply.click();
             await page.waitForFunction(() => document.querySelector('[data-vpn-recovery-progress]').textContent.includes('Готово: 1.'));
             assert.deepEqual(requests, [{id: 'one', retry: false}, {id: 'two', retry: false}], 'Each subscription is processed sequentially');
@@ -66,7 +102,6 @@ const fixture = unchecked => execFileSync(php, [path.join(__dirname, 'server_rec
             for (const text of await page.locator('[data-vpn-recovery-status="12"]').allTextContents()) assert.equal(text, 'Выполнено');
             assert(await retry.isDisabled());
             assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Workflow fits the viewport');
-            await page.screenshot({path: '/private/tmp/vpn-recovery-' + width + '-qa.png', fullPage: true});
         }
         assert.deepEqual(errors, []);
         console.log('PASS recovery UI at 1440/390px: ordered steps, inspection guard, sequential processing, partial result, scoped retries, network recovery and mobile status updates');

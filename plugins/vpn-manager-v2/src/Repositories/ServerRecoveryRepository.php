@@ -97,8 +97,145 @@ final class ServerRecoveryRepository
         return $mapping;
     }
 
+    /** Read-only preview of the CMS changes covered by a submitted recovery mapping. */
+    public function preview(int $serverId, array $mapping): array
+    {
+        [$targets, $inbounds, $resolved] = $this->validatedMapping($serverId, $mapping);
+        $configurations = db()->query(
+            "SELECT id, SHA2(COALESCE(stream_settings_json, ''), 256) AS stream_hash,
+                        SHA2(COALESCE(settings_json, ''), 256) AS settings_hash
+             FROM vpn_v2_inbounds WHERE server_id = ?",
+            [$serverId]
+        )->get() ?: [];
+        $configurationById = array_column($configurations, null, 'id');
+        $rows = [];
+        $destinations = [];
+        $moving = 0;
+        foreach ($targets as $target) {
+            $oldId = (int)$target['id'];
+            $newId = $resolved[$oldId];
+            $new = $inbounds[$newId] ?? null;
+            if ($new !== null) {
+                $destinations[$newId] = [
+                    'id' => $newId,
+                    'remote_inbound_id' => (int)$new['remote_inbound_id'],
+                    'protocol' => (string)$new['protocol'],
+                    'port' => (int)$new['port'],
+                    'network' => $new['network'],
+                    'security' => $new['security'],
+                    'default_flow' => $new['default_flow'],
+                    'stream_hash' => $configurationById[$newId]['stream_hash'] ?? '',
+                    'settings_hash' => $configurationById[$newId]['settings_hash'] ?? '',
+                ];
+            }
+            $moving += $newId !== 0 && $newId !== $oldId ? 1 : 0;
+            $rows[] = [
+                'source' => (string)$target['name'],
+                'destination' => $new['name'] ?? null,
+                'plan_count' => (int)$target['plan_count'],
+            ];
+        }
+
+        $assignments = db()->query(
+            "SELECT pn.id, pn.plan_id, pn.inbound_id
+             FROM vpn_v2_plan_nodes pn WHERE pn.server_id = ? AND pn.is_enabled = 1 ORDER BY pn.id",
+            [$serverId]
+        )->get() ?: [];
+        $subscriptions = db()->query(
+            "SELECT sub.id, sub.plan_id, sub.status, sub.starts_at, sub.expires_at, sub.traffic_limit_bytes,
+                    sub.device_limit, sub.ip_limit
+             FROM vpn_v2_subscriptions sub
+             INNER JOIN vpn_v2_plans p ON p.id = sub.plan_id AND p.deleted_at IS NULL
+             WHERE sub.status IN ('active', 'provisioning', 'provisioning_failed', 'partial_sync', 'sync_error', 'suspended')
+               AND sub.starts_at <= NOW() AND (sub.expires_at IS NULL OR sub.expires_at > NOW())
+               AND EXISTS (SELECT 1 FROM vpn_v2_plan_nodes pn
+                           WHERE pn.plan_id = sub.plan_id AND pn.server_id = ? AND pn.is_enabled = 1)
+             ORDER BY sub.id",
+            [$serverId]
+        )->get() ?: [];
+        $planIds = [];
+        foreach ($assignments as $assignment) {
+            if (!empty($resolved[(int)$assignment['inbound_id']])) {
+                $planIds[(int)$assignment['plan_id']] = true;
+            }
+        }
+        $subscriptions = array_values(array_filter(
+            $subscriptions,
+            static fn(array $row): bool => isset($planIds[(int)$row['plan_id']])
+        ));
+
+        return [
+            'mapping' => $resolved,
+            'destinations' => $destinations,
+            'rows' => $rows,
+            'moving' => $moving,
+            'subscription_count' => count($subscriptions),
+            'signature' => hash('sha256', json_encode(
+                [$resolved, $destinations, $assignments, $subscriptions],
+                JSON_THROW_ON_ERROR
+            )),
+        ];
+    }
+
+    private function validatedMapping(int $serverId, array $mapping): array
+    {
+        $database = db();
+        $targets = $this->targets($serverId);
+        $inbounds = [];
+        foreach ((new InboundRepository())->forServer($serverId) as $inbound) {
+            $inbounds[(int)$inbound['id']] = $inbound;
+        }
+        $selected = [];
+        $resolved = [];
+        $existingTargets = array_fill_keys(array_column($targets, 'id'), true);
+        foreach ($targets as $target) {
+            $oldId = (int)$target['id'];
+            $newId = filter_var($mapping[$oldId] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $old = $inbounds[$oldId] ?? null;
+            if (($mapping[$oldId] ?? null) === 'skip'
+                && (!$old || $old['status'] !== 'active' || empty($old['is_enabled']))) {
+                $resolved[$oldId] = 0;
+                continue;
+            }
+            $new = $newId === false ? null : ($inbounds[$newId] ?? null);
+            if (!$new || $new['status'] !== 'active' || empty($new['is_enabled'])
+                || strtolower((string)$target['protocol']) !== strtolower((string)$new['protocol'])
+                || isset($selected[$newId]) || ($oldId !== $newId && isset($existingTargets[$newId]))) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_mapping_error'));
+            }
+            $selected[$newId] = true;
+            $resolved[$oldId] = $newId;
+            if ($oldId === $newId) {
+                continue;
+            }
+            // A target already used by any subscription cannot silently absorb another identity.
+            $collision = $database->query(
+                'SELECT a.id FROM vpn_v2_subscription_nodes a
+                 INNER JOIN vpn_v2_subscription_nodes b ON b.subscription_id = a.subscription_id
+                 WHERE a.server_id = ? AND a.inbound_id = ? AND b.server_id = ? AND b.inbound_id = ? LIMIT 1',
+                [$serverId, $newId, $serverId, $oldId]
+            )->getOne();
+            if ($collision) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_mapping_error'));
+            }
+            $planCollision = $database->query(
+                'SELECT a.id FROM vpn_v2_plan_nodes a INNER JOIN vpn_v2_plan_nodes b ON b.plan_id = a.plan_id
+                 WHERE a.server_id = ? AND a.inbound_id = ? AND b.server_id = ? AND b.inbound_id = ? LIMIT 1',
+                [$serverId, $newId, $serverId, $oldId]
+            )->getOne();
+            if ($planCollision) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_mapping_error'));
+            }
+        }
+        if ($targets !== [] && $selected === []) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_no_targets'));
+        }
+
+        return [$targets, $inbounds, $resolved];
+    }
+
     /** Validate every mapping before changing topology; never merge two credentials. */
-    public function remap(int $serverId, array $mapping): void
+    public function remap(int $serverId, array $mapping, ?string $expectedSignature = null): void
     {
         $database = db();
         $database->beginTransaction();
@@ -106,56 +243,11 @@ final class ServerRecoveryRepository
             if (!$database->query("SELECT id FROM vpn_v2_servers WHERE id = ? AND status <> 'archived' FOR UPDATE", [$serverId])->getOne()) {
                 throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_server_not_found'));
             }
-            $targets = $this->targets($serverId);
-            $inbounds = [];
-            foreach ((new InboundRepository())->forServer($serverId) as $inbound) {
-                $inbounds[(int)$inbound['id']] = $inbound;
+            $plan = $this->preview($serverId, $mapping);
+            if ($expectedSignature !== null && !hash_equals($expectedSignature, $plan['signature'])) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_preview_stale'));
             }
-            $selected = [];
-            $existingTargets = array_fill_keys(array_column($targets, 'id'), true);
-            foreach ($targets as $target) {
-                $oldId = (int)$target['id'];
-                $newId = (int)($mapping[$oldId] ?? 0);
-                $old = $inbounds[$oldId] ?? null;
-                if (($mapping[$oldId] ?? null) === 'skip'
-                    && (!$old || $old['status'] !== 'active' || empty($old['is_enabled']))) {
-                    continue;
-                }
-                $new = $inbounds[$newId] ?? null;
-                if (!$new || $new['status'] !== 'active' || empty($new['is_enabled'])
-                    || strtolower((string)$target['protocol']) !== strtolower((string)$new['protocol'])
-                    || isset($selected[$newId]) || ($oldId !== $newId && isset($existingTargets[$newId]))) {
-                    throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_mapping_error'));
-                }
-                $selected[$newId] = true;
-                if ($oldId === $newId) {
-                    continue;
-                }
-                // A target already used by any subscription cannot silently absorb another identity.
-                $collision = $database->query(
-                    'SELECT a.id FROM vpn_v2_subscription_nodes a
-                     INNER JOIN vpn_v2_subscription_nodes b ON b.subscription_id = a.subscription_id
-                     WHERE a.server_id = ? AND a.inbound_id = ? AND b.server_id = ? AND b.inbound_id = ? LIMIT 1',
-                    [$serverId, $newId, $serverId, $oldId]
-                )->getOne();
-                if ($collision) {
-                    throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_mapping_error'));
-                }
-                $planCollision = $database->query(
-                    'SELECT a.id FROM vpn_v2_plan_nodes a INNER JOIN vpn_v2_plan_nodes b ON b.plan_id = a.plan_id
-                     WHERE a.server_id = ? AND a.inbound_id = ? AND b.server_id = ? AND b.inbound_id = ? LIMIT 1',
-                    [$serverId, $newId, $serverId, $oldId]
-                )->getOne();
-                if ($planCollision) {
-                    throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_mapping_error'));
-                }
-            }
-            if ($targets !== [] && $selected === []) {
-                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_no_targets'));
-            }
-            foreach ($targets as $target) {
-                $oldId = (int)$target['id'];
-                $newId = (int)$mapping[$oldId];
+            foreach ($plan['mapping'] as $oldId => $newId) {
                 if ($newId === 0 || $oldId === $newId) {
                     continue;
                 }
@@ -177,7 +269,7 @@ final class ServerRecoveryRepository
                          sync_status = CASE WHEN status = \'deleted\' AND sync_status = \'remote_deleted\'
                                             THEN sync_status ELSE \'replacement_pending\' END, updated_at = ?
                      WHERE server_id = ? AND inbound_id = ? AND status NOT IN (\'deleting\', \'pending_remote_delete\', \'delete_failed\')',
-                    [$newId, $inbounds[$newId]['network'], $inbounds[$newId]['security'],
+                    [$newId, $plan['destinations'][$newId]['network'], $plan['destinations'][$newId]['security'],
                         date('Y-m-d H:i:s'), $serverId, $oldId]
                 );
             }

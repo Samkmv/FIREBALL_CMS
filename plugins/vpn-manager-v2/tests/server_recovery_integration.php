@@ -271,7 +271,21 @@ try {
     $assert($plans->node($second['nodeId'])['sync_status'] === 'synced', 'The original client did not recover after an incomplete listing');
     $config->archiveRemoteDeletedNode($plans->node($first['nodeId']));
     db()->query("UPDATE vpn_v2_inbounds SET status = 'sync_missing' WHERE id = ?", [$oldInbound]);
-    $recovery->remap($serverId, [$oldInbound => $newInbound]);
+    $mapping = [$oldInbound => $newInbound];
+    $preview = $recovery->preview($serverId, $mapping);
+    $assert($preview['subscription_count'] === 3 && $preview['moving'] === 1,
+        'Preview did not count exactly the eligible subscriptions and target changes');
+    $assert((int)$plans->node($second['nodeId'])['inbound_id'] === $oldInbound
+        && $remote->addCalls === 0, 'Recovery preview changed local topology or remote clients');
+    db()->query('UPDATE vpn_v2_subscriptions SET device_limit = 7 WHERE id = ?', [$second['subscriptionId']]);
+    try {
+        $recovery->remap($serverId, $mapping, $preview['signature']);
+        throw new RuntimeException('A stale approved plan was accepted');
+    } catch (\Fireball\VpnManagerV2\Exceptions\ValidationException) {
+        $assert((int)$plans->node($second['nodeId'])['inbound_id'] === $oldInbound, 'A stale plan changed a client');
+    }
+    db()->query('UPDATE vpn_v2_subscriptions SET device_limit = 2 WHERE id = ?', [$second['subscriptionId']]);
+    $recovery->remap($serverId, $mapping, $recovery->preview($serverId, $mapping)['signature']);
     $assert(db()->query('SELECT sync_status FROM vpn_v2_subscription_nodes WHERE id = ?', [$first['nodeId']])->getOne()['sync_status'] === 'remote_deleted', 'Mapping must retain the archive reason for explicit restoration');
     $assert((int)$plans->node($second['nodeId'])['inbound_id'] === $newInbound, 'Mapping updates existing node, not its identity');
     $remote->clients = [90002 => []];
