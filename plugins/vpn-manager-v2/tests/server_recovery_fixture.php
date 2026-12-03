@@ -39,6 +39,9 @@ namespace {
     $subscriptions=[['id'=>11,'customer_name'=>'Ручной клиент','plan_name'=>'Основной','last_error'=>''], ['id'=>12,'customer_name'=>'Второй клиент','plan_name'=>'Основной','last_error'=>'']];
     $dependencies=['plan_nodes'=>2,'subscription_nodes'=>2];$recoveryOperations=[];
     $canManageBackups = true;
+    $canExportBackups = true;
+    $backupSchedule = ['interval_hours'=>6, 'retention_days'=>30, 'next_attempt_at'=>'2026-12-03 06:00:00',
+        'last_status'=>'completed'];
     $backups = [['id'=>'fixture-backup','backup_format'=>'SQLite','panel_version'=>'3.12.0',
         'created_at'=>'2026-12-02 12:00:00','verified_at'=>'2026-12-02 12:00:00']];
     $inspected=!in_array('--unchecked',$argv,true);

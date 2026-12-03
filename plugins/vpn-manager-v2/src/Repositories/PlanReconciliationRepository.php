@@ -34,7 +34,7 @@ final class PlanReconciliationRepository
                     s.name AS server_name, s.country_code, s.is_enabled AS server_is_enabled,
                     s.maintenance_mode, s.allow_new_connections,
                     i.name AS inbound_name, i.remote_inbound_id, i.protocol, i.network,
-                    i.security, i.default_flow, i.stream_settings_json,
+                    i.security, i.port, i.default_flow, i.stream_settings_json, i.settings_json,
                     i.is_enabled AS inbound_is_enabled, i.status AS inbound_status
              FROM vpn_v2_plan_nodes pn
              INNER JOIN vpn_v2_servers s ON s.id = pn.server_id
@@ -71,7 +71,7 @@ final class PlanReconciliationRepository
                     s.name AS server_name, s.country_code, s.is_enabled AS server_is_enabled,
                     s.maintenance_mode, s.allow_new_connections,
                     i.name AS inbound_name, i.remote_inbound_id, i.protocol, i.network,
-                    i.security, i.default_flow, i.stream_settings_json,
+                    i.security, i.port, i.default_flow, i.stream_settings_json, i.settings_json,
                     i.is_enabled AS inbound_is_enabled, i.status AS inbound_status
              FROM vpn_v2_plan_nodes pn
              INNER JOIN vpn_v2_servers s ON s.id = pn.server_id
@@ -271,7 +271,9 @@ final class PlanReconciliationRepository
         return is_array($row) ? $row : null;
     }
 
-    public function createOrClaimNode(array $subscription, array $planNode, ?string $flow, array $identity = []): array
+    public function createOrClaimNode(
+        array $subscription, array $planNode, ?string $flow, array $identity = [], bool $preserveDisable = false
+    ): array
     {
         $database = db();
         $database->beginTransaction();
@@ -291,11 +293,12 @@ final class PlanReconciliationRepository
                 [(int)$subscription['id']]
             )->getOne();
             $existing = $database->query(
-                'SELECT id, status, is_obsolete FROM vpn_v2_subscription_nodes
+                'SELECT id, status, is_obsolete, desired_enabled FROM vpn_v2_subscription_nodes
                  WHERE subscription_id = ? AND server_id = ? AND inbound_id = ? FOR UPDATE',
                 [(int)$subscription['id'], (int)$planNode['server_id'], (int)$planNode['inbound_id']]
             )->getOne();
-            $desiredEnabled = (string)$subscription['status'] === 'suspended' ? 0 : 1;
+            $desiredEnabled = (string)$subscription['status'] !== 'suspended'
+                && (!$preserveDisable || !$existing || !empty($existing['desired_enabled'])) ? 1 : 0;
             $now = date('Y-m-d H:i:s');
             if (is_array($existing)) {
                 $status = (string)$existing['status'];

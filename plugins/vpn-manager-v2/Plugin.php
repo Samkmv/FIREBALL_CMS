@@ -317,6 +317,16 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
                 'schedule' => '*/10 * * * *',
                 'plugin' => self::SLUG,
             ],
+            'vpn_v2_recover_servers' => [
+                'class' => \Fireball\VpnManagerV2\Jobs\VpnV2RecoveryJob::class,
+                'schedule' => '* * * * *',
+                'plugin' => self::SLUG,
+            ],
+            'vpn_v2_panel_backups' => [
+                'class' => \Fireball\VpnManagerV2\Jobs\VpnV2PanelBackupsJob::class,
+                'schedule' => '* * * * *',
+                'plugin' => self::SLUG,
+            ],
             'vpn_v2_sync_traffic' => [
                 'class' => VpnV2SyncTrafficJob::class,
                 'schedule' => '*/10 * * * *',

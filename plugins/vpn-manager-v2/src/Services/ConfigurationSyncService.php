@@ -38,8 +38,10 @@ final class ConfigurationSyncService
 
     public function syncServer(int $serverId, string $source = 'reconciliation', ?string $operationId = null, bool $preserveMissing = false): array
     {
-        return (new VpnReconciliationLock())->server($serverId,
-            fn(): array => $this->syncServerLocked($serverId, $source, $operationId, $preserveMissing));
+        return (new VpnReconciliationLock())->server($serverId, fn(): array => $this->syncServerLocked(
+            $serverId, $source, $operationId, $preserveMissing
+                || (new \Fireball\VpnManagerV2\Repositories\ServerRecoveryRepository())->hasPendingRecovery($serverId)
+        ));
     }
 
     private function syncServerLocked(int $serverId, string $source, ?string $operationId, bool $preserveMissing): array

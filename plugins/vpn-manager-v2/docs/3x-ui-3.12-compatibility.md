@@ -24,3 +24,10 @@
 - `ServerRecoveryController` сохраняет проверку целевого сервера и очередь операций. Восстановление подтверждает снимки только в затронутой подписке.
 - `TrafficSyncService` получает удалённые счётчики. `AutomationRepository` под блокировкой строки принимает показания текущего поколения. Действующий путь явного сброса трафика очищает накопленную базу.
 - `VpnSubscriptionEndpointService` сохраняет проверки доступа. Формирование профиля использует общую нормализацию REALITY и подтверждённый снимок.
+
+## Пакетное восстановление
+
+Проверено по исходникам тега 3x-ui v3.12.0. `POST /panel/api/clients/bulkCreate` принимает список объектов с `client` и `inboundIds`. `POST /panel/api/clients/bulkAttach` принимает списки `emails` и `inboundIds`. CMS использует массовое прикрепление для записей с совпадающими ключом, subId и политикой доступа. Данные из пакетного ответа считаются предварительными до чтения inbound и клиентского инвентаря.
+
+[Контроллер API](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/internal/web/controller/client.go)
+[Реализация массовых операций](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/internal/web/service/client_bulk.go)

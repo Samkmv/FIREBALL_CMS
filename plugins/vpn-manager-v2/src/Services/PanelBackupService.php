@@ -6,6 +6,7 @@ use Fireball\VpnManagerV2\Clients\ServerClientFactory;
 use Fireball\VpnManagerV2\Clients\ThreeXuiClient;
 use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Repositories\PanelBackupRepository;
+use Fireball\VpnManagerV2\Repositories\PanelBackupScheduleRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Support\SecretCipher;
@@ -19,19 +20,24 @@ final class PanelBackupService
     {
     }
 
-    public function create(int $serverId, ?int $adminId): string
+    public function create(int $serverId, ?int $adminId, ?string $scheduledAt = null): string
     {
-        return (new VpnReconciliationLock())->server($serverId, function () use ($serverId, $adminId): string {
+        return (new VpnReconciliationLock())->server($serverId, function () use ($serverId, $adminId, $scheduledAt): string {
             $servers = new ServerRepository();
             $server = $servers->findWithSecrets($serverId);
             if (!$server || empty($server['is_enabled']) || $server['auth_type'] === 'xray') {
                 throw $this->error('vpn_manager_v2_backup_unavailable');
             }
             $repository = new PanelBackupRepository();
+            $schedule = (new PanelBackupScheduleRepository())->find($serverId);
+            if ($scheduledAt !== null && (($schedule['last_attempt_at'] ?? '') !== $scheduledAt
+                    || ($schedule['last_status'] ?? '') !== 'running' || empty($schedule['interval_hours']))) {
+                throw $this->error('vpn_manager_v2_backup_unavailable');
+            }
             $now = time();
-            $cutoff = date('Y-m-d H:i:s', $now - 30 * 86400);
+            $cutoff = date('Y-m-d H:i:s', $now - (int)$schedule['retention_days'] * 86400);
             $latest = $repository->recent($serverId)[0]['created_at'] ?? '';
-            if (strtotime($latest) > $now - 60 || $repository->countSince($serverId, $cutoff) >= 30) {
+            if (strtotime($latest) > $now - 60 || ($scheduledAt === null && $repository->countSince($serverId, $cutoff) >= 30)) {
                 throw $this->error('vpn_manager_v2_backup_limit');
             }
 
@@ -59,7 +65,7 @@ final class PanelBackupService
                 'content' => base64_encode($bytes),
             ], JSON_THROW_ON_ERROR));
             unset($bytes);
-            $this->assertIntegrity($backup + ['encrypted_payload' => $encrypted]);
+            $this->verifiedBytes($backup + ['encrypted_payload' => $encrypted]);
             $backup['verified_at'] = $backup['created_at'];
 
             $database = db();
@@ -67,6 +73,9 @@ final class PanelBackupService
             try {
                 $repository->save($backup, $encrypted);
                 $repository->purgeExpired($serverId, $cutoff);
+                if ($scheduledAt !== null) {
+                    $repository->purgeOverflow($serverId);
+                }
                 (new SubscriptionRepository())->logEvent('server.backup_created', null, null, $serverId, null, $adminId,
                     ['backup_id' => $backup['id'], 'size_bytes' => $backup['size_bytes']]);
                 $database->commit();
@@ -88,11 +97,26 @@ final class PanelBackupService
         if (!$record) {
             throw $this->error('vpn_manager_v2_backup_not_found');
         }
-        $this->assertIntegrity($record);
+        $this->verifiedBytes($record);
         $repository->markVerified($serverId, $id);
     }
 
-    private function assertIntegrity(array $record): void
+    public function export(int $serverId, string $id, int $adminId): array
+    {
+        $repository = new PanelBackupRepository();
+        $record = $repository->find($serverId, $id);
+        if (!$record) {
+            throw $this->error('vpn_manager_v2_backup_not_found');
+        }
+        $bytes = $this->verifiedBytes($record);
+        $repository->markVerified($serverId, $id);
+        (new SubscriptionRepository())->logEvent('server.backup_exported', null, null, $serverId, null, $adminId,
+            ['backup_id' => $id, 'size_bytes' => strlen($bytes)]);
+        $extension = $record['backup_format'] === 'SQLite' ? 'db' : 'dump';
+        return ['data' => $bytes, 'filename' => '3x-ui-' . $serverId . '-' . $id . '.' . $extension];
+    }
+
+    private function verifiedBytes(array $record): string
     {
         try {
             $content = json_decode(SecretCipher::decrypt($record['encrypted_payload']), true, 8, JSON_THROW_ON_ERROR);
@@ -101,7 +125,7 @@ final class PanelBackupService
                 && ($content['id'] ?? '') === $record['id'] && ($content['server_id'] ?? 0) === (int)$record['server_id']
                 && ($content['format'] ?? '') === $record['backup_format'] && $this->databaseFormat($bytes) === $record['backup_format']
                 && hash_equals((string)$record['checksum'], hash('sha256', $bytes))) {
-                return;
+                return $bytes;
             }
         } catch (\Throwable) {
             // Never include archived bytes or decryption details in flash messages or logs.

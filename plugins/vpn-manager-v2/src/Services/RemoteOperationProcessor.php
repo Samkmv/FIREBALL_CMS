@@ -26,6 +26,7 @@ final class RemoteOperationProcessor
         private readonly ?SubscriptionRepository $subscriptions = null,
         private readonly ?SyncAuditRepository $audit = null,
         private readonly ?VpnV2SubscriptionDependencyService $dependencies = null,
+        private readonly ?FastServerRecoveryService $fastRecovery = null,
     ) {
     }
 
@@ -84,11 +85,13 @@ final class RemoteOperationProcessor
             $result = $serverId > 0
                 ? (new VpnReconciliationLock())->server($serverId, fn(): array => $this->execute($operation))
                 : $this->execute($operation);
-            $processed = max(1, (int)($result['processed'] ?? 1));
+            $processed = max($operation['operation_type'] === 'recover_server_batch' ? 0 : 1, (int)($result['processed'] ?? 1));
             $total = max($processed, (int)($result['total'] ?? $processed));
             if ((int)($result['errors'] ?? 0) > 0) {
                 $queue->heartbeat((int)$operation['id'], $processed, $total);
-                throw new \RuntimeException('The VPN operation was only partially synchronized.');
+                throw new \Fireball\VpnManagerV2\Exceptions\ProvisioningException(
+                    \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_sync_generic')
+                );
             }
             $completionStatus = 'completed';
             $queue->complete((int)$operation['id'], $processed, $total, $completionStatus);
@@ -153,7 +156,7 @@ final class RemoteOperationProcessor
             $server = (new ServerRepository())->findWithSecrets($serverId) ?? [];
             if (!hash_equals((string)$payload['repair_server_signature'],
                 \Fireball\VpnManagerV2\Support\ServerConfigurationSignature::hash($server))) {
-                throw new \Fireball\VpnManagerV2\Exceptions\ValidationException(
+                throw new ObsoleteOperationException(
                     \FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_check_required'));
             }
         }
@@ -169,6 +172,12 @@ final class RemoteOperationProcessor
                 isset($operation['initiated_by']) ? (int)$operation['initiated_by'] : null,
                 (int)($payload['repair_server_id'] ?? 0)
             ),
+            'recover_server_batch' => ($this->fastRecovery ?? new FastServerRecoveryService())
+                ->run($operation, $payload, fn(int $id): array => $this->syncSubscription(
+                    $id, $source, $operationId,
+                    isset($operation['initiated_by']) ? (int)$operation['initiated_by'] : null,
+                    $serverId
+                )),
             'full_reconcile' => ($this->sync ?? new ConfigurationSyncService())->syncAllPages(1000, 100, $source),
             'create_client' => $this->provision($nodeId),
             'update_client', 'rename_client', 'enable_client' => $this->push($nodeId, $source, $operationId),
@@ -500,8 +509,11 @@ final class RemoteOperationProcessor
         foreach ($targets as $target) {
             $key = (int)$target['server_id'] . ':' . (int)$target['inbound_id'];
             $node = $nodes[$key] ?? null;
+            $expectedStatuses = $serverId > 0 && $node
+                ? [\Fireball\VpnManagerV2\Support\SubscriptionAccessPolicy::enabled($subscription, $node) ? 'active' : 'disabled']
+                : $allowedStatuses;
             if (!is_array($node)
-                || !in_array((string)($node['status'] ?? ''), $allowedStatuses, true)
+                || !in_array((string)($node['status'] ?? ''), $expectedStatuses, true)
                 || (string)($node['sync_status'] ?? '') !== 'synced') {
                 return false;
             }

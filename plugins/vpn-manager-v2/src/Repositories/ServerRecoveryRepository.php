@@ -238,15 +238,15 @@ final class ServerRecoveryRepository
     public function remap(int $serverId, array $mapping, ?string $expectedSignature = null): void
     {
         $database = db();
-        $database->beginTransaction();
+        $ownsTransaction = !$database->inTransaction();
+        if ($ownsTransaction) {
+            $database->beginTransaction();
+        }
         try {
             if (!$database->query("SELECT id FROM vpn_v2_servers WHERE id = ? AND status <> 'archived' FOR UPDATE", [$serverId])->getOne()) {
                 throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_server_not_found'));
             }
-            $plan = $this->preview($serverId, $mapping);
-            if ($expectedSignature !== null && !hash_equals($expectedSignature, $plan['signature'])) {
-                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_preview_stale'));
-            }
+            $plan = $this->assertPreviewSignature($serverId, $mapping, $expectedSignature);
             foreach ($plan['mapping'] as $oldId => $newId) {
                 if ($newId === 0 || $oldId === $newId) {
                     continue;
@@ -273,22 +273,33 @@ final class ServerRecoveryRepository
                         date('Y-m-d H:i:s'), $serverId, $oldId]
                 );
             }
-            $database->commit();
+            if ($ownsTransaction) {
+                $database->commit();
+            }
         } catch (\Throwable $exception) {
-            if ($database->inTransaction()) {
+            if ($ownsTransaction && $database->inTransaction()) {
                 $database->rollBack();
             }
             throw $exception;
         }
     }
 
+    public function assertPreviewSignature(int $serverId, array $mapping, ?string $expectedSignature): array
+    {
+        $plan = $this->preview($serverId, $mapping);
+        if ($expectedSignature !== null && !hash_equals($expectedSignature, $plan['signature'])) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_preview_stale'));
+        }
+        return $plan;
+    }
+
     public function operations(int $serverId): array
     {
         return db()->query(
             "SELECT operation_id, subscription_id, status, processed_count, total_count, last_error, updated_at,
-                    payload_json
+                    payload_json, recovery_progress_json
              FROM vpn_v2_operations
-             WHERE server_id = ? AND operation_type = 'sync_subscription' AND source = 'manual_sync'
+             WHERE server_id = ? AND operation_type IN ('sync_subscription', 'recover_server_batch') AND source = 'manual_sync'
              ORDER BY id DESC",
             [$serverId]
         )->get() ?: [];
@@ -298,10 +309,31 @@ final class ServerRecoveryRepository
     {
         $row = db()->query(
             "SELECT * FROM vpn_v2_operations WHERE server_id = ? AND operation_id = ?
-             AND operation_type = 'sync_subscription' AND source = 'manual_sync' LIMIT 1",
+             AND operation_type IN ('sync_subscription', 'recover_server_batch') AND source = 'manual_sync' LIMIT 1",
             [$serverId, $uuid]
         )->getOne();
         $payload = json_decode((string)($row['payload_json'] ?? ''), true);
         return is_array($row) && (int)($payload['repair_server_id'] ?? 0) === $serverId ? $row : null;
+    }
+
+    public function hasPendingRecovery(int $serverId): bool
+    {
+        return (bool)db()->query(
+            "SELECT id FROM vpn_v2_operations WHERE server_id = ? AND source = 'manual_sync'
+             AND operation_type IN ('recover_server_batch', 'sync_subscription')
+             AND status IN ('pending', 'running', 'retry')
+             AND JSON_EXTRACT(payload_json, '$.repair_server_id') IS NOT NULL LIMIT 1",
+            [$serverId]
+        )->getColumn();
+    }
+
+    public function latestBatchRun(int $serverId): ?string
+    {
+        $run = db()->query(
+            "SELECT JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.recovery_run')) FROM vpn_v2_operations
+             WHERE server_id = ? AND operation_type = 'recover_server_batch' ORDER BY id DESC LIMIT 1",
+            [$serverId]
+        )->getColumn();
+        return is_string($run) ? $run : null;
     }
 }

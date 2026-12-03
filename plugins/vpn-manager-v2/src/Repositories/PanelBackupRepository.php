@@ -49,4 +49,17 @@ final class PanelBackupRepository
     {
         db()->query('DELETE FROM vpn_v2_panel_backups WHERE server_id = ? AND created_at < ?', [$serverId, $cutoff]);
     }
+
+    public function purgeOverflow(int $serverId): void
+    {
+        db()->query(
+            'DELETE FROM vpn_v2_panel_backups WHERE server_id = ? AND id IN (
+                 SELECT id FROM (
+                     SELECT id FROM vpn_v2_panel_backups WHERE server_id = ?
+                     ORDER BY created_at DESC, id DESC LIMIT 18446744073709551615 OFFSET 30
+                 ) AS old_backups
+             )',
+            [$serverId, $serverId]
+        );
+    }
 }

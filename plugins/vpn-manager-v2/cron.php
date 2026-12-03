@@ -8,9 +8,9 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $arguments = array_slice($argv, 1);
-if (array_diff($arguments, ['--access-only', '--notifications-only', '--reconcile-only', '--health-only']) !== []
+if (array_diff($arguments, ['--access-only', '--notifications-only', '--reconcile-only', '--health-only', '--recovery-only', '--backups-only']) !== []
     || count($arguments) > 1) {
-    fwrite(STDERR, "Usage: php cron.php [--access-only|--notifications-only|--reconcile-only|--health-only]\n");
+    fwrite(STDERR, "Usage: php cron.php [--access-only|--notifications-only|--reconcile-only|--health-only|--recovery-only|--backups-only]\n");
     exit(2);
 }
 
@@ -42,6 +42,14 @@ try {
         $failed = $failed || (int)($result['reconciliation']['failure'] ?? 0) > 0;
         $result['external_sources'] = (new \Fireball\VpnManagerV2\Jobs\VpnV2SyncExternalSourcesJob())->handle();
         $failed = $failed || (int)$result['external_sources']['failed'] > 0;
+    }
+    if ($arguments === [] || in_array('--recovery-only', $arguments, true)) {
+        $result['recovery'] = (new \Fireball\VpnManagerV2\Jobs\VpnV2RecoveryJob())->handle();
+        $failed = $failed || $result['recovery']['failure'] > 0;
+    }
+    if ($arguments === [] || in_array('--backups-only', $arguments, true)) {
+        $result['backups'] = (new \Fireball\VpnManagerV2\Jobs\VpnV2PanelBackupsJob())->handle();
+        $failed = $failed || $result['backups']['failed'] > 0;
     }
     if ($arguments === [] || in_array('--notifications-only', $arguments, true)) {
         $result['notifications'] = (new \Fireball\VpnManagerV2\Services\NotificationMaintenanceService())->runDue(true);
