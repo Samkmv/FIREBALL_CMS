@@ -246,6 +246,35 @@ check($queue->cancelRecoveryRun($serverId, 'stop') === 1 && $processor->processO
 check($queue->recoveryRunProgress($serverId, 'stop')[0]['status'] === 'cancelled'
     && $queue->recoveryRunProgress($serverId + 1, 'stop') === [], 'Recovery progress is not scoped to the server');
 
+$manualClients = array_map(static fn(): array => $createSubscription(), range(1, 7));
+$manualRun = bin2hex(random_bytes(16));
+$manualJob = $enqueue(array_column($manualClients, 'id'), $manualRun);
+$panel->writes = [];
+$panel->omitEmail = $manualClients[0]['email'];
+$processor->processOperation($manualJob, recoverySliceSize: 2);
+$saved = $queue->progress($manualJob);
+check($saved['status'] === 'pending' && (int)$saved['processed_count'] === 1 && (int)$saved['attempts'] === 0
+    && count($panel->writes) === 2, 'Manual processing did not checkpoint a bounded slice');
+$claim = $queue->claimByOperationId($manualJob);
+check($claim && !$queue->recoveryRunProgress($serverId, $manualRun)[0]['recovery_stalled']
+    && $processor->processOperation($manualJob, recoverySliceSize: 2)['idle'],
+    'Manual processing started a second worker while the lease was active');
+db()->query('UPDATE vpn_v2_operations SET lease_until = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE operation_id = ?', [$manualJob]);
+check($queue->recoveryRunProgress($serverId, $manualRun)[0]['recovery_stalled'],
+    'An interrupted worker still appeared to be running');
+$processor->processOperation($manualJob, recoverySliceSize: 2);
+check((int)$queue->progress($manualJob)['processed_count'] === 3 && count($panel->writes) === 4,
+    'Manual continuation did not resume after the interrupted lease');
+$processor->processNext(['recover_server_batch']);
+check($queue->progress($manualJob)['status'] === 'retry' && count($panel->writes) === 7,
+    'The scheduler did not continue the same batch or lost an earlier failed client');
+$panel->writes = [];
+$panel->omitEmail = null;
+$queue->retryOperation($manualJob);
+$processor->processOperation($manualJob, recoverySliceSize: 2);
+check($queue->progress($manualJob)['status'] === 'completed' && $panel->writes === [$manualClients[0]['email']],
+    'Retry after manual continuation did not process only the failed client');
+
 $otherWorker = new PDO($dsn, 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $lockName = 'vpn_v2:server_operation:' . $serverId;
 $claim = $otherWorker->prepare('SELECT GET_LOCK(?, 0)');

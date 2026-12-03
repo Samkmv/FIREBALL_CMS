@@ -807,6 +807,9 @@
         var confirmation = applyForm.elements.namedItem('confirmation');
         var previewPanel = container.querySelector('[data-vpn-recovery-preview]');
         var selectionVersion = 0;
+        var batchPoll = 0;
+        var batchRead = 0;
+        var stopRequested = false;
         var statusRows = indexRows('data-vpn-recovery-status');
         var errorRows = indexRows('data-vpn-recovery-error');
 
@@ -896,6 +899,7 @@
                 var result = results[id] || {};
                 var finished = result.status === 'completed' || result.status === 'skipped';
                 var status = finished || data.status === 'failed' ? result.status_label : data.status_label;
+                if (!finished && data.recovery_stalled) status = container.dataset.batchStalled;
                 updateRecoveryRow(id, status || data.status_label, finished ? '' : (result.last_error || data.last_error));
             });
         }
@@ -915,22 +919,22 @@
             var failures = [];
             var remaining = [];
             var failureMessage = '';
-            var batches = [];
             if (container.dataset.run) {
-                if (retry) {
-                    for (var id of ids) await operationRequest(id, 'retry');
+                stopRequested = false;
+                for (var id of ids) {
+                    if (stopRequested) break;
+                    var state = await operationRequest(id, retry ? 'retry' : 'continue');
+                    for (var slice = 1; state.status === 'pending' && !stopRequested && slice < 20; slice++) {
+                        state = await operationRequest(id, 'continue');
+                    }
                 }
-                await watchBatches(ids);
+                await watchBatches();
                 return;
             }
             for (var index = 0; index < ids.length; index++) {
                 progress.textContent = (index + 1) + ' / ' + ids.length;
                 try {
                     var data = await operationRequest(ids[index], retry ? 'retry' : '');
-                    if (data.operation_type === 'recover_server_batch') {
-                        batches.push(ids[index]);
-                        continue;
-                    }
                     // Another worker may already own this subscription; wait for its persisted result.
                     for (var poll = 0; data.status === 'running' && poll < 150; poll++) {
                         await new Promise(function (resolve) { window.setTimeout(resolve, 2000); });
@@ -945,58 +949,56 @@
                     failureMessage = error.message || container.dataset.failed;
                 }
             }
-            if (batches.length > 0) {
-                await watchBatches(batches);
-                return;
-            }
             progress.textContent = container.dataset.completed.replace('%d', succeeded).replace('%d', ids.length - succeeded);
             if (failureMessage) progress.textContent += ' ' + failureMessage;
             updateResumeForms(failures, remaining);
         }
 
-        async function watchBatches(ids) {
-            var snapshots = new Map();
-            var failures = [];
-            var remaining = ids.slice();
-            showStop(remaining);
-            for (var poll = 0; remaining.length > 0 && poll < 24; poll++) {
-                if (container.dataset.run) {
-                    var response = await json(container.dataset.runProgressUrl + '?run=' + encodeURIComponent(container.dataset.run));
-                    response.operations.forEach(function (operation) {
-                        snapshots.set(operation.operation_id, operation);
-                        updateBatch(operation);
-                    });
-                    ids = Array.from(snapshots.keys());
-                } else {
-                    for (var id of remaining) {
-                        var data = await json(container.dataset.progressBase + id);
-                        snapshots.set(id, data);
-                        updateBatch(data);
-                    }
-                }
-                var totals = Array.from(snapshots.values()).reduce(function (acc, row) {
+        async function watchBatches() {
+            window.clearTimeout(batchPoll);
+            var runId = container.dataset.run;
+            var read = ++batchRead;
+            try {
+                var response = await json(container.dataset.runProgressUrl + '?run=' + encodeURIComponent(runId), {cache: 'no-store'});
+                if (read !== batchRead || runId !== container.dataset.run) return;
+                var operations = response.operations;
+                operations.forEach(updateBatch);
+                var totals = operations.reduce(function (acc, row) {
                     acc.processed += Number(row.processed_count || 0);
                     acc.total += Number(row.total_count || 0);
                     if (row.recovery_started_at) acc.started = Math.min(acc.started, row.recovery_started_at);
                     return acc;
                 }, {total: 0, processed: 0, started: Infinity});
-                failures = ids.filter(function (id) { return ['failed', 'retry'].includes(snapshots.get(id).status); });
-                remaining = ids.filter(function (id) { return ['pending', 'running'].includes(snapshots.get(id).status); });
-                updateResumeForms(failures, remaining);
-                showStop(remaining.concat(failures.filter(function (id) { return snapshots.get(id).status === 'retry'; })));
-                progress.textContent = container.dataset.batchProgress
+                var waiting = operations.filter(function (item) { return item.status === 'pending'; });
+                var running = operations.filter(function (item) { return item.status === 'running' && !item.recovery_stalled; });
+                var stalled = operations.filter(function (item) { return item.recovery_stalled; });
+                var failures = operations.filter(function (item) { return ['failed', 'retry'].includes(item.status); });
+                var retrying = failures.filter(function (item) { return item.status === 'retry'; });
+                var cancelled = operations.filter(function (item) { return item.status === 'cancelled'; });
+                function operationIds(items) { return items.map(function (item) { return item.operation_id; }); }
+                updateResumeForms(operationIds(failures), operationIds(waiting.concat(stalled)));
+                showStop(operationIds(waiting.concat(retrying)));
+                var message = container.dataset.batchProgress
                     .replace('%d', totals.processed).replace('%d', totals.total)
-                    .replace('%d', remaining.length).replace('%d', failures.length);
+                    .replace('%d', waiting.length).replace('%d', running.length)
+                    .replace('%d', stalled.length).replace('%d', failures.length).replace('%d', cancelled.length);
+                if (waiting.length > 0 && running.length === 0) message += ' ' + container.dataset.batchWaiting;
+                if (stalled.length > 0) message += ' ' + container.dataset.batchStalled;
                 var elapsed = Date.now() / 1000 - totals.started;
-                if (remaining.length > 0 && totals.processed > 0 && elapsed >= 1) {
+                if (running.length > 0 && totals.processed > 0 && elapsed >= 1) {
                     var perSecond = totals.processed / elapsed;
-                    progress.textContent += ' ' + container.dataset.batchRate
+                    message += ' ' + container.dataset.batchRate
                         .replace('%d', Math.max(1, Math.round(perSecond * 60)))
                         .replace('%d', Math.ceil((totals.total - totals.processed) / perSecond));
                 }
-                if (remaining.length > 0) {
-                    await new Promise(function (resolve) { window.setTimeout(resolve, 5000); });
+                if (progress.textContent !== message) progress.textContent = message;
+                if (waiting.length || running.length || stalled.length || retrying.length) {
+                    batchPoll = window.setTimeout(watchBatches, 5000);
                 }
+            } catch (error) {
+                if (read !== batchRead) return;
+                progress.textContent = error.message || container.dataset.failed;
+                batchPoll = window.setTimeout(watchBatches, 10000);
             }
         }
 
@@ -1015,7 +1017,7 @@
                     progress.textContent = data.message || '';
                     if (data.queued) {
                         container.dataset.run = data.run_id;
-                        await watchBatches(ids);
+                        await watchBatches();
                         return;
                     }
                 } else ids = JSON.parse(form.dataset.operationIds || '[]');
@@ -1041,6 +1043,7 @@
         });
         stopForm.addEventListener('submit', async function (event) {
             event.preventDefault();
+            stopRequested = true;
             var button = stopForm.querySelector('button');
             button.disabled = true;
             try {
@@ -1052,13 +1055,14 @@
                 } else {
                     for (var id of ids) await operationRequest(id, 'cancel');
                 }
-                if (!busy) await watchBatches(ids);
+                if (container.dataset.run) await watchBatches();
             } catch (error) {
                 progress.textContent = error.message || container.dataset.failed;
             } finally {
                 button.disabled = false;
             }
         });
+        if (container.dataset.run) watchBatches();
     }
 
     function isTrafficReading(data, section, source) {

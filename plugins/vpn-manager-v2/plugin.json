@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.3",
+  "version": "4.0.0-dev.4",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Continue an existing recovery batch from the admin screen and distinguish waiting, running and interrupted jobs.",
     "Recover VPN clients in background batches with per-client verification and retries, and schedule encrypted panel backups.",
     "Preview VPN server recovery before queuing changes. Administrators can create and verify encrypted 3x-ui database backups.",
     "Development build. Preserve confirmed connections during incomplete inventory and retain stable client credentials and subIds.",
@@ -69,6 +70,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Continue an existing recovery batch from the admin screen and distinguish waiting, running and interrupted jobs.",
       "Recover VPN clients in background batches with per-client verification and retries, and schedule encrypted panel backups.",
       "Preview VPN server recovery before queuing changes. Administrators can create and verify encrypted 3x-ui database backups.",
       "Refresh traffic counters automatically when opening a VPN subscription in the admin panel or user profile.",
@@ -114,6 +116,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Ручное продолжение существующего пакета и отдельные состояния ожидающего, запущенного и прерванного восстановления.",
       "Фоновое восстановление VPN пакетами с проверкой каждого клиента и повторами. Расписание зашифрованных копий панели.",
       "Предпросмотр восстановления VPN перед запуском. Администратор может создать и проверить зашифрованную копию базы 3x-ui.",
       "Трафик обновляется автоматически при открытии VPN-подписки в админке и в личном кабинете.",
@@ -159,6 +162,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Ein bestehendes Paket in der Admin-Oberfläche fortsetzen und wartende, laufende und unterbrochene Aufträge unterscheiden.",
       "VPN-Clients im Hintergrund paketweise wiederherstellen, einzeln prüfen und Fehler erneut versuchen. Verschlüsselte Panelsicherungen planen.",
       "Vorschau vor der VPN-Wiederherstellung. Administratoren können verschlüsselte 3x-ui-Datenbanksicherungen erstellen und prüfen.",
       "Verkehrszähler werden beim Öffnen eines VPN-Abonnements in der Verwaltung und im Profil automatisch aktualisiert.",
@@ -204,6 +208,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "可在管理页面继续现有恢复批次，并区分等待、执行中和中断状态。",
       "后台批量恢复 VPN 客户端，逐个验证并重试失败项，支持定时创建加密面板备份。",
       "启动前可预览 VPN 恢复计划。管理员可以创建并验证加密的 3x-ui 数据库备份。",
       "在管理后台或个人资料中打开 VPN 订阅时，自动刷新流量计数。",
