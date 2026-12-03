@@ -11,6 +11,8 @@ Registered jobs are available through `FireballPluginVpnManagerV2::jobs()`, the 
 - daily: `Fireball\VpnManagerV2\Jobs\VpnV2SendExpirationNotificationsJob`;
 - every 10 minutes: `Fireball\VpnManagerV2\Jobs\VpnV2RetryFailedOperationsJob`;
 - every minute: `Fireball\VpnManagerV2\Jobs\VpnV2ReconcilePlanSubscriptionsJob`;
+- every minute: `Fireball\VpnManagerV2\Jobs\VpnV2RecoveryJob` (up to five queued recovery packages);
+- every minute: `Fireball\VpnManagerV2\Jobs\VpnV2PanelBackupsJob` (up to five due panels);
 - every minute: `Fireball\VpnManagerV2\Jobs\VpnV2ServerHealthJob` (opt-in, one due server per run, diagnostics only);
 - every 10 minutes, offset after discovery: `Fireball\VpnManagerV2\Jobs\VpnV2ProvisionMissingClientsJob`;
 - daily: `Fireball\VpnManagerV2\Jobs\VpnV2FullReconcileJob`.
@@ -30,6 +32,8 @@ For installations without a shared CMS scheduler, run the CLI-only `plugins/vpn-
 The public subscription endpoint checks expiration on every request, independently of cron and panel connectivity. By default, an inactive subscription returns HTTP 200 with one unusable VLESS placeholder named `⛔ VPN-подписка неактивна`. This lets VPN apps replace their previously downloaded servers. The response bypasses cached configurations and conditional 304 handling, is marked `no-store`, and contains the real expiration metadata. Historical `gone` settings upgrade to this behavior automatically; an explicitly selected `not_found` mode still returns HTTP 404 and may leave old configurations in the app. Renewal restores real servers through the same subscription URL. This refresh behavior does not revoke credentials already saved elsewhere: remote expiration/disable and working panel authorization are still required.
 
 `VpnV2SyncConfigurationJob` and `VpnV2ProvisionMissingClientsJob` are the frequent incremental path. `VpnV2FullReconcileJob` is the slower safety pass. An explicit manual synchronization POST enqueues and immediately claims its exact operation, so an installation without a running cron does not leave administrator actions permanently pending. The operation status endpoint returns both the stable technical code and its localized display label. The operations page also provides an explicit recovery action that processes a bounded batch of older due rows. Scheduled workers remain the fallback for retries and unattended work.
+
+Server batch recovery and scheduled panel backups run in the worker. The recovery page polls saved progress. Installations using the plugin CLI can run its default invocation every minute, or call `--recovery-only` and `--backups-only` for separate runs. Pending recovery jobs share the server lock with ordinary reconciliation. Full panel export requires verified HTTPS.
 
 Notification deduplication is persisted in `vpn_v2_notifications`. The unique key consists of subscription, notification type, occurrence and channel. Profile notifications use the CMS `NotificationService`; it dispatches push only for users who enabled push in the CMS. Email is sent through the CMS `MailService` only when enabled in VPN V2 settings.
 

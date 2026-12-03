@@ -46,11 +46,11 @@ final class RemoteClientSyncService
     /** Shared read/merge/update/read path for provisioning and every later change. */
     public function applyClientState(
         ThreeXuiClientInterface $client, int $remoteInboundId, array $node, array $expected,
-        ?array $beforeInbound = null, ?array $snapshotServer = null
+        ?array $beforeInbound = null, ?array $snapshotServer = null, ?array $beforeClient = null
     ): array {
         $beforeInbound ??= $client->getInbound($remoteInboundId);
         $verifier = $this->verifier ?? new ClientVerifier();
-        $before = $this->readClientState($client, $beforeInbound, $node);
+        $before = $beforeClient ?? $this->readClientState($client, $beforeInbound, $node);
         if ($before === null) {
             throw new ProvisioningException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_client_not_found_for_update'));
         }
@@ -88,7 +88,10 @@ final class RemoteClientSyncService
             $snapshotChanged = $stored['changed'];
         }
 
-        return [
+        $confirmedState = $beforeClient === null ? [] : [
+            'confirmed_client' => $confirmed, 'confirmed_inbound' => $confirmedInbound,
+        ];
+        return $confirmedState + [
             'snapshot_changed' => $snapshotChanged,
             'remote_updated' => $changedFields !== [],
             'changed_fields' => $changedFields,

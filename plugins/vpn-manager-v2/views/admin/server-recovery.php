@@ -8,19 +8,35 @@ $existingTargets = array_fill_keys(array_column($targets, 'id'), true);
 $activeIds = array_fill_keys(array_column($active, 'id'), true);
 $hasOptions = false;
 $latest = [];
+$currentRun = null;
+$pending = [];
+$failed = [];
 foreach ($recoveryOperations as $operation) {
     $payload = json_decode((string)($operation['payload_json'] ?? ''), true);
     if ((int)($payload['repair_server_id'] ?? 0) === $id
         && ($payload['repair_server_signature'] ?? '') === ($recoverySignature ?? '')) {
-        $latest[(int)$operation['subscription_id']] ??= $operation;
+        $run = $payload['recovery_run'] ?? '';
+        $currentRun ??= $run;
+        if ($run !== $currentRun) {
+            continue;
+        }
+        if (in_array($operation['status'], ['pending', 'running'], true)) { $pending[] = $operation['operation_id']; }
+        if (in_array($operation['status'], ['failed', 'retry'], true)) { $failed[] = $operation['operation_id']; }
+        if ($run === '') {
+            $latest[(int)$operation['subscription_id']] ??= $operation;
+            continue;
+        }
+        $result = json_decode((string)($operation['recovery_progress_json'] ?? ''), true)['results'] ?? [];
+        foreach (($payload['subscription_plans'] ?? []) as $subscriptionId => $planId) {
+            $status = $result[$subscriptionId] ?? [];
+            if (($status['status'] ?? '') === 'failed' && in_array($operation['status'], ['pending', 'running', 'retry'], true)) {
+                unset($status['status']);
+            }
+            $latest[$subscriptionId] ??= $status + $operation;
+        }
     }
 }
-$pending = [];
-$failed = [];
-foreach ($latest as $operation) {
-    if (in_array($operation['status'], ['pending', 'running'], true)) { $pending[] = $operation['operation_id']; }
-    if (in_array($operation['status'], ['failed', 'retry'], true)) { $failed[] = $operation['operation_id']; }
-}
+$stoppable = array_merge($pending, $failed);
 $rows = [];
 foreach ($subscriptions as $subscription) {
     $operation = $latest[(int)$subscription['id']] ?? null;
@@ -32,7 +48,7 @@ foreach ($subscriptions as $subscription) {
             . htmlSC($operation ? LocalizedValue::operationStatus($operation['status']) : FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_not_run')) . '</span>'],
         ['html' => '<span class="text-danger" data-vpn-recovery-error="' . (int)$subscription['id'] . '">'
             . htmlSC((string)(($operation['status'] ?? '') === 'completed' ? ''
-                : ($subscription['last_error'] ?: ($operation['last_error'] ?? '')))) . '</span>'],
+                : ($operation['last_error'] ?? $subscription['last_error'] ?? ''))) . '</span>'],
     ]];
 }
 ?>
@@ -44,7 +60,12 @@ foreach ($subscriptions as $subscription) {
      data-preview-plan-count="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_plan_count')) ?>"
      data-preview-skip="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_skip_target')) ?>"
      data-progress-base="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/operations/')) ?>"
+     data-run-progress-url="<?= htmlSC(base_href($base . '/progress')) ?>"
+     data-stop-url="<?= htmlSC(base_href($base . '/stop')) ?>"
+     data-run="<?= htmlSC($currentRun ?? '') ?>"
      data-completed="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_finished')) ?>"
+     data-batch-progress="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_progress')) ?>"
+     data-batch-rate="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_rate')) ?>"
      data-failed="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_error_operation_generic')) ?>">
     <section class="border rounded-5 p-3 p-md-4 mb-3">
         <h2 class="h5">1. <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_step_check')) ?></h2>
@@ -75,6 +96,32 @@ foreach ($subscriptions as $subscription) {
                 <?php endif; ?>
             </div>
             <p class="text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_help')) ?></p>
+            <?php if (($server['auth_type'] ?? '') !== 'xray'): ?>
+                <form action="<?= htmlSC(base_href($base . '/backup/schedule')) ?>" method="post" class="row g-2 align-items-end mb-3">
+                    <?= get_csrf_field() ?>
+                    <div class="col-12 col-sm-auto">
+                        <label class="form-label" for="vpnBackupInterval"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_interval')) ?></label>
+                        <input class="form-control" id="vpnBackupInterval" name="interval_hours" type="number" min="0" max="168"
+                               value="<?= (int)($backupSchedule['interval_hours'] ?? 0) ?>" required>
+                    </div>
+                    <div class="col-12 col-sm-auto">
+                        <label class="form-label" for="vpnBackupRetention"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_retention')) ?></label>
+                        <input class="form-control" id="vpnBackupRetention" name="retention_days" type="number" min="1" max="365"
+                               value="<?= (int)($backupSchedule['retention_days'] ?? 30) ?>" required>
+                    </div>
+                    <div class="col-auto">
+                        <button class="btn btn-outline-secondary rounded-pill" type="submit"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_schedule_save')) ?></button>
+                    </div>
+                    <div class="col-12 small text-body-secondary">
+                        <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_schedule_help')) ?>
+                        <?php if (!empty($backupSchedule['next_attempt_at'])): ?>
+                            <?= htmlSC(sprintf(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_schedule_status'),
+                                $backupSchedule['next_attempt_at'], !empty($backupSchedule['last_status'])
+                                    ? LocalizedValue::operationStatus($backupSchedule['last_status']) : '—')) ?>
+                        <?php endif; ?>
+                    </div>
+                </form>
+            <?php endif; ?>
             <?php if ($backups === []): ?>
                 <p class="mb-0 small text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_empty')) ?></p>
             <?php else: ?>
@@ -90,6 +137,7 @@ foreach ($subscriptions as $subscription) {
                                     FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_verified_at'), $backup['verified_at'] ?? '—'
                                 )) ?></div>
                             </div>
+                            <div class="d-flex flex-wrap gap-2">
                             <form method="post" action="<?= htmlSC(base_href($base . '/backup/verify')) ?>">
                                 <?= get_csrf_field() ?>
                                 <input type="hidden" name="backup_id" value="<?= htmlSC($backup['id']) ?>">
@@ -97,6 +145,19 @@ foreach ($subscriptions as $subscription) {
                                     <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_verify')) ?>
                                 </button>
                             </form>
+                            <?php if (!empty($canExportBackups)): ?>
+                                <form method="post" action="<?= htmlSC(base_href($base . '/backup/export')) ?>"
+                                      onsubmit="return confirm(this.dataset.confirm)"
+                                      data-confirm="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_export_confirm')) ?>">
+                                    <?= get_csrf_field() ?>
+                                    <input type="hidden" name="backup_id" value="<?= htmlSC($backup['id']) ?>">
+                                    <input type="hidden" name="confirmation" value="export_verified_backup">
+                                    <button class="btn btn-sm btn-outline-secondary rounded-pill" type="submit">
+                                        <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_export')) ?>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                            </div>
                         </li>
                     <?php endforeach; ?>
                 </ul>
@@ -154,6 +215,21 @@ foreach ($subscriptions as $subscription) {
         <section class="border rounded-5 p-3 p-md-4 mb-3">
             <h2 class="h5">3. <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_step_apply')) ?></h2>
             <p class="text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_apply_help')) ?></p>
+            <div class="mb-3">
+                <label class="form-label" for="vpnRecoveryBatchSize"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_size')) ?></label>
+                <select class="form-select w-auto" id="vpnRecoveryBatchSize" name="batch_size">
+                    <option value="auto"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_auto')) ?></option>
+                    <option value="25">25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                </select>
+            </div>
+            <?php if (!empty($canManageBackups) && ($server['auth_type'] ?? '') !== 'xray'): ?>
+                <div class="form-check mb-3">
+                    <input type="checkbox" class="form-check-input" id="vpnRecoveryBackup" name="backup_before_recovery" value="1">
+                    <label class="form-check-label" for="vpnRecoveryBackup"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_before_recovery')) ?></label>
+                </div>
+            <?php endif; ?>
             <?php if ($inspected && !$hasOptions && $targets !== []): ?>
                 <div class="alert alert-warning"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_no_targets')) ?></div>
             <?php endif; ?>
@@ -176,6 +252,9 @@ foreach ($subscriptions as $subscription) {
         </form>
         <form data-vpn-recovery-resume data-operation-ids="<?= htmlSC(json_encode($failed)) ?>" data-retry="1" class="mb-3" method="post" <?= $failed === [] ? 'hidden' : '' ?>>
             <?= get_csrf_field() ?><button type="submit" class="btn btn-outline-warning rounded-pill" <?= $failed === [] ? 'disabled' : '' ?>><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_retry')) ?></button>
+        </form>
+        <form data-vpn-recovery-stop data-operation-ids="<?= htmlSC(json_encode($stoppable)) ?>" class="mb-3" method="post" <?= $stoppable === [] ? 'hidden' : '' ?>>
+            <?= get_csrf_field() ?><button type="submit" class="btn btn-outline-secondary rounded-pill"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_stop')) ?></button>
         </form>
         <?= view()->renderPartial('admin/partials/table', ['columns' => [
             ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_subscriptions')],

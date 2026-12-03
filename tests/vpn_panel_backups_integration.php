@@ -13,6 +13,8 @@ use Fireball\VpnManagerV2\DTO\ThreeXuiServerConfig;
 use Fireball\VpnManagerV2\Exceptions\ThreeXuiResponseException;
 use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Repositories\PanelBackupRepository;
+use Fireball\VpnManagerV2\Repositories\PanelBackupScheduleRepository;
+use Fireball\VpnManagerV2\Jobs\VpnV2PanelBackupsJob;
 use Fireball\VpnManagerV2\Services\PanelBackupService;
 use Fireball\VpnManagerV2\Support\SecretCipher;
 
@@ -81,6 +83,8 @@ try {
         && $record['checksum'] === hash('sha256', $bytes) && str_starts_with($record['encrypted_payload'], 'v3.')
         && !str_contains($record['encrypted_payload'], 'fixture-data-marker'), 'Backup bytes or metadata were invalid');
     $service->verify($serverId, $id);
+    $export = $service->export($serverId, $id, 0);
+    $check($export['data'] === $bytes && str_ends_with($export['filename'], '.db'), 'Verified export differs from the source');
     $check($requests === ['/panel/api/inbounds/list', '/panel/api/server/getDb'],
         'Verification made additional panel requests');
     try {
@@ -115,6 +119,24 @@ try {
     $check(count($list) === 1 && $list[0]['id'] !== $id && !isset($list[0]['encrypted_payload']),
         'Retention or metadata-only list failed');
 
+    $schedule = new PanelBackupScheduleRepository();
+    $schedule->save($serverId, 6, 7);
+    $job = new VpnV2PanelBackupsJob($service);
+    $check($job->handle()['completed'] === 0, 'Backup ran ahead of schedule');
+    db()->query('UPDATE vpn_v2_panel_backups SET created_at = DATE_SUB(NOW(), INTERVAL 8 DAY) WHERE server_id = ?', [$serverId]);
+    db()->query('UPDATE vpn_v2_panel_backup_schedules SET next_attempt_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE)
+                  WHERE server_id = ?', [$serverId]);
+    $check($job->handle() === ['completed' => 1, 'failed' => 0] && $schedule->find($serverId)['last_status'] === 'completed'
+        && count($repository->recent($serverId)) === 1, 'Due backup or custom retention failed');
+    $check($job->handle()['completed'] === 0, 'Scheduled backup ran twice');
+
+    db()->query('UPDATE vpn_v2_panel_backup_schedules SET next_attempt_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE)
+                  WHERE server_id = ?', [$serverId]);
+    $check($job->handle()['failed'] === 1 && $schedule->find($serverId)['last_status'] === 'failed'
+        && count($repository->recent($serverId)) === 1, 'Scheduled failure lost the previous backup');
+    $schedule->save($serverId, 0, 7);
+    $check($schedule->find($serverId)['next_attempt_at'] === null && $job->handle()['completed'] === 0, 'Disabled schedule ran');
+
     foreach ([
         new ThreeXuiServerConfig('http://fixture.invalid', '', 'token', '', '', 'fixture'),
         new ThreeXuiServerConfig('https://fixture.invalid', '', 'token', '', '', 'fixture', verifySsl: false),
@@ -129,7 +151,7 @@ try {
         }
     }
 
-    echo "PASS encrypted backup, offline verification, server scope, throttling, tampering, truncation and retention\n";
+    echo "PASS encrypted backup, verified export, schedule, server scope, throttling, tampering, truncation and retention\n";
 } finally {
     if ($serverId > 0) {
         db()->query('DELETE FROM vpn_v2_panel_backups WHERE server_id = ?', [$serverId]);

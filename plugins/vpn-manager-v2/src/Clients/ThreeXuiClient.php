@@ -442,6 +442,37 @@ final class ThreeXuiClient implements ThreeXuiClientInterface
         ]);
     }
 
+    /** Returns false only when this panel does not expose the bulk endpoint. */
+    public function addClients(int $remoteInboundId, array $clients): bool
+    {
+        return $this->writeClientBatch('/panel/api/clients/bulkCreate', array_map(
+            static fn(array $client): array => ['client' => $client, 'inboundIds' => [$remoteInboundId]],
+            $clients
+        ));
+    }
+
+    public function attachClients(int $remoteInboundId, array $emails): bool
+    {
+        return $this->writeClientBatch('/panel/api/clients/bulkAttach', [
+            'emails' => $emails,
+            'inboundIds' => [$remoteInboundId],
+        ]);
+    }
+
+    private function writeClientBatch(string $path, array $body): bool
+    {
+        $this->authenticate();
+        try {
+            $this->requestJson('POST', $this->config->endpoint($path), $body, 'json');
+            return true;
+        } catch (ThreeXuiHttpException $exception) {
+            if (!$this->isEndpointFallbackStatus($exception)) {
+                throw $exception;
+            }
+            return false;
+        }
+    }
+
     public function updateClient(int $remoteInboundId, string $clientId, array $client): array
     {
         return $this->updateClientAtEmail($remoteInboundId, $clientId, (string)($client['email'] ?? ''), $client);

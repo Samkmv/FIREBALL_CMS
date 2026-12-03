@@ -35,6 +35,24 @@ final class VpnReconciliationLock
         return $this->within('vpn_v2:server_operation:' . $serverId, $callback, 0);
     }
 
+    public function subscriptionServers(int $subscriptionId, callable $callback): mixed
+    {
+        $rows = db()->query(
+            'SELECT server_id FROM vpn_v2_subscription_nodes WHERE subscription_id = ?
+             UNION SELECT pn.server_id FROM vpn_v2_plan_nodes pn
+                 INNER JOIN vpn_v2_subscriptions sub ON sub.plan_id = pn.plan_id
+                 WHERE sub.id = ? AND pn.is_enabled = 1',
+            [$subscriptionId, $subscriptionId]
+        )->get() ?: [];
+        $servers = array_map('intval', array_column($rows, 'server_id'));
+        sort($servers, SORT_NUMERIC);
+        foreach (array_reverse($servers) as $id) {
+            $next = $callback;
+            $callback = fn() => $this->server($id, $next);
+        }
+        return $callback();
+    }
+
     private function within(string $name, callable $callback, int $timeout): mixed
     {
         $timeout = max(0, min(15, $timeout));

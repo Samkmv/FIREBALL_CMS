@@ -3,6 +3,7 @@
 namespace Fireball\VpnManagerV2\Repositories;
 
 use Fireball\VpnManagerV2\Support\Uuid;
+use Fireball\VpnManagerV2\Support\LocalizedValue;
 
 final class OperationQueueRepository
 {
@@ -32,7 +33,10 @@ final class OperationQueueRepository
         );
 
         $database = db();
-        $database->beginTransaction();
+        $ownsTransaction = !$database->inTransaction();
+        if ($ownsTransaction) {
+            $database->beginTransaction();
+        }
         try {
             $active = $database->query(
                 "SELECT id, operation_id, operation_type, status, created_at
@@ -42,7 +46,9 @@ final class OperationQueueRepository
                 [$idempotencyKey]
             )->getOne();
             if (is_array($active)) {
-                $database->commit();
+                if ($ownsTransaction) {
+                    $database->commit();
+                }
 
                 return $active + ['created' => false];
             }
@@ -72,7 +78,9 @@ final class OperationQueueRepository
                 ]
             );
             $id = (int)$database->getInsertId();
-            $database->commit();
+            if ($ownsTransaction) {
+                $database->commit();
+            }
 
             return [
                 'id' => $id,
@@ -83,7 +91,7 @@ final class OperationQueueRepository
                 'created' => true,
             ];
         } catch (\Throwable $exception) {
-            if ($database->inTransaction()) {
+            if ($ownsTransaction && $database->inTransaction()) {
                 $database->rollBack();
             }
             throw $exception;
@@ -334,12 +342,67 @@ final class OperationQueueRepository
     {
         $row = db()->query(
             'SELECT operation_id, operation_type, server_id, subscription_id, connection_id, status, attempts, max_attempts, processed_count,
-                    total_count, next_attempt_at, last_error, created_at, updated_at, finished_at
+                    total_count, next_attempt_at, last_error, created_at, updated_at, finished_at,
+                    recovery_progress_json
              FROM vpn_v2_operations WHERE operation_id = ? LIMIT 1',
             [$operationId]
         )->getOne();
 
-        return is_array($row) ? $row : null;
+        return is_array($row) ? $this->formatProgress($row) : null;
+    }
+
+    public function recoveryRunProgress(int $serverId, string $run): array
+    {
+        $rows = db()->query(
+            "SELECT operation_id, operation_type, status, processed_count, total_count, last_error,
+                    recovery_progress_json, payload_json
+             FROM vpn_v2_operations WHERE server_id = ? AND operation_type = 'recover_server_batch'
+               AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.recovery_run')) = ? ORDER BY id",
+            [$serverId, $run]
+        )->get() ?: [];
+        $labels = [];
+        foreach ($rows as &$row) {
+            $status = $row['status'];
+            $row['status_label'] = $labels[$status] ??= LocalizedValue::operationStatus($status);
+            $payload = json_decode($row['payload_json'], true);
+            $row['subscription_ids'] = array_keys($payload['subscription_plans'] ?? []);
+            unset($row['payload_json']);
+            $row = $this->formatProgress($row);
+        }
+        unset($row);
+        return $rows;
+    }
+
+    private function formatProgress(array $row): array
+    {
+        if ($row['recovery_progress_json'] !== null) {
+            $recovery = json_decode((string)$row['recovery_progress_json'], true) ?: [];
+            $row['recovery_results'] = $recovery['results'] ?? [];
+            foreach ($row['recovery_results'] as &$result) {
+                $result['status_label'] = LocalizedValue::operationStatus($result['status']);
+            }
+            unset($result);
+            $row['recovery_started_at'] = $recovery['started_at'] ?? null;
+        }
+        unset($row['recovery_progress_json']);
+        return $row;
+    }
+
+    public function saveRecoveryProgress(int $id, array $progress, int $total): void
+    {
+        $now = date('Y-m-d H:i:s');
+        $confirmed = count(array_filter($progress['results'], static fn(array $row): bool =>
+            in_array($row['status'], ['completed', 'skipped'], true)));
+        db()->query(
+            "UPDATE vpn_v2_operations SET recovery_progress_json = ?, processed_count = ?, total_count = ?,
+                  heartbeat_at = ?, lease_until = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+            [json_encode($progress, JSON_THROW_ON_ERROR), $confirmed, $total, $now, date('Y-m-d H:i:s', time() + 300), $now, $id]
+        );
+    }
+
+    public function setRecoveryTotal(int $id, int $total): void
+    {
+        db()->query('UPDATE vpn_v2_operations SET total_count = ? WHERE id = ?', [$total, $id]);
     }
 
     public function cancel(string $operationId): bool
@@ -358,6 +421,18 @@ final class OperationQueueRepository
         );
 
         return db()->rowCount() === 1;
+    }
+
+    public function cancelRecoveryRun(int $serverId, string $run): int
+    {
+        db()->query(
+            "UPDATE vpn_v2_operations SET status = 'cancelled', idempotency_key = NULL,
+                lease_until = NULL, heartbeat_at = NULL, finished_at = NOW(), updated_at = NOW()
+             WHERE server_id = ? AND operation_type = 'recover_server_batch' AND status IN ('pending','retry')
+                 AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.recovery_run')) = ?",
+            [$serverId, $run]
+        );
+        return db()->rowCount();
     }
 
     public function recent(int $limit = 100): array
@@ -400,7 +475,7 @@ final class OperationQueueRepository
         $allowed = [
             'create_client', 'update_client', 'rename_client', 'enable_client', 'disable_client',
             'delete_client', 'move_client', 'sync_client', 'sync_inbound', 'sync_server',
-            'sync_subscription', 'full_reconcile', 'reset_traffic',
+            'sync_subscription', 'recover_server_batch', 'full_reconcile', 'reset_traffic',
             'cascade_disable_children', 'cascade_enable_children',
             'detach_child_subscription', 'detach_child_connection',
             'recalculate_effective_status',

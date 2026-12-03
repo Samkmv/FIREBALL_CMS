@@ -14,6 +14,7 @@ final class Permissions
     public const DELETE_CONNECTIONS = 'vpn_v2.connections.delete';
     public const RECONCILE = 'vpn_v2.reconcile';
     public const MANAGE_BACKUPS = 'vpn_v2.backups.manage';
+    public const RESTORE_BACKUPS = 'vpn_v2.backups.restore';
     public const MANAGE_SETTINGS = 'vpn_v2.settings.manage';
     public const VIEW_EVENTS = 'vpn_v2.events.view';
 
@@ -30,6 +31,7 @@ final class Permissions
             self::DELETE_CONNECTIONS => 'vpn_manager_v2_permission_connections_delete',
             self::RECONCILE => 'vpn_manager_v2_permission_reconcile',
             self::MANAGE_BACKUPS => 'vpn_manager_v2_permission_backups',
+            self::RESTORE_BACKUPS => 'vpn_manager_v2_permission_backup_restore',
             self::MANAGE_SETTINGS => 'vpn_manager_v2_permission_settings',
             self::VIEW_EVENTS => 'vpn_manager_v2_permission_events',
         ];

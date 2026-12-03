@@ -27,6 +27,13 @@ final class SubscriptionDeletionService
 
     public function suspend(int $subscriptionId, ?int $adminId = null): SyncResult
     {
+        return (new \Fireball\VpnManagerV2\Support\VpnReconciliationLock())->subscriptionServers(
+            $subscriptionId, fn(): SyncResult => $this->suspendSubscription($subscriptionId, $adminId)
+        );
+    }
+
+    private function suspendSubscription(int $subscriptionId, ?int $adminId): SyncResult
+    {
         $repository = $this->repository ?? new SubscriptionRepository();
         $subscription = $repository->findForDeletion($subscriptionId);
         if (!$subscription) {
@@ -109,6 +116,13 @@ final class SubscriptionDeletionService
     }
 
     public function deleteForever(int $subscriptionId, ?int $adminId = null): DeletionResult
+    {
+        return (new \Fireball\VpnManagerV2\Support\VpnReconciliationLock())->subscriptionServers(
+            $subscriptionId, fn(): DeletionResult => $this->deleteSubscription($subscriptionId, $adminId)
+        );
+    }
+
+    private function deleteSubscription(int $subscriptionId, ?int $adminId): DeletionResult
     {
         $repository = $this->repository ?? new SubscriptionRepository();
         $subscription = $repository->findForDeletion($subscriptionId);

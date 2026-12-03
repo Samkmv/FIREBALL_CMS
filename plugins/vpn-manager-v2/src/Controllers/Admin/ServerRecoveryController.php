@@ -7,9 +7,12 @@ use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Repositories\InboundRepository;
 use Fireball\VpnManagerV2\Repositories\OperationQueueRepository;
 use Fireball\VpnManagerV2\Repositories\PanelBackupRepository;
+use Fireball\VpnManagerV2\Repositories\PanelBackupScheduleRepository;
+use Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRecoveryRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Services\InboundSyncService;
+use Fireball\VpnManagerV2\Services\FastServerRecoveryService;
 use Fireball\VpnManagerV2\Services\PanelBackupService;
 use Fireball\VpnManagerV2\Services\RemoteOperationProcessor;
 use Fireball\VpnManagerV2\Support\LocalizedValue;
@@ -62,6 +65,8 @@ final class ServerRecoveryController
             'recoverySignature' => $this->signature($id),
             'inspected' => $this->inspected($id),
             'canManageBackups' => $canManageBackups,
+            'canExportBackups' => request_is_secure() && Permissions::allows(Permissions::RESTORE_BACKUPS),
+            'backupSchedule' => $canManageBackups ? (new PanelBackupScheduleRepository())->find($id) : [],
             'backups' => $canManageBackups ? (new PanelBackupRepository())->recent($id) : [],
         ]));
     }
@@ -78,6 +83,53 @@ final class ServerRecoveryController
             session()->setFlash('error', $this->safeError($exception));
         }
         response()->redirect(base_href('/admin/plugins/vpn-manager-v2/servers/' . $id . '/recovery#vpn-panel-backups'));
+    }
+
+    public function backupSchedule(): void
+    {
+        Permissions::authorize(Permissions::MANAGE_BACKUPS);
+        $id = (int)get_route_param('id');
+        try {
+            $hours = filter_var(request()->post('interval_hours'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 168]]);
+            $days = filter_var(request()->post('retention_days'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 365]]);
+            $server = (new ServerRepository())->find($id);
+            if ($hours === false || $days === false || !$server || $server['auth_type'] === 'xray') {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_schedule_invalid'));
+            }
+            (new VpnReconciliationLock())->server($id, fn() => (new PanelBackupScheduleRepository())->save($id, $hours, $days));
+            session()->setFlash('success', \FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_schedule_saved'));
+        } catch (\Throwable $exception) {
+            session()->setFlash('error', $this->safeError($exception));
+        }
+        response()->redirect(base_href('/admin/plugins/vpn-manager-v2/servers/' . $id . '/recovery#vpn-panel-backups'));
+    }
+
+    public function exportBackup(): never
+    {
+        Permissions::authorize(Permissions::RESTORE_BACKUPS);
+        if (!request_is_secure()) {
+            abort('', 403);
+        }
+        $id = (int)get_route_param('id');
+        try {
+            $backup = request()->post('backup_id', '');
+            if (!is_string($backup) || !preg_match('/^[a-f0-9-]{36}$/D', $backup)
+                || request()->post('confirmation') !== 'export_verified_backup') {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_backup_not_found'));
+            }
+            $download = (new PanelBackupService())->export($id, $backup, (int)(get_user()['id'] ?? 0));
+        } catch (\Throwable $exception) {
+            session()->setFlash('error', $this->safeError($exception));
+            response()->redirect(base_href('/admin/plugins/vpn-manager-v2/servers/' . $id . '/recovery#vpn-panel-backups'));
+            exit;
+        }
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Type: application/octet-stream');
+        header('Content-Disposition: attachment; filename="' . $download['filename'] . '"');
+        header('Content-Length: ' . strlen($download['data']));
+        echo $download['data'];
+        exit;
     }
 
     public function verifyBackup(): void
@@ -120,9 +172,11 @@ final class ServerRecoveryController
         try {
             $server = $this->requireInspectedServer($id);
             $plan = (new ServerRecoveryRepository())->preview($id, (array)request()->post('mapping', []));
+            $batchSize = $this->batchSize();
             $confirmation = bin2hex(random_bytes(16));
             session()->set($key, ['confirmation' => $confirmation, 'at' => time(),
-                'server_signature' => ServerConfigurationSignature::hash($server), 'plan_signature' => $plan['signature']]);
+                'server_signature' => ServerConfigurationSignature::hash($server), 'plan_signature' => $plan['signature'],
+                'batch_size' => $batchSize, 'backup' => request()->post('backup_before_recovery') === '1']);
             $this->json(['confirmation' => $confirmation, 'rows' => $plan['rows'], 'moving' => $plan['moving'],
                 'subscription_count' => $plan['subscription_count']]);
         } catch (\Throwable $exception) {
@@ -141,12 +195,15 @@ final class ServerRecoveryController
         try {
             $confirmation = request()->post('confirmation', '');
             if (!is_array($preview) || (int)($preview['at'] ?? 0) <= time() - 300 || !is_string($confirmation) || $confirmation === ''
-                || !hash_equals((string)($preview['confirmation'] ?? ''), $confirmation)) {
+                || !hash_equals((string)($preview['confirmation'] ?? ''), $confirmation)
+                || ($preview['batch_size'] ?? 0) !== $this->batchSize()
+                || ($preview['backup'] ?? false) !== (request()->post('backup_before_recovery') === '1')) {
                 throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_preview_stale'));
             }
             $mapping = (array)request()->post('mapping', []);
-            $operations = (new VpnReconciliationLock())->server($id, fn(): array => $this->startRecovery($id, $mapping, $preview));
-            $this->json(['operation_ids' => $operations, 'message' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_started')]);
+            $result = (new VpnReconciliationLock())->server($id, fn(): array => $this->startRecovery($id, $mapping, $preview));
+            $this->json($result + ['queued' => true,
+                'message' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_queued')]);
         } catch (\Throwable $exception) {
             $this->json(['error' => $this->safeError($exception)], 422);
         }
@@ -191,18 +248,61 @@ final class ServerRecoveryController
             throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_preview_stale'));
         }
         $repository = new ServerRecoveryRepository();
-        $repository->remap($id, $mapping, (string)$preview['plan_signature']);
-        $queue = new OperationQueueRepository();
-        $user = get_user();
-        $operations = [];
-        foreach ($repository->subscriptions($id, availableOnly: true) as $subscription) {
-            $operation = $queue->enqueue('sync_subscription', 'manual_sync', $id,
-                (int)$subscription['id'], null,
-                ['repair_server_id' => $id, 'repair_server_signature' => $signature], (int)($user['id'] ?? 0));
-            $operations[] = (string)$operation['operation_id'];
+        if ($repository->hasPendingRecovery($id)) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_reconcile_locked'));
         }
+        if (!empty($preview['backup'])) {
+            Permissions::authorize(Permissions::MANAGE_BACKUPS);
+            $repository->assertPreviewSignature($id, $mapping, (string)$preview['plan_signature']);
+            $admin = (int)(get_user()['id'] ?? 0);
+            (new PanelBackupService())->create($id, $admin ?: null);
+        }
+        $database = db();
+        $database->beginTransaction();
+        try {
+            $repository->remap($id, $mapping, (string)$preview['plan_signature']);
+            $queue = new OperationQueueRepository();
+            $plans = new PlanReconciliationRepository();
+            $admin = (int)(get_user()['id'] ?? 0);
+            $run = bin2hex(random_bytes(16));
+            $signatures = [];
+            $operations = [];
+            $subscriptions = $repository->subscriptions($id, availableOnly: true);
+            foreach (array_chunk($subscriptions, (int)$preview['batch_size']) as $batch) {
+                $subscriptionPlans = [];
+                $targetSignatures = [];
+                foreach ($batch as $subscription) {
+                    $planId = (int)$subscription['plan_id'];
+                    $subscriptionPlans[(int)$subscription['id']] = $planId;
+                    $targetSignatures[$planId] = $signatures[$planId] ??= FastServerRecoveryService::targetSignature(
+                        FastServerRecoveryService::targets($plans, $planId, $id)
+                    );
+                }
+                $operation = $queue->enqueue('recover_server_batch', 'manual_sync', $id, null, null, [
+                    'repair_server_id' => $id, 'repair_server_signature' => $signature, 'recovery_run' => $run,
+                    'subscription_plans' => $subscriptionPlans, 'target_signatures' => $targetSignatures,
+                ], $admin);
+                $queue->setRecoveryTotal((int)$operation['id'], count($batch));
+                $operations[] = (string)$operation['operation_id'];
+            }
+            if ($operations === []) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_no_targets'));
+            }
+            $database->commit();
+            return ['operation_ids' => $operations, 'run_id' => $run];
+        } catch (\Throwable $exception) {
+            $database->rollBack();
+            throw $exception;
+        }
+    }
 
-        return $operations;
+    private function batchSize(): int
+    {
+        $value = request()->post('batch_size', 'auto');
+        if (!in_array($value, ['auto', '25', '50', '100'], true)) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_preview_stale'));
+        }
+        return $value === 'auto' ? 100 : (int)$value;
     }
 
     public function process(): never
@@ -213,8 +313,15 @@ final class ServerRecoveryController
         $row = (new ServerRecoveryRepository())->operation($id, $uuid);
         if (!$row) { $this->json(['error' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_operation_not_found')], 404); }
         $queue = new OperationQueueRepository();
-        if (!empty(request()->post('retry'))) { $queue->retryOperation($uuid); }
-        (new RemoteOperationProcessor())->processOperation($uuid);
+        if (request()->post('cancel') === '1') {
+            $queue->cancel($uuid);
+        } elseif (request()->post('retry') === '1') {
+            $queue->retryOperation($uuid);
+        }
+        // Legacy repair had a synchronous continue button. Batch jobs belong to the worker.
+        if ($row['operation_type'] !== 'recover_server_batch' && request()->post('cancel') !== '1') {
+            (new RemoteOperationProcessor())->processOperation($uuid);
+        }
         $progress = $queue->progress($uuid) ?? $row;
         if ($progress['status'] !== 'completed') {
             $subscription = (new \Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository())
@@ -223,6 +330,28 @@ final class ServerRecoveryController
         }
         $progress['status_label'] = LocalizedValue::operationStatus($progress['status']);
         $this->json($progress);
+    }
+
+    public function runProgress(): never
+    {
+        Permissions::authorize(Permissions::VIEW);
+        $id = (int)get_route_param('id');
+        $run = request()->get('run', '');
+        if (!is_string($run) || !preg_match('/^[a-f0-9]{32}$/D', $run)) {
+            $this->json(['error' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_operation_not_found')], 404);
+        }
+        $this->json(['operations' => (new OperationQueueRepository())->recoveryRunProgress($id, $run)]);
+    }
+
+    public function stopRun(): never
+    {
+        Permissions::authorize(Permissions::RECONCILE);
+        $id = (int)get_route_param('id');
+        $run = request()->post('run', '');
+        if (!is_string($run) || !preg_match('/^[a-f0-9]{32}$/D', $run)) {
+            $this->json(['error' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_operation_not_found')], 404);
+        }
+        $this->json(['cancelled' => (new OperationQueueRepository())->cancelRecoveryRun($id, $run)]);
     }
 
     private function safeError(\Throwable $exception): string

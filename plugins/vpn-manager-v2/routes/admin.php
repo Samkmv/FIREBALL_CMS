@@ -58,9 +58,17 @@ $router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/backup
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/backup/verify/?', [ServerRecoveryController::class, 'verifyBackup'])
     ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/backup/schedule/?', [ServerRecoveryController::class, 'backupSchedule'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/backup/export/?', [ServerRecoveryController::class, 'exportBackup'])
+    ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/apply/?', [ServerRecoveryController::class, 'apply'])
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/process/?', [ServerRecoveryController::class, 'process'])
+    ->middleware(['auth', 'admin']);
+$router->get('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/progress/?', [ServerRecoveryController::class, 'runProgress'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/stop/?', [ServerRecoveryController::class, 'stopRun'])
     ->middleware(['auth', 'admin']);
 $router->get('/admin/plugins/vpn-manager-v2/servers/create', [ServerController::class, 'create'])
     ->middleware(['auth', 'admin']);

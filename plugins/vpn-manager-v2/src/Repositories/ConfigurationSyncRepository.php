@@ -266,7 +266,12 @@ final class ConfigurationSyncRepository
         $now = date('Y-m-d H:i:s');
         db()->query(
             "UPDATE vpn_v2_subscription_nodes
-             SET status = 'missing_remote',
+             SET desired_enabled = CASE WHEN status = 'deleted' AND sync_status = 'remote_deleted'
+                    THEN COALESCE(desired_before_remote_delete,
+                        IF(JSON_VALID(lkg_snapshot_json),
+                           COALESCE(JSON_UNQUOTE(JSON_EXTRACT(lkg_snapshot_json, '$.enable')) IN ('true', '1'), 0), 0))
+                    ELSE desired_enabled END,
+                 status = 'missing_remote',
                  sync_status = CASE WHEN ? = 1 OR sync_status = 'replacement_pending'
                                     THEN 'replacement_pending' ELSE 'missing_remote' END,
                  sync_error = ?, last_operation_id = ?, last_sync_at = ?, updated_at = ?
@@ -359,7 +364,8 @@ final class ConfigurationSyncRepository
 
             $database->query(
                 "UPDATE vpn_v2_subscription_nodes
-                 SET status = 'deleted',
+                 SET desired_before_remote_delete = desired_enabled,
+                     status = 'deleted',
                      desired_enabled = 0,
                      is_obsolete = 1,
                      sync_status = 'remote_deleted',

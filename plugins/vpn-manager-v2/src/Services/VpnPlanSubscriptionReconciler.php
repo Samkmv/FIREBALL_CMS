@@ -250,7 +250,7 @@ final class VpnPlanSubscriptionReconciler
                     'reason' => (string)($missing['reason'] ?? 'missing'),
                 ]);
             try {
-                $result = $this->provisionMissingNode($subscriptionId, (int)$planNode['plan_node_id']);
+                $result = $this->provisionMissingNode($subscriptionId, (int)$planNode['plan_node_id'], $serverId > 0);
             } catch (\Throwable $exception) {
                 $failed++;
                 $firstError ??= $this->safeError($exception);
@@ -376,7 +376,7 @@ final class VpnPlanSubscriptionReconciler
         ));
     }
 
-    public function provisionMissingNode(int $subscriptionId, int $planNodeId): NodeProvisionResult
+    public function provisionMissingNode(int $subscriptionId, int $planNodeId, bool $preserveDisable = false): NodeProvisionResult
     {
         $repository = $this->repository();
         $subscription = $repository->eligibleSubscription($subscriptionId);
@@ -396,9 +396,9 @@ final class VpnPlanSubscriptionReconciler
             $subscriptionId,
             (int)$planNode['server_id'],
             (int)$planNode['inbound_id'],
-            function () use ($repository, $subscription, $planNode, $flow): NodeProvisionResult {
+            function () use ($repository, $subscription, $planNode, $flow, $preserveDisable): NodeProvisionResult {
                 $identity = (new RemoteClientIdentityService())->forSubscription($subscription, $planNode);
-                $claim = $repository->createOrClaimNode($subscription, $planNode, $flow, $identity);
+                $claim = $repository->createOrClaimNode($subscription, $planNode, $flow, $identity, $preserveDisable);
                 $nodeId = (int)$claim['id'];
                 if (empty($claim['claimed'])) {
                     return new NodeProvisionResult(
@@ -707,7 +707,7 @@ final class VpnPlanSubscriptionReconciler
             array_flip(['device_limit', 'ip_limit', 'traffic_limit_bytes'])));
     }
 
-    private function resolveFlow(array $planNode): ?string
+    public function resolveFlow(array $planNode): ?string
     {
         $resolver = $this->flowResolver ?? new VpnFlowResolver();
         $stored = $planNode['flow_override'] ?? null;

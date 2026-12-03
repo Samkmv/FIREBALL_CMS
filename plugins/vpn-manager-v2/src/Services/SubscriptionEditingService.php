@@ -27,6 +27,13 @@ final class SubscriptionEditingService
 
     public function update(int $subscriptionId, array $input, ?int $adminId = null): SyncResult
     {
+        return (new \Fireball\VpnManagerV2\Support\VpnReconciliationLock())->subscriptionServers(
+            $subscriptionId, fn(): SyncResult => $this->updateSubscription($subscriptionId, $input, $adminId)
+        );
+    }
+
+    private function updateSubscription(int $subscriptionId, array $input, ?int $adminId): SyncResult
+    {
         $repository = $this->repository ?? new SubscriptionRepository();
         $current = $repository->findForProvisioning($subscriptionId);
         if (!$current) {
