@@ -38,12 +38,12 @@ final class RemoteOperationProcessor
         return $this->processClaimed($queue, $operation);
     }
 
-    public function processOperation(string $operationId): array
+    public function processOperation(string $operationId, ?int $recoverySliceSize = null): array
     {
         $queue = $this->operations ?? new OperationQueueRepository();
         $operation = $queue->claimByOperationId($operationId);
 
-        return $this->processClaimed($queue, $operation);
+        return $this->processClaimed($queue, $operation, $recoverySliceSize);
     }
 
     public function processDue(int $limit = 10, ?array $types = null): array
@@ -74,7 +74,7 @@ final class RemoteOperationProcessor
         return $result;
     }
 
-    private function processClaimed(OperationQueueRepository $queue, ?array $operation): array
+    private function processClaimed(OperationQueueRepository $queue, ?array $operation, ?int $recoverySliceSize = null): array
     {
         if (!$operation) {
             return ['idle' => true, 'processed' => 0, 'success' => 0, 'failure' => 0];
@@ -83,10 +83,15 @@ final class RemoteOperationProcessor
         try {
             $serverId = (int)($operation['server_id'] ?? 0);
             $result = $serverId > 0
-                ? (new VpnReconciliationLock())->server($serverId, fn(): array => $this->execute($operation))
-                : $this->execute($operation);
+                ? (new VpnReconciliationLock())->server($serverId, fn(): array => $this->execute($operation, $recoverySliceSize))
+                : $this->execute($operation, $recoverySliceSize);
             $processed = max($operation['operation_type'] === 'recover_server_batch' ? 0 : 1, (int)($result['processed'] ?? 1));
             $total = max($processed, (int)($result['total'] ?? $processed));
+            if (!empty($result['yielded'])) {
+                $queue->yieldRecoveryBatch((int)$operation['id']);
+                return ['idle' => false, 'success' => 0, 'failure' => 0, 'status' => 'pending',
+                    'operation_id' => (string)$operation['operation_id']] + $result;
+            }
             if ((int)($result['errors'] ?? 0) > 0) {
                 $queue->heartbeat((int)$operation['id'], $processed, $total);
                 throw new \Fireball\VpnManagerV2\Exceptions\ProvisioningException(
@@ -142,7 +147,7 @@ final class RemoteOperationProcessor
         }
     }
 
-    private function execute(array $operation): array
+    private function execute(array $operation, ?int $recoverySliceSize = null): array
     {
         $type = (string)$operation['operation_type'];
         $serverId = (int)($operation['server_id'] ?? 0);
@@ -177,7 +182,7 @@ final class RemoteOperationProcessor
                     $id, $source, $operationId,
                     isset($operation['initiated_by']) ? (int)$operation['initiated_by'] : null,
                     $serverId
-                )),
+                ), $recoverySliceSize),
             'full_reconcile' => ($this->sync ?? new ConfigurationSyncService())->syncAllPages(1000, 100, $source),
             'create_client' => $this->provision($nodeId),
             'update_client', 'rename_client', 'enable_client' => $this->push($nodeId, $source, $operationId),

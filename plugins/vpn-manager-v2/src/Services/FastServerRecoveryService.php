@@ -36,7 +36,7 @@ final class FastServerRecoveryService
         return hash('sha256', json_encode($targets, JSON_THROW_ON_ERROR));
     }
 
-    public function run(array $operation, array $payload, callable $repairIndividually): array
+    public function run(array $operation, array $payload, callable $repairIndividually, ?int $sliceSize = null): array
     {
         $serverId = (int)$operation['server_id'];
         $server = (new ServerRepository())->findWithSecrets($serverId);
@@ -54,16 +54,18 @@ final class FastServerRecoveryService
         $total = count($requested);
         $progress = (json_decode((string)($operation['recovery_progress_json'] ?? ''), true) ?: [])
             + ['results' => [], 'creating' => [], 'revision_pending' => [], 'started_at' => time()];
+        $remaining = $progress['remaining'] ?? array_keys($requested);
+        $remaining = array_values(array_filter($remaining, static fn(int $id): bool =>
+            isset($requested[$id]) && !in_array($progress['results'][$id]['status'] ?? '', ['completed', 'skipped'], true)));
+        $selected = $sliceSize === null ? $remaining : array_slice($remaining, 0, $sliceSize);
         $save = static function () use ($queue, $operationRowId, &$progress, $total): void {
             $queue->saveRecoveryProgress($operationRowId, $progress, $total);
         };
         $save();
         $targetsByPlan = [];
         $work = [];
-        foreach ($requested as $id => $planId) {
-            if (in_array($progress['results'][$id]['status'] ?? '', ['completed', 'skipped'], true)) {
-                continue;
-            }
+        foreach ($selected as $id) {
+            $planId = $requested[$id];
             $subscription = $plans->eligibleSubscription((int)$id);
             if (!$subscription) {
                 $progress['results'][$id] = ['status' => 'skipped'];
@@ -97,8 +99,16 @@ final class FastServerRecoveryService
             }
         }
 
+        $remaining = array_slice($remaining, count($selected));
+        if ($remaining !== []) {
+            $progress['remaining'] = $remaining;
+        } else {
+            unset($progress['remaining']);
+        }
+        $save();
         $failed = count(array_filter($progress['results'], static fn(array $result): bool => $result['status'] === 'failed'));
-        return ['processed' => $total - $failed, 'total' => $total, 'errors' => $failed];
+        return ['processed' => count($progress['results']) - $failed, 'total' => $total,
+            'errors' => $failed, 'yielded' => $remaining !== []];
     }
 
     private function recoverGroups(

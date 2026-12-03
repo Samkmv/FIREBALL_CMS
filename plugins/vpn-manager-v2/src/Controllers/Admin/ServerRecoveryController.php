@@ -313,19 +313,26 @@ final class ServerRecoveryController
         $row = (new ServerRecoveryRepository())->operation($id, $uuid);
         if (!$row) { $this->json(['error' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_operation_not_found')], 404); }
         $queue = new OperationQueueRepository();
-        if (request()->post('cancel') === '1') {
+        $cancel = request()->post('cancel') === '1';
+        $retry = request()->post('retry') === '1';
+        $batch = $row['operation_type'] === 'recover_server_batch';
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        if ($cancel) {
             $queue->cancel($uuid);
-        } elseif (request()->post('retry') === '1') {
+        } elseif ($retry) {
             $queue->retryOperation($uuid);
         }
-        // Legacy repair had a synchronous continue button. Batch jobs belong to the worker.
-        if ($row['operation_type'] !== 'recover_server_batch' && request()->post('cancel') !== '1') {
-            (new RemoteOperationProcessor())->processOperation($uuid);
+        if (!$cancel && (!$batch || $retry || request()->post('continue') === '1')) {
+            (new RemoteOperationProcessor())->processOperation($uuid, recoverySliceSize: $batch ? 5 : null);
         }
-        $progress = $queue->progress($uuid) ?? $row;
-        if ($progress['status'] !== 'completed') {
-            $subscription = (new \Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository())
-                ->subscription((int)$row['subscription_id']);
+        $progress = $queue->progress($uuid);
+        if (!$progress) {
+            $this->json(['error' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_operation_not_found')], 404);
+        }
+        if (!$batch && $progress['status'] !== 'completed') {
+            $subscription = (new PlanReconciliationRepository())->subscription((int)$row['subscription_id']);
             $progress['last_error'] = ($subscription['last_error'] ?? null) ?: ($progress['last_error'] ?? null);
         }
         $progress['status_label'] = LocalizedValue::operationStatus($progress['status']);

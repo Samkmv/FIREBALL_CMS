@@ -65,6 +65,8 @@ foreach ($subscriptions as $subscription) {
      data-run="<?= htmlSC($currentRun ?? '') ?>"
      data-completed="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_finished')) ?>"
      data-batch-progress="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_progress')) ?>"
+     data-batch-waiting="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_waiting')) ?>"
+     data-batch-stalled="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_stalled')) ?>"
      data-batch-rate="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_batch_rate')) ?>"
      data-failed="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_error_operation_generic')) ?>">
     <section class="border rounded-5 p-3 p-md-4 mb-3">
