@@ -38,7 +38,7 @@ return [
     'home_index_object_business_title' => 'Бизнес',
     'home_index_object_business_text' => 'Будьте ближе к клиентам. Показывайте жизнь вашего объекта в прямом эфире и создавайте доверие через открытость.',
     'home_index_object_public_title' => 'Монтажникам',
-    'home_index_object_public_text' => 'Устанавливаете камеры? Получайте заявки на монтаж и обслуживание объектов MAXIPAPA. Оставьте контакты — обсудим сотрудничество.',
+    'home_index_object_public_text' => 'Подключайте объекты к Махірара.ru и получайте регулярное вознаграждение с абонентской платы, а также дополнительный канал привлечения заказчиков.',
     'home_index_benefits_kicker' => 'Почему MAXIPAPA',
     'home_index_benefits_title' => 'Спокойствие. В каждой детали',
     'home_index_benefit_simple_title' => 'Простота',
