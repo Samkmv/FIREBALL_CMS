@@ -6,7 +6,7 @@ const {execFileSync} = require('node:child_process');
 const {chromium} = require(process.env.FIREBALL_PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '../../..');
 const php = process.env.FIREBALL_PHP || 'php';
-const artifacts = path.join(root, 'tests', 'artifacts', 'vpn-fast-recovery');
+const artifacts = path.join(root, 'tests', 'artifacts', 'vpn-recovery-resume');
 const fixture = unchecked => {
     const html = execFileSync(php, [path.join(__dirname, 'server_recovery_fixture.php'), ...(unchecked ? ['--unchecked'] : [])], {encoding: 'utf8'});
     assert(!/Warning:|Fatal error:/i.test(html), 'The recovery view emitted a PHP diagnostic');
@@ -24,6 +24,7 @@ const fixture = unchecked => {
         let rejectRetry = false;
         let batchMode = false;
         let cancelled = false;
+        let manualSteps = 0;
         const runId = 'a'.repeat(32);
         let requests = [];
         await page.route('https://vpn.test/**', async route => {
@@ -51,8 +52,9 @@ const fixture = unchecked => {
                 return route.fulfill({json: {operations: [
                     {operation_id:'one', status:'completed', status_label:'Выполнено', processed_count:1, total_count:1,
                         subscription_ids:[11], recovery_results:{11:{status:'completed', status_label:'Выполнено'}}},
-                    {operation_id:'two', status:cancelled ? 'cancelled' : 'pending',
-                        status_label:cancelled ? 'Отменено' : 'В очереди', processed_count:0, total_count:1, subscription_ids:[12]},
+                    {operation_id:'two', status:cancelled ? 'cancelled' : manualSteps >= 2 ? 'completed' : 'pending',
+                        status_label:cancelled ? 'Отменено' : manualSteps >= 2 ? 'Выполнено' : 'В очереди',
+                        processed_count:manualSteps >= 2 ? 1 : 0, total_count:1, subscription_ids:[12]},
                 ]}});
             }
             if (url.pathname.endsWith('/stop')) {
@@ -66,6 +68,12 @@ const fixture = unchecked => {
                 const id = /name="operation_id"\r\n\r\n([^\r]+)/.exec(body)[1];
                 const retry = body.includes('name="retry"\r\n\r\n1');
                 assert(body.includes('name="needCSRFToken"\r\n\r\nfixture'), 'CSRF must accompany every mutation');
+                if (batchMode) {
+                    assert.equal(id, 'two', 'Only the existing waiting package should be processed');
+                    assert(body.includes('name="continue"\r\n\r\n1'));
+                    manualSteps++;
+                    return route.fulfill({json: {status: manualSteps >= 2 ? 'completed' : 'pending'}});
+                }
                 requests.push({id, retry});
                 if (rejectRetry) return route.fulfill({status: 502, contentType: 'application/json', body: JSON.stringify({error: 'Связь прервана'})});
                 const failed = id === 'two' && !retry;
@@ -78,6 +86,7 @@ const fixture = unchecked => {
             unchecked = true;
             batchMode = false;
             cancelled = false;
+            manualSteps = 0;
             await page.goto('https://vpn.test/admin/plugins/vpn-manager-v2/servers/1/recovery');
             await page.addScriptTag({path: path.join(root, 'plugins/vpn-manager-v2/assets/vpn-manager-v2.js')});
             const apply = page.locator('[data-vpn-recovery-apply] button[type="submit"]');
@@ -135,8 +144,21 @@ const fixture = unchecked => {
             await apply.click();
             await page.waitForFunction(() => document.querySelector('[data-vpn-recovery-progress]').textContent.includes('1 из 2'));
             assert.deepEqual(requests, [], 'A page reading batch progress must not trigger panel writes');
+            assert.equal(manualSteps, 0);
+            const summary = page.locator('[data-vpn-recovery-progress]');
+            assert((await summary.textContent()).includes('в очереди 1, выполняется 0'));
+            await page.screenshot({path: path.join(artifacts, 'queue-' + width + '.png'), fullPage: true});
+            const resume = page.locator('[data-vpn-recovery-resume][data-retry="0"] button');
+            await resume.click();
+            await page.waitForFunction(() => document.querySelector('[data-vpn-recovery-progress]').textContent.includes('2 из 2'));
+            assert.equal(manualSteps, 2, 'Manual continuation must process every slice without cron');
+            assert(await resume.isHidden());
+            manualSteps = 0;
+            await preview.click();
+            await panel.waitFor();
+            await apply.click();
             const stop = page.locator('[data-vpn-recovery-stop] button');
-            assert(await stop.isVisible());
+            await stop.waitFor();
             await stop.click();
             await page.waitForFunction(() => document.querySelector('[data-vpn-recovery-status="12"]').textContent === 'Отменено');
             assert(await stop.isHidden());

@@ -2,7 +2,7 @@
 
 return [
     'name' => 'FIREBALL_CMS',
-    'version' => '1.8.68',
+    'version' => '1.8.65',
     'released_at' => '2026-12-03',
     'summary' => 'Пакетное восстановление VPN и резервное копирование 3x-ui по расписанию.',
     'changes' => [

@@ -342,7 +342,7 @@ final class OperationQueueRepository
     {
         $row = db()->query(
             'SELECT operation_id, operation_type, server_id, subscription_id, connection_id, status, attempts, max_attempts, processed_count,
-                    total_count, next_attempt_at, last_error, created_at, updated_at, finished_at,
+                    total_count, next_attempt_at, last_error, created_at, updated_at, finished_at, lease_until,
                     recovery_progress_json
              FROM vpn_v2_operations WHERE operation_id = ? LIMIT 1',
             [$operationId]
@@ -354,7 +354,7 @@ final class OperationQueueRepository
     public function recoveryRunProgress(int $serverId, string $run): array
     {
         $rows = db()->query(
-            "SELECT operation_id, operation_type, status, processed_count, total_count, last_error,
+            "SELECT operation_id, operation_type, status, processed_count, total_count, last_error, lease_until,
                     recovery_progress_json, payload_json
              FROM vpn_v2_operations WHERE server_id = ? AND operation_type = 'recover_server_batch'
                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.recovery_run')) = ? ORDER BY id",
@@ -375,6 +375,11 @@ final class OperationQueueRepository
 
     private function formatProgress(array $row): array
     {
+        if ($row['operation_type'] === 'recover_server_batch') {
+            $row['recovery_stalled'] = $row['status'] === 'running'
+                && $row['lease_until'] !== null && $row['lease_until'] < date('Y-m-d H:i:s');
+        }
+        unset($row['lease_until']);
         if ($row['recovery_progress_json'] !== null) {
             $recovery = json_decode((string)$row['recovery_progress_json'], true) ?: [];
             $row['recovery_results'] = $recovery['results'] ?? [];
@@ -403,6 +408,16 @@ final class OperationQueueRepository
     public function setRecoveryTotal(int $id, int $total): void
     {
         db()->query('UPDATE vpn_v2_operations SET total_count = ? WHERE id = ?', [$total, $id]);
+    }
+
+    public function yieldRecoveryBatch(int $id): void
+    {
+        db()->query(
+            "UPDATE vpn_v2_operations SET status = 'pending', attempts = GREATEST(attempts - 1, 0),
+                lease_until = NULL, heartbeat_at = NULL, next_attempt_at = NOW(), updated_at = NOW()
+             WHERE id = ? AND operation_type = 'recover_server_batch' AND status = 'running'",
+            [$id]
+        );
     }
 
     public function cancel(string $operationId): bool
