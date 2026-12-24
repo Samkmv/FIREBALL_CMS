@@ -503,3 +503,22 @@
         font-size: .72rem;
     }
 }
+
+/* Keep the original flowing pill layout while making count badges compact and round. */
+.home-page--apple .home-city-link {
+    align-items: center;
+}
+
+.home-page--apple .home-city-link__label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.home-page--apple .home-city-link small {
+    width: 2rem;
+    min-width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border-radius: 50%;
+    line-height: 1;
+}
