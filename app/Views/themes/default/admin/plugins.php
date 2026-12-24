@@ -18,7 +18,7 @@ $olderSourceCount = count(array_filter(
     $plugins,
     static fn(array $plugin): bool => !empty($plugin['update']['source_older'])
 ));
-$pageActions = '<div class="d-flex flex-wrap align-items-center gap-2">';
+$pageActions = '<div class="fb-plugin-page-actions">';
 $pageActions .= '<a class="btn btn-primary rounded-pill d-inline-flex align-items-center gap-2" href="'
     . htmlSC(base_href('/admin/plugins/catalog')) . '"><i class="ci-package" aria-hidden="true"></i>'
     . htmlSC(return_translation('admin_plugin_marketplace_title')) . '</a>';
@@ -62,6 +62,7 @@ $pageActions .= '</div>';
     'title' => return_translation('admin_plugins_title'),
     'subtitle' => return_translation('admin_plugins_subtitle'),
     'actions' => $pageActions,
+    'content_class' => 'fb-content--plugins',
 ]) ?>
 
     <div class="alert alert-info rounded-4 mb-4" data-plugin-update-all-status role="status" aria-live="polite" hidden>
@@ -107,7 +108,7 @@ $pageActions .= '</div>';
             <a class="btn btn-dark rounded-pill" href="<?= htmlSC(base_href('/admin/plugins/catalog')) ?>"><?= print_translation('admin_plugin_marketplace_title') ?></a>
         </div>
     <?php else: ?>
-        <div class="row g-4 align-items-start fb-plugin-grid">
+        <div class="row gy-4 align-items-start fb-plugin-grid">
             <?php foreach ($plugins as $plugin): ?>
                 <?php
                 $pluginSlug = (string)($plugin['slug'] ?? '');

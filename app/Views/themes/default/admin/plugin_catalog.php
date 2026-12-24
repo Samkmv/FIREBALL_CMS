@@ -10,7 +10,7 @@ $filterUrl = static function (string $category = '') use ($searchQuery): string 
 };
 $available = count(array_filter($items, static fn(array $item): bool => empty($item['installed'])
     && !empty($item['valid']) && empty($item['error']) && empty($item['incompatible'])));
-$actions = '<div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-secondary rounded-pill" href="'
+$actions = '<div class="fb-plugin-page-actions"><a class="btn btn-outline-secondary rounded-pill" href="'
     . htmlSC(base_href('/admin/plugins')) . '">' . htmlSC(return_translation('admin_plugins_title')) . '</a>'
     . '<form action="' . htmlSC(base_href('/admin/plugins/catalog/refresh')) . '" method="post">'
     . get_csrf_field()
@@ -24,6 +24,7 @@ $actions = '<div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-second
     'title' => return_translation('admin_plugin_marketplace_title'),
     'subtitle' => return_translation('admin_plugin_marketplace_subtitle'),
     'actions' => $actions,
+    'content_class' => 'fb-content--plugins',
 ]) ?>
 
 <section class="fb-plugin-overview mb-4">
@@ -47,8 +48,8 @@ $actions = '<div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-second
     <?php if ($selectedCategory !== ''): ?>
         <input type="hidden" name="category" value="<?= htmlSC($selectedCategory) ?>">
     <?php endif; ?>
-    <div class="d-flex flex-wrap align-items-center gap-2">
-        <input class="form-control flex-grow-1 w-auto" id="plugin-catalog-search" type="search" name="q" maxlength="200"
+    <div class="fb-plugin-page-actions">
+        <input class="form-control" id="plugin-catalog-search" type="search" name="q" maxlength="200"
                value="<?= htmlSC($searchQuery) ?>" placeholder="<?= htmlSC(return_translation('admin_plugin_catalog_search_placeholder')) ?>">
         <button class="btn btn-dark rounded-pill" type="submit"><?= print_translation('admin_plugin_catalog_find') ?></button>
         <?php if ($searchQuery !== '' || $selectedCategory !== ''): ?>
@@ -57,7 +58,7 @@ $actions = '<div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-second
     </div>
 </form>
 
-<nav class="d-flex flex-wrap gap-2 mb-4" aria-label="<?= htmlSC(return_translation('admin_plugin_catalog_categories')) ?>">
+<nav class="fb-plugin-page-actions mb-4" aria-label="<?= htmlSC(return_translation('admin_plugin_catalog_categories')) ?>">
     <a class="btn btn-sm rounded-pill <?= $selectedCategory === '' ? 'btn-dark' : 'btn-outline-secondary' ?>"
        href="<?= htmlSC($filterUrl()) ?>" <?= $selectedCategory === '' ? 'aria-current="page"' : '' ?>>
         <?= print_translation('admin_plugin_catalog_all') ?> <span class="ms-1"><?= (int)$catalog['total'] ?></span>
@@ -83,7 +84,7 @@ $actions = '<div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-second
         <p class="mb-0"><?= print_translation($searchQuery !== '' || $selectedCategory !== '' ? 'admin_plugin_catalog_no_results' : 'admin_plugin_marketplace_empty') ?></p>
     </div>
 <?php else: ?>
-    <div class="row g-4 align-items-start fb-plugin-grid">
+    <div class="row gy-4 align-items-start fb-plugin-grid">
         <?php foreach ($items as $item): ?>
             <?php
             $problem = trim((string)($item['error'] ?? '')) ?: trim((string)($item['incompatible'] ?? ''));
