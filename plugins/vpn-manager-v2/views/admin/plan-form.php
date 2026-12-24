@@ -171,6 +171,14 @@ $selectedPresetId = (int)($plan['server_preset_id'] ?? 0);
 </form>
 
 <?php if ($editing): ?>
+    <?php if ($selectedPresetId > 0): ?>
+        <div class="alert alert-info rounded-4 mt-4 mb-0">
+            <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_plan_preset_external_notice')) ?>
+            <a class="alert-link" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/servers/presets/' . $selectedPresetId . '#external-sources')) ?>">
+                <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_external_title')) ?>
+            </a>
+        </div>
+    <?php endif; ?>
     <?php
     $externalSourceItems = is_array($externalSources ?? null) ? $externalSources : [];
     $externalOwnerId = $planId;

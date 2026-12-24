@@ -46,6 +46,18 @@ $router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)', [Serv
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/delete', [ServerPresetController::class, 'delete'])
     ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/subscription/?', [ServerPresetController::class, 'attachExternalSubscription'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/connection/?', [ServerPresetController::class, 'attachExternalConnection'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/order/?', [ServerPresetController::class, 'updateExternalSourceOrder'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/(?P<source>\d+)/toggle/?', [ServerPresetController::class, 'toggleExternalSource'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/(?P<source>\d+)/detach/?', [ServerPresetController::class, 'detachExternalSource'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/(?P<source>\d+)/sync/?', [ServerPresetController::class, 'syncExternalSource'])
+    ->middleware(['auth', 'admin']);
 $router->get('/admin/plugins/vpn-manager-v2/discrepancies', [ServerRecoveryController::class, 'discrepancies'])
     ->middleware(['auth', 'admin']);
 $router->get('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/?', [ServerRecoveryController::class, 'index'])

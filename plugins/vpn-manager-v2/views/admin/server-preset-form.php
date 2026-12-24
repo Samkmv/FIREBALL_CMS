@@ -27,6 +27,20 @@ $action = $base . ($preset ? '/' . (int)$preset['id'] : '/create');
 
     <?php $presetEditor = true; require __DIR__ . '/partials/plan-node-picker.php'; ?>
 
+    <?php if ($preset): ?>
+        <?php
+        $externalSourceItems = is_array($externalSources ?? null) ? $externalSources : [];
+        $externalOwnerId = (int)$preset['id'];
+        $externalBase = '/admin/plugins/vpn-manager-v2/servers/presets/' . $externalOwnerId . '/external';
+        $externalCanManage = \Fireball\VpnManagerV2\Support\Permissions::allows(\Fireball\VpnManagerV2\Support\Permissions::MANAGE_PLANS);
+        $externalHeading = FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_external_title');
+        $externalHelp = FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_external_help');
+        require __DIR__ . '/partials/external-source-editor.php';
+        ?>
+    <?php else: ?>
+        <div class="alert alert-info mt-4 mb-0"><?= $t('preset_external_create_help') ?></div>
+    <?php endif; ?>
+
     <div class="d-flex flex-wrap gap-2 mt-3">
         <button class="btn btn-primary" type="submit"><?= $t('save') ?></button>
         <a class="btn btn-outline-secondary" href="<?= htmlSC($base) ?>"><?= $t('cancel') ?></a>

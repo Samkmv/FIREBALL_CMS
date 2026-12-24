@@ -3,7 +3,7 @@
 use Fireball\VpnManagerV2\Support\AdminActionDropdown;
 use Fireball\VpnManagerV2\Support\LocalizedValue;
 
-$externalBase = '/admin/plugins/vpn-manager-v2/plans/' . (int)$externalOwnerId . '/external';
+$externalBase = $externalBase ?? ('/admin/plugins/vpn-manager-v2/plans/' . (int)$externalOwnerId . '/external');
 $externalSourceRows = [];
 $externalSourceCards = [];
 $externalT = static fn(string $key): string => FireballPluginVpnManagerV2::t($key);
@@ -50,7 +50,7 @@ foreach ($externalSourceItems as $sourceItem) {
     <?php if ($externalCanManage): ?>
         <div class="row g-3 mb-4">
             <?php foreach (['subscription', 'connection'] as $externalType): ?>
-                <?php $isExternalSubscription = $externalType === 'subscription'; $externalInputId = 'vpnV2PlanExternal' . ucfirst($externalType) . (int)$externalOwnerId; ?>
+                <?php $isExternalSubscription = $externalType === 'subscription'; $externalInputId = 'vpnV2External' . ucfirst($externalType) . (int)$externalOwnerId; ?>
                 <div class="col-xl-6">
                     <form class="border rounded-4 p-3 h-100" method="post" action="<?= htmlSC(base_href($externalBase . '/' . $externalType)) ?>">
                         <?= get_csrf_field() ?>

@@ -6,6 +6,7 @@ use Fireball\VpnManagerV2\Exceptions\VpnManagerV2Exception;
 use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Services\ServerPresetService;
+use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
 use Fireball\VpnManagerV2\Support\Permissions;
 
 final class ServerPresetController
@@ -38,6 +39,7 @@ final class ServerPresetController
             'linkedPlans' => $preset ? $presets->plans($id) : [],
             'servers' => $plans->serversForForm(),
             'inbounds' => $plans->inboundsForForm(),
+            'externalSources' => $preset ? (new ExternalVpnSourceService(forPreset: true))->itemsForParent($id) : [],
         ]));
     }
 
@@ -78,6 +80,53 @@ final class ServerPresetController
             session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_delete_error'));
         }
         response()->redirect(base_href(self::PATH));
+    }
+
+    public function attachExternalSubscription(): void { $this->externalAction('subscription', 'vpn_manager_v2_flash_external_attached'); }
+    public function attachExternalConnection(): void { $this->externalAction('connection', 'vpn_manager_v2_flash_external_attached'); }
+    public function toggleExternalSource(): void { $this->externalAction('toggle', 'vpn_manager_v2_flash_external_updated'); }
+    public function detachExternalSource(): void { $this->externalAction('detach', 'vpn_manager_v2_flash_external_detached'); }
+    public function syncExternalSource(): void { $this->externalAction('sync', 'vpn_manager_v2_flash_external_synced'); }
+    public function updateExternalSourceOrder(): void { $this->externalAction('order', 'vpn_manager_v2_flash_external_order_saved'); }
+
+    private function externalAction(string $action, string $successKey): never
+    {
+        $this->authorizeChanges();
+        $id = (int)get_route_param('id');
+        $sourceId = (int)get_route_param('source');
+        $data = request()->getData();
+        try {
+            if (!(new ServerPresetRepository())->find($id)) {
+                throw new VpnManagerV2Exception(\FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_missing'));
+            }
+            $service = new ExternalVpnSourceService(forPreset: true);
+            $result = match ($action) {
+                'subscription' => $service->attachSubscription($id, (string)($data['source_url'] ?? ''), (string)($data['name'] ?? ''), $this->adminId()),
+                'connection' => $service->attachConnection($id, (string)($data['connection_uri'] ?? ''), (string)($data['name'] ?? ''), $this->adminId()),
+                'toggle' => $service->toggle($id, $sourceId, !empty($data['is_enabled']), $this->adminId()),
+                'detach' => $service->detach($id, $sourceId, $this->adminId()),
+                'sync' => $service->sync($id, $sourceId, $this->adminId()),
+                'order' => $service->reorder($id, is_array($data['external_source_order'] ?? null) ? $data['external_source_order'] : [], $this->adminId()),
+            };
+            if (in_array($action, ['toggle', 'detach'], true) && !$result) {
+                throw new \InvalidArgumentException('external_source_missing');
+            }
+            session()->setFlash($action === 'order' && !$result ? 'info' : 'success', \FireballPluginVpnManagerV2::t(
+                $action === 'order' && !$result ? 'vpn_manager_v2_flash_no_changes' : $successKey
+            ));
+        } catch (VpnManagerV2Exception $exception) {
+            session()->setFlash('error', $exception->getMessage());
+        } catch (\InvalidArgumentException $exception) {
+            session()->setFlash('error', \FireballPluginVpnManagerV2::t(match ($exception->getMessage()) {
+                'external_source_duplicate' => 'vpn_manager_v2_error_external_duplicate',
+                'external_source_order_invalid' => 'vpn_manager_v2_error_external_order_invalid',
+                default => 'vpn_manager_v2_error_external_missing',
+            }));
+        } catch (\Throwable $exception) {
+            log_error_details('VPN server preset external source action failed', ['Preset' => $id], $exception);
+            session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_generic'));
+        }
+        response()->redirect(base_href(self::PATH . '/' . $id . '#external-sources'));
     }
 
     private function authorizeChanges(): void

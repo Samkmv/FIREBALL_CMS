@@ -286,7 +286,8 @@ final class SubscriptionRepository
                     s.client_display_name, COALESCE(u.name, s.manual_customer_name) AS user_name, u.login AS user_login, u.email AS user_email, p.name AS plan_name,
                     EXISTS (SELECT 1 FROM vpn_v2_external_sources e
                         WHERE e.deleted_at IS NULL AND e.is_enabled = 1
-                          AND (e.parent_subscription_id = s.id OR e.plan_id = s.plan_id)) AS has_external_sources,
+                          AND (e.parent_subscription_id = s.id OR e.plan_id = s.plan_id
+                               OR e.preset_id = p.server_preset_id)) AS has_external_sources,
                     COUNT(n.id) AS node_count,
                     SUM(CASE WHEN n.status = 'active' THEN 1 ELSE 0 END) AS active_node_count
              FROM vpn_v2_subscriptions s

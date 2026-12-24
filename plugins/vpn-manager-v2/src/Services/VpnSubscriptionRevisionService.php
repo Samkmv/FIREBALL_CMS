@@ -74,6 +74,19 @@ final class VpnSubscriptionRevisionService
         return count($rows);
     }
 
+    /** Invalidate every subscription using a server preset, including future snapshot reads. */
+    public function touchByPreset(int $presetId): int
+    {
+        $rows = db()->query(
+            "SELECT s.id FROM vpn_v2_subscriptions s
+             INNER JOIN vpn_v2_plans p ON p.id = s.plan_id
+             WHERE p.server_preset_id = ? AND s.status NOT IN ('deleted', 'deleting') ORDER BY s.id ASC",
+            [$presetId]
+        )->get() ?: [];
+        foreach ($rows as $row) { $this->touchConfig((int)$row['id']); }
+        return count($rows);
+    }
+
     public function touchParents(int $subscriptionId, bool $touchConfig = true): int
     {
         return $this->propagateToParents($subscriptionId, $touchConfig);

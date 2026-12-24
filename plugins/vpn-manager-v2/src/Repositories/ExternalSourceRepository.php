@@ -8,12 +8,20 @@ final class ExternalSourceRepository
 {
     public const REFRESH_INTERVAL_SECONDS = 300;
 
-    public function __construct(private readonly bool $forPlan = false) {}
+    public function __construct(
+        private readonly bool $forPlan = false,
+        private readonly bool $forPreset = false,
+    ) {
+        if ($forPlan && $forPreset) {
+            throw new \InvalidArgumentException('external_source_scope_invalid');
+        }
+    }
 
     /** Scope is internal, never an SQL identifier supplied by a request. */
     private function ownedQuery(string $sql, array $parameters = []): object
     {
-        return db()->query($this->forPlan ? str_replace('parent_subscription_id', 'plan_id', $sql) : $sql, $parameters);
+        $column = $this->forPlan ? 'plan_id' : ($this->forPreset ? 'preset_id' : 'parent_subscription_id');
+        return db()->query($column === 'parent_subscription_id' ? $sql : str_replace('parent_subscription_id', $column, $sql), $parameters);
     }
 
     public function planIdForSubscription(int $subscriptionId): int
@@ -22,6 +30,17 @@ final class ExternalSourceRepository
             "SELECT plan_id FROM vpn_v2_subscriptions WHERE id = ? AND status NOT IN ('deleted', 'deleting') LIMIT 1",
             [$subscriptionId]
         )->getColumn();
+    }
+
+    public function presetIdForSubscription(int $subscriptionId): int
+    {
+        $row = db()->query(
+            'SELECT p.server_preset_id AS preset_id
+             FROM vpn_v2_subscriptions s INNER JOIN vpn_v2_plans p ON p.id = s.plan_id
+             WHERE s.id = ? AND s.status NOT IN (\'deleted\', \'deleting\') LIMIT 1',
+            [$subscriptionId]
+        )->getOne();
+        return is_array($row) ? (int)($row['preset_id'] ?? 0) : (int)$row;
     }
 
     public function itemsForParent(int $parentId): array
@@ -255,8 +274,12 @@ final class ExternalSourceRepository
             $ids = implode(',', array_fill(0, count($subscriptionIds), '?'));
             $scope = " AND (parent_subscription_id IN ({$ids}) OR plan_id IN (
                 SELECT plan_id FROM vpn_v2_subscriptions WHERE id IN ({$ids})
+            ) OR preset_id IN (
+                SELECT p.server_preset_id FROM vpn_v2_subscriptions s
+                INNER JOIN vpn_v2_plans p ON p.id = s.plan_id
+                WHERE s.id IN ({$ids}) AND p.server_preset_id IS NOT NULL
             ))";
-            array_push($parameters, ...$subscriptionIds, ...$subscriptionIds);
+            array_push($parameters, ...$subscriptionIds, ...$subscriptionIds, ...$subscriptionIds);
         }
 
         return db()->query(
@@ -277,6 +300,20 @@ final class ExternalSourceRepository
                  deleted_at = ?, updated_at = ?
              WHERE parent_subscription_id = ? AND deleted_at IS NULL',
             [$now, $now, $subscriptionId]
+        );
+
+        return db()->rowCount();
+    }
+
+    public function archiveForPreset(int $presetId): int
+    {
+        $now = date('Y-m-d H:i:s');
+        db()->query(
+            'UPDATE vpn_v2_external_sources
+             SET is_enabled = 0, sync_status = \'parent_deleted\', relation_key = NULL,
+                 deleted_at = ?, updated_at = ?
+             WHERE preset_id = ? AND deleted_at IS NULL',
+            [$now, $now, $presetId]
         );
 
         return db()->rowCount();

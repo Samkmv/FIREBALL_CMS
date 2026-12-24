@@ -8,6 +8,7 @@ use Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository;
 use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
+use Fireball\VpnManagerV2\Repositories\ExternalSourceRepository;
 use Fireball\VpnManagerV2\Validators\PlanValidator;
 
 final class ServerPresetService
@@ -90,6 +91,7 @@ final class ServerPresetService
             if ($presets->plans($id, forUpdate: true) !== []) {
                 throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_in_use'));
             }
+            (new ExternalSourceRepository(forPreset: true))->archiveForPreset($id);
             $presets->delete($id);
             (new SubscriptionRepository())->logEvent(
                 'server_preset.deleted', null, null, null, null, $adminId ?: null, ['preset_id' => $id]

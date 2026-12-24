@@ -7,6 +7,7 @@ use Fireball\VpnManagerV2\Repositories\ExternalSourceRepository;
 use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionItemRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
+use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Support\BoundedResponseBody;
 use Fireball\VpnManagerV2\Support\NetworkTargetGuard;
 use Fireball\VpnManagerV2\Support\SecretCipher;
@@ -22,9 +23,13 @@ final class ExternalVpnSourceService
         private readonly ?ExternalSourceRepository $repository = null,
         private readonly ?VpnSubscriptionRevisionService $revisions = null,
         private readonly bool $forPlan = false,
+        private readonly bool $forPreset = false,
         private readonly ?\Closure $fetcher = null,
         private readonly int $fetchTimeout = 30,
     ) {
+        if ($this->forPlan && $this->forPreset) {
+            throw new \InvalidArgumentException('external_source_scope_invalid');
+        }
     }
 
     public function attachSubscription(
@@ -62,7 +67,12 @@ final class ExternalVpnSourceService
     public function planItemsForParent(int $parentId): array
     {
         $planId = $this->sources()->planIdForSubscription($parentId);
-        return $planId > 0 ? (new ExternalSourceRepository(forPlan: true))->itemsForParent($planId) : [];
+        $items = $planId > 0 ? (new ExternalSourceRepository(forPlan: true))->itemsForParent($planId) : [];
+        $presetId = $this->sources()->presetIdForSubscription($parentId);
+        if ($presetId > 0) {
+            array_push($items, ...(new ExternalSourceRepository(forPreset: true))->itemsForParent($presetId));
+        }
+        return $items;
     }
 
     public function urisForParent(int $parentId): array
@@ -73,6 +83,10 @@ final class ExternalVpnSourceService
             $planId = $this->sources()->planIdForSubscription($parentId);
             if ($planId > 0) {
                 array_push($snapshots, ...(new ExternalSourceRepository(forPlan: true))->activeUris($planId));
+            }
+            $presetId = $this->sources()->presetIdForSubscription($parentId);
+            if ($presetId > 0) {
+                array_push($snapshots, ...(new ExternalSourceRepository(forPreset: true))->activeUris($presetId));
             }
         }
         foreach ($snapshots as $uri) {
@@ -101,10 +115,16 @@ final class ExternalVpnSourceService
             if (!$this->forPlan) {
                 $planId = $this->sources()->planIdForSubscription($id);
                 if ($planId > 0) { $plans[$planId] = true; }
+                $presetId = $this->sources()->presetIdForSubscription($id);
+                if ($presetId > 0) { $plans['preset:' . $presetId] = true; }
             }
         }
-        foreach (array_keys($plans) as $planId) {
-            $count += (new ExternalSourceRepository(forPlan: true))->activeConfigCount($planId);
+        foreach (array_keys($plans) as $scopeId) {
+            if (str_starts_with((string)$scopeId, 'preset:')) {
+                $count += (new ExternalSourceRepository(forPreset: true))->activeConfigCount((int)substr((string)$scopeId, 7));
+            } else {
+                $count += (new ExternalSourceRepository(forPlan: true))->activeConfigCount((int)$scopeId);
+            }
         }
 
         return $count;
@@ -224,12 +244,16 @@ final class ExternalVpnSourceService
             if ($planId > 0) {
                 $owners['plans'][$planId] = true;
             }
+            $presetId = $this->sources()->presetIdForSubscription((int)$subscriptionId);
+            if ($presetId > 0) {
+                $owners['presets'][$presetId] = true;
+            }
         }
 
         $result = ['synced' => 0, 'failed' => 0];
         foreach ($owners as $scope => $ids) {
             $service = $scope === 'subscriptions' ? $this
-                : new self(revisions: $this->revisions, forPlan: true, fetcher: $this->fetcher);
+                : new self(revisions: $this->revisions, forPlan: $scope === 'plans', forPreset: $scope === 'presets', fetcher: $this->fetcher);
             foreach (array_keys($ids) as $id) {
                 foreach ($service->itemsForParent($id) as $item) {
                     if (empty($item['is_enabled']) || $item['source_type'] !== 'subscription_url') {
@@ -255,12 +279,14 @@ final class ExternalVpnSourceService
             $result['processed']++;
             try {
                 $planId = (int)($item['plan_id'] ?? 0);
-                $forPlan = $planId > 0;
-                $service = $forPlan === $this->forPlan ? $this
-                    : new self(revisions: $this->revisions, forPlan: $forPlan, fetcher: $this->fetcher,
+                $presetId = (int)($item['preset_id'] ?? 0);
+                $forPlan = $planId > 0 && $presetId === 0;
+                $forPreset = $presetId > 0;
+                $service = ($forPlan === $this->forPlan && $forPreset === $this->forPreset) ? $this
+                    : new self(revisions: $this->revisions, forPlan: $forPlan, forPreset: $forPreset, fetcher: $this->fetcher,
                         fetchTimeout: $this->fetchTimeout);
                 $count = $service->sync(
-                    $planId > 0 ? $planId : (int)$item['parent_subscription_id'],
+                    $presetId > 0 ? $presetId : ($planId > 0 ? $planId : (int)$item['parent_subscription_id']),
                     (int)$item['id'],
                     onlyDue: true
                 );
@@ -559,6 +585,12 @@ final class ExternalVpnSourceService
             }
             return;
         }
+        if ($this->forPreset) {
+            if (!(new ServerPresetRepository())->find($parentId)) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_missing'));
+            }
+            return;
+        }
         $parent = (new SubscriptionItemRepository())->subscription($parentId);
         if (!$parent || in_array((string)$parent['status'], ['deleting', 'deleted'], true)) {
             throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_subscription_not_found'));
@@ -569,6 +601,7 @@ final class ExternalVpnSourceService
     {
         $revisions = $this->revisions ?? new VpnSubscriptionRevisionService();
         if ($this->forPlan) { $revisions->touchByPlan($parentId); }
+        elseif ($this->forPreset) { $revisions->touchByPreset($parentId); }
         else { $revisions->touchConfig($parentId); }
     }
 
@@ -579,15 +612,15 @@ final class ExternalVpnSourceService
         ?int $adminId,
         array $context = []
     ): void {
-        $parent = $this->forPlan ? null : (new SubscriptionItemRepository())->subscription($parentId);
+        $parent = ($this->forPlan || $this->forPreset) ? null : (new SubscriptionItemRepository())->subscription($parentId);
         (new SubscriptionRepository())->logEvent(
-            $this->forPlan ? str_replace('subscription.', 'plan.', $event) : $event,
+            $this->forPlan ? str_replace('subscription.', 'plan.', $event) : ($this->forPreset ? str_replace('subscription.', 'server_preset.', $event) : $event),
             $this->forPlan ? null : $parentId,
             null,
             null,
             $parent ? (int)$parent['user_id'] : null,
             $adminId,
-            ($this->forPlan ? ['plan_id' => $parentId] : [])
+            ($this->forPlan ? ['plan_id' => $parentId] : ($this->forPreset ? ['preset_id' => $parentId] : []))
                 + ($externalId !== null ? ['external_source_id' => $externalId] : []) + $context
         );
     }
@@ -607,6 +640,6 @@ final class ExternalVpnSourceService
 
     private function sources(): ExternalSourceRepository
     {
-        return $this->repository ?? new ExternalSourceRepository(forPlan: $this->forPlan);
+        return $this->repository ?? new ExternalSourceRepository(forPlan: $this->forPlan, forPreset: $this->forPreset);
     }
 }
