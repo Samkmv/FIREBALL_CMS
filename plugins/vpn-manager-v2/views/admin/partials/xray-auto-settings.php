@@ -2,17 +2,33 @@
 $xray = $settings['xray_auto'] ?? \Fireball\VpnManagerV2\Support\XrayAutoSettings::defaults();
 $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_xray_' . $key));
 ?>
+<style>
+    .vpn-xray-switch-card {
+        min-height: 3.5rem;
+    }
+
+    .vpn-xray-switch-card .form-check-input {
+        float: none;
+        margin: .125rem 0 0;
+    }
+</style>
 <section class="border rounded-5 p-3 p-md-4 mb-4" aria-labelledby="vpnXrayTitle">
     <h2 class="h5" id="vpnXrayTitle"><?= $xrayT('settings') ?></h2>
     <p class="text-body-secondary"><?= $xrayT('settings_help') ?></p>
     <div class="row g-3">
         <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers'] as $key): ?>
-            <div class="col-12 col-lg-6 form-check form-switch ps-5">
-                <input type="hidden" name="xray_auto[<?= $key ?>]" value="0">
-                <input class="form-check-input" type="checkbox" id="vpnXray-<?= $key ?>"
-                       name="xray_auto[<?= $key ?>]" value="1" <?= $xray[$key] ? 'checked' : '' ?>>
-                <label class="form-check-label" for="vpnXray-<?= $key ?>"><?= $xrayT($key) ?></label>
-                <?php if ($key === 'manual_servers'): ?><div class="form-text"><?= $xrayT('manual_servers_help') ?></div><?php endif; ?>
+            <div class="col-12 col-lg-6">
+                <div class="vpn-xray-switch-card border rounded-4 p-3 d-flex align-items-start justify-content-between gap-3">
+                    <div class="flex-grow-1">
+                        <label class="form-check-label fw-semibold d-block" for="vpnXray-<?= $key ?>"><?= $xrayT($key) ?></label>
+                        <?php if ($key === 'manual_servers'): ?><div class="form-text mt-1"><?= $xrayT('manual_servers_help') ?></div><?php endif; ?>
+                    </div>
+                    <div class="form-check form-switch flex-shrink-0 p-0 m-0">
+                        <input type="hidden" name="xray_auto[<?= $key ?>]" value="0">
+                        <input class="form-check-input" type="checkbox" id="vpnXray-<?= $key ?>"
+                               name="xray_auto[<?= $key ?>]" value="1" <?= $xray[$key] ? 'checked' : '' ?>>
+                    </div>
+                </div>
             </div>
         <?php endforeach; ?>
         <div class="col-12">
