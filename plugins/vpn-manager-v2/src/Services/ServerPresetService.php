@@ -72,7 +72,7 @@ final class ServerPresetService
                     'preset_id' => $id, 'node_count' => count($nodes), 'updated_plans' => $updated, 'queued_plans' => $queued,
                 ]);
             $database->commit();
-            return ['plans' => $updated, 'queued' => $queued];
+            return ['id' => $id, 'plans' => $updated, 'queued' => $queued];
         } catch (\Throwable $exception) {
             if ($database->inTransaction()) {
                 $database->rollBack();

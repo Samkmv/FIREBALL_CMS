@@ -63,32 +63,55 @@ final class ExternalVpnSourceService
         return $this->sources()->itemsForParent($parentId);
     }
 
-    /** Inherited sources are read-only here; CRUD must use the plan's own scope. */
+    /** Plan-owned sources shown read-only on the client's subscription. */
     public function planItemsForParent(int $parentId): array
     {
         $planId = $this->sources()->planIdForSubscription($parentId);
-        $items = $planId > 0 ? (new ExternalSourceRepository(forPlan: true))->itemsForParent($planId) : [];
-        $presetId = $this->sources()->presetIdForSubscription($parentId);
-        if ($presetId > 0) {
-            array_push($items, ...(new ExternalSourceRepository(forPreset: true))->itemsForParent($presetId));
-        }
-        return $items;
+        return $planId > 0 ? (new ExternalSourceRepository(forPlan: true))->itemsForParent($planId) : [];
     }
 
     public function urisForParent(int $parentId): array
     {
-        $uris = [];
-        $snapshots = $this->sources()->activeUris($parentId);
-        if (!$this->forPlan) {
-            $planId = $this->sources()->planIdForSubscription($parentId);
-            if ($planId > 0) {
-                array_push($snapshots, ...(new ExternalSourceRepository(forPlan: true))->activeUris($planId));
-            }
-            $presetId = $this->sources()->presetIdForSubscription($parentId);
+        if ($this->forPlan || $this->forPreset) {
+            return $this->validUris($this->sources()->activeUris($parentId));
+        }
+
+        return $this->urisForSubscriptions([$parentId]);
+    }
+
+    /** Apply scope priority across the main subscription and all of its active dependencies. */
+    public function urisForSubscriptions(array $subscriptionIds): array
+    {
+        $sources = $this->sources();
+        $presetIds = $planIds = [];
+        foreach ($subscriptionIds as $id) {
+            $presetId = $sources->presetIdForSubscription($id);
             if ($presetId > 0) {
-                array_push($snapshots, ...(new ExternalSourceRepository(forPreset: true))->activeUris($presetId));
+                $presetIds[$presetId] = true;
+            }
+            $planId = $sources->planIdForSubscription($id);
+            if ($planId > 0) {
+                $planIds[$planId] = true;
             }
         }
+
+        $snapshots = [];
+        foreach ([
+            [new ExternalSourceRepository(forPreset: true), array_keys($presetIds)],
+            [new ExternalSourceRepository(forPlan: true), array_keys($planIds)],
+            [$sources, $subscriptionIds],
+        ] as [$repository, $ids]) {
+            foreach ($ids as $id) {
+                array_push($snapshots, ...$repository->activeUris($id));
+            }
+        }
+
+        return $this->validUris($snapshots);
+    }
+
+    private function validUris(array $snapshots): array
+    {
+        $uris = [];
         foreach ($snapshots as $uri) {
             try {
                 $this->validateUri($uri);
@@ -615,7 +638,7 @@ final class ExternalVpnSourceService
         $parent = ($this->forPlan || $this->forPreset) ? null : (new SubscriptionItemRepository())->subscription($parentId);
         (new SubscriptionRepository())->logEvent(
             $this->forPlan ? str_replace('subscription.', 'plan.', $event) : ($this->forPreset ? str_replace('subscription.', 'server_preset.', $event) : $event),
-            $this->forPlan ? null : $parentId,
+            ($this->forPlan || $this->forPreset) ? null : $parentId,
             null,
             null,
             $parent ? (int)$parent['user_id'] : null,

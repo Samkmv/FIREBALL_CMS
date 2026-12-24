@@ -164,7 +164,7 @@ namespace {
     $check($personalService->urisForParent(17) === [], 'Other plan cannot inherit source');
     $check($personalService->itemsForParent(14) === [] && count($personalService->planItemsForParent(14)) === 1, 'Inherited and personal admin lists remain distinct');
     $personal = $personalService->attachConnection(14, $personalUri, 'Personal connection', 1);
-    $check($personalService->urisForParent(14) === [$personalUri, $uri] && $personalService->urisForParent(15) === [$uri], 'Personal sources retain priority and remain private to subscription');
+    $check($personalService->urisForParent(14) === [$uri, $personalUri] && $personalService->urisForParent(15) === [$uri], 'Plan sources precede personal sources, which remain private to the subscription');
     $check($personalService->configCountForSubscriptions([14, 15, 14]) === 2, 'Shared plan counted once across subscriptions');
     $expectError(static fn() => $planService->attachConnection(1, $uri, 'Duplicate'));
     $check(!$planService->toggle(2, $shared, false) && !$personalService->toggle(1, $shared, false), 'Wrong plan and same-number subscription cannot toggle plan source');

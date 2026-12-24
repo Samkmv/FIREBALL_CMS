@@ -10,6 +10,7 @@ use Fireball\VpnManagerV2\Repositories\SubscriptionConfigRepository;
 use Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionItemRepository;
 use Fireball\VpnManagerV2\Repositories\VpnAccessRequestRepository;
+use Fireball\VpnManagerV2\Repositories\ExternalSourceRepository;
 use Fireball\VpnManagerV2\Services\QrCodeService;
 use Fireball\VpnManagerV2\Services\SubscriptionProvisioningService;
 use Fireball\VpnManagerV2\Services\SubscriptionEditingService;
@@ -241,6 +242,7 @@ final class SubscriptionController
         $dependencies->recalculateEffectiveStatuses((int)$subscription['id']);
         $itemRepository = new SubscriptionItemRepository();
         $externalSources = new ExternalVpnSourceService();
+        $presetId = (new ExternalSourceRepository())->presetIdForSubscription((int)$subscription['id']);
         $settings = (new \Fireball\VpnManagerV2\Services\SettingsService())->current();
         $xrayDiagnostics = null;
         if ($subscriptionUrl !== '' && !empty($settings['xray_auto']['enabled']) && !empty($settings['xray_auto']['export'])) {
@@ -284,6 +286,10 @@ final class SubscriptionController
             'dependencyConnectionCandidates' => $itemRepository->connectionCandidates((int)$subscription['id']),
             'externalSources' => $externalSources->itemsForParent((int)$subscription['id']),
             'planExternalSources' => $externalSources->planItemsForParent((int)$subscription['id']),
+            'presetExternalId' => $presetId,
+            'presetExternalSources' => $presetId > 0
+                ? (new ExternalVpnSourceService(forPreset: true))->itemsForParent($presetId)
+                : [],
             'returnQuery' => AdminTableState::sanitize(request()->get('return_query', '')),
         ]));
     }

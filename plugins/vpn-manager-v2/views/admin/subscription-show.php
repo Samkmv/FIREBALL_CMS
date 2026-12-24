@@ -685,6 +685,44 @@ foreach ($nodes as $node) {
     <?php endif; ?>
 </section>
 
+<?php
+$externalCanManage = false;
+foreach ([
+    [
+        'id' => (int)($presetExternalId ?? 0),
+        'items' => $presetExternalSources ?? [],
+        'section' => 'preset-external-sources',
+        'path' => '/admin/plugins/vpn-manager-v2/servers/presets/',
+        'heading' => 'vpn_manager_v2_preset_external_title',
+        'help' => 'vpn_manager_v2_plan_preset_external_notice',
+        'edit' => 'vpn_manager_v2_preset_edit',
+        'can_edit' => Permissions::allows(Permissions::MANAGE_SERVERS) && Permissions::allows(Permissions::MANAGE_PLANS),
+    ],
+    [
+        'id' => (int)($subscription['plan_id'] ?? 0),
+        'items' => $planExternalSources ?? [],
+        'section' => 'plan-external-sources',
+        'path' => '/admin/plugins/vpn-manager-v2/plans/edit/',
+        'heading' => 'vpn_manager_v2_plan_external_inherited_title',
+        'help' => 'vpn_manager_v2_plan_external_inherited_help',
+        'edit' => 'vpn_manager_v2_plan_edit_title',
+        'can_edit' => Permissions::allows(Permissions::MANAGE_PLANS),
+    ],
+] as $inheritedSources) {
+    if ($inheritedSources['items'] === []) {
+        continue;
+    }
+    $externalSourceItems = $inheritedSources['items'];
+    $externalOwnerId = $inheritedSources['id'];
+    $externalSectionId = $inheritedSources['section'];
+    $externalHeading = FireballPluginVpnManagerV2::t($inheritedSources['heading']);
+    $externalHelp = FireballPluginVpnManagerV2::t($inheritedSources['help']);
+    $externalEditLabel = $inheritedSources['edit'];
+    $externalEditUrl = $inheritedSources['can_edit'] && $externalOwnerId > 0
+        ? base_href($inheritedSources['path'] . $externalOwnerId . '#external-sources') : '';
+    require __DIR__ . '/partials/external-source-editor.php';
+}
+?>
 <section class="border rounded-5 p-3 p-md-4 mb-4" id="vpnV2ExternalSources">
     <div class="mb-3">
         <h2 class="h5 mb-1"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_external_sources_title')) ?></h2>
@@ -863,17 +901,6 @@ foreach ($nodes as $node) {
         </div>
     <?php endif; ?>
 </section>
-
-<?php if (!empty($planExternalSources)): ?>
-    <?php
-    $externalSourceItems = $planExternalSources;
-    $externalOwnerId = (int)($subscription['plan_id'] ?? 0);
-    $externalCanManage = false;
-    $externalHeading = FireballPluginVpnManagerV2::t('vpn_manager_v2_plan_external_inherited_title');
-    $externalHelp = FireballPluginVpnManagerV2::t('vpn_manager_v2_plan_external_inherited_help');
-    require __DIR__ . '/partials/external-source-editor.php';
-    ?>
-<?php endif; ?>
 
 <?php endif; ?>
 <div data-vpn-v2-subscription-refresh="connections">

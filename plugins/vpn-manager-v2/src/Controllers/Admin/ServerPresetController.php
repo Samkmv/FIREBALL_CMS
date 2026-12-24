@@ -47,9 +47,10 @@ final class ServerPresetController
     {
         $this->authorizeChanges();
         $id = (int)get_route_param('id');
-        $destination = self::PATH;
+        $destination = self::PATH . ($id > 0 ? '/' . $id : '/create');
         try {
             $result = (new ServerPresetService())->save($id, request()->getData(), $this->adminId());
+            $destination = self::PATH . '/' . $result['id'];
             $message = \FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_saved');
             if ($result['plans'] > 0) {
                 $message .= ' ' . sprintf(\FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_applied'), $result['plans'], $result['queued']);
@@ -57,11 +58,9 @@ final class ServerPresetController
             session()->setFlash('success', $message);
         } catch (VpnManagerV2Exception $exception) {
             session()->setFlash('error', $exception->getMessage());
-            $destination .= $id > 0 ? '/' . $id : '/create';
         } catch (\Throwable $exception) {
             log_error_details('VPN server preset save failed', ['Preset' => $id], $exception);
             session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_save_generic'));
-            $destination .= $id > 0 ? '/' . $id : '/create';
         }
         response()->redirect(base_href($destination));
     }

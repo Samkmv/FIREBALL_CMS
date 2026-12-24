@@ -43,10 +43,7 @@ final class VpnSubscriptionBuilder
             return $this->mergeUris($firstPartyUris, []);
         }
         $external = $this->externalSources ?? new ExternalVpnSourceService();
-        $externalUris = [];
-        foreach ($dependencies->collectEffectiveSubscriptionIds($subscription) as $subscriptionId) {
-            array_push($externalUris, ...$external->urisForParent($subscriptionId));
-        }
+        $externalUris = $external->urisForSubscriptions($dependencies->collectEffectiveSubscriptionIds($subscription));
 
         return $this->mergeUris($firstPartyUris, $externalUris);
     }

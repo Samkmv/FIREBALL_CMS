@@ -307,6 +307,9 @@ final class PlanController
             'obsoleteSubscriptionCount' => $plan ? $reconciliation->obsoleteSubscriptionCount((int)$plan['id']) : 0,
             'obsoleteTargets' => $plan ? $reconciliation->obsoleteTargetsForPlan((int)$plan['id']) : [],
             'externalSources' => $plan ? (new ExternalVpnSourceService(forPlan: true))->itemsForParent((int)$plan['id']) : [],
+            'presetExternalSources' => !empty($plan['server_preset_id'])
+                ? (new ExternalVpnSourceService(forPreset: true))->itemsForParent((int)$plan['server_preset_id'])
+                : [],
         ]));
     }
 

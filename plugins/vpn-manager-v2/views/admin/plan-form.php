@@ -172,12 +172,20 @@ $selectedPresetId = (int)($plan['server_preset_id'] ?? 0);
 
 <?php if ($editing): ?>
     <?php if ($selectedPresetId > 0): ?>
-        <div class="alert alert-info rounded-4 mt-4 mb-0">
-            <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_plan_preset_external_notice')) ?>
-            <a class="alert-link" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/servers/presets/' . $selectedPresetId . '#external-sources')) ?>">
-                <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_external_title')) ?>
-            </a>
-        </div>
+        <?php
+        $externalSourceItems = $presetExternalSources ?? [];
+        $externalOwnerId = $selectedPresetId;
+        $externalCanManage = false;
+        $externalSectionId = 'preset-external-sources';
+        $externalHeading = FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_external_title');
+        $externalHelp = FireballPluginVpnManagerV2::t('vpn_manager_v2_plan_preset_external_notice');
+        $externalEditLabel = 'vpn_manager_v2_preset_edit';
+        $externalEditUrl = Permissions::allows(Permissions::MANAGE_SERVERS) && Permissions::allows(Permissions::MANAGE_PLANS)
+            ? base_href('/admin/plugins/vpn-manager-v2/servers/presets/' . $selectedPresetId . '#external-sources')
+            : '';
+        require __DIR__ . '/partials/external-source-editor.php';
+        unset($externalSectionId, $externalEditUrl, $externalEditLabel);
+        ?>
     <?php endif; ?>
     <?php
     $externalSourceItems = is_array($externalSources ?? null) ? $externalSources : [];

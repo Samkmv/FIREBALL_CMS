@@ -8,13 +8,17 @@ use Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository;
 use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
+use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
 use Fireball\VpnManagerV2\Services\PlanManagerService;
 use Fireball\VpnManagerV2\Services\ServerPresetService;
+use Fireball\VpnManagerV2\Services\VpnSubscriptionBuilder;
 
 $root = dirname(__DIR__);
 require $root . '/core/Plugins/PluginInterface.php';
 require $root . '/core/Plugins/PluginMigrationInterface.php';
+require $root . '/app/Services/ChatCipher.php';
 require $root . '/plugins/vpn-manager-v2/Plugin.php';
+define('CHAT_ENCRYPTION_KEY', 'vpn-preset-test-key');
 
 function return_translation(string $key): string {
     static $strings;
@@ -43,12 +47,14 @@ function view(): object {
 function db(): object {
     static $database;
     return $database ??= new class {
-        public PDO $pdo;
+        public SQLite3 $sqlite;
         private int $affected = 0;
+        private bool $inTransaction = false;
         public function __construct() {
-            $this->pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-            $this->pdo->sqliteCreateFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
-            $this->pdo->exec('PRAGMA foreign_keys = ON');
+            $this->sqlite = new SQLite3(':memory:');
+            $this->sqlite->enableExceptions(true);
+            $this->sqlite->createFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
+            $this->sqlite->exec('PRAGMA foreign_keys = ON');
         }
         public function query(string $sql, array $parameters = []): object {
             $sql = str_replace(' FOR UPDATE', '', $sql);
@@ -59,26 +65,33 @@ function db(): object {
                       AND server_id = ? AND inbound_id = ? AND status NOT IN ('deleted', 'deleting') AND is_obsolete = 0";
                 [$parameters[0], $parameters[1]] = [$parameters[1], $parameters[0]];
             }
-            $statement = $this->pdo->prepare($sql);
-            $statement->execute($parameters);
-            $this->affected = $statement->rowCount();
-            return new class($statement) {
-                public function __construct(private PDOStatement $statement) {}
-                public function get(): array { return $this->statement->fetchAll(PDO::FETCH_ASSOC); }
-                public function getOne(): mixed { return $this->statement->fetch(PDO::FETCH_ASSOC); }
-                public function getColumn(): mixed { return $this->statement->fetchColumn(); }
+            $statement = $this->sqlite->prepare($sql);
+            foreach (array_values($parameters) as $index => $value) {
+                $statement->bindValue($index + 1, $value);
+            }
+            $result = $statement->execute();
+            $this->affected = $this->sqlite->changes();
+            return new class($statement, $result) {
+                public function __construct(private SQLite3Stmt $statement, private SQLite3Result $result) {}
+                public function get(): array {
+                    $rows = [];
+                    while ($row = $this->getOne()) $rows[] = $row;
+                    return $rows;
+                }
+                public function getOne(): mixed { return $this->result->fetchArray(SQLITE3_ASSOC); }
+                public function getColumn(): mixed { return $this->result->fetchArray(SQLITE3_NUM)[0] ?? false; }
             };
         }
-        public function getInsertId(): string { return $this->pdo->lastInsertId(); }
+        public function getInsertId(): string { return (string)$this->sqlite->lastInsertRowID(); }
         public function rowCount(): int { return $this->affected; }
-        public function beginTransaction(): void { $this->pdo->beginTransaction(); }
-        public function commit(): void { $this->pdo->commit(); }
-        public function rollBack(): void { $this->pdo->rollBack(); }
-        public function inTransaction(): bool { return $this->pdo->inTransaction(); }
+        public function beginTransaction(): void { $this->sqlite->exec('BEGIN'); $this->inTransaction = true; }
+        public function commit(): void { $this->sqlite->exec('COMMIT'); $this->inTransaction = false; }
+        public function rollBack(): void { $this->sqlite->exec('ROLLBACK'); $this->inTransaction = false; }
+        public function inTransaction(): bool { return $this->inTransaction; }
     };
 }
 $db = db();
-$db->pdo->exec("CREATE TABLE vpn_v2_servers (id INTEGER PRIMARY KEY, name TEXT, code TEXT, status TEXT, is_enabled INTEGER);
+$db->sqlite->exec("CREATE TABLE vpn_v2_servers (id INTEGER PRIMARY KEY, name TEXT, code TEXT, status TEXT, is_enabled INTEGER);
 CREATE TABLE vpn_v2_inbounds (id INTEGER PRIMARY KEY, server_id INTEGER, name TEXT, remote_inbound_id INTEGER,
  remark TEXT, port INTEGER, protocol TEXT, network TEXT, security TEXT, default_flow TEXT, status TEXT, is_enabled INTEGER);
 CREATE TABLE vpn_v2_server_presets (id INTEGER PRIMARY KEY, name TEXT, created_at TEXT, updated_at TEXT);
@@ -90,13 +103,19 @@ CREATE TABLE vpn_v2_plans (id INTEGER PRIMARY KEY, name TEXT, description TEXT, 
 CREATE TABLE vpn_v2_plan_nodes (id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER, server_id INTEGER, inbound_id INTEGER,
  flow_override TEXT, is_enabled INTEGER, sort_order INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(plan_id,server_id,inbound_id));
 CREATE TABLE vpn_v2_subscriptions (id INTEGER PRIMARY KEY, plan_id INTEGER, status TEXT, subscription_token TEXT, revision INTEGER,
- config_updated_at TEXT, updated_at TEXT, starts_at TEXT, expires_at TEXT);
+ config_updated_at TEXT, updated_at TEXT, starts_at TEXT, expires_at TEXT, user_id INTEGER, traffic_limit_bytes INTEGER,
+ traffic_used_bytes INTEGER, device_limit INTEGER, created_at TEXT, manual_customer_name TEXT);
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, login TEXT, email TEXT);
 CREATE TABLE vpn_v2_subscription_nodes (id INTEGER PRIMARY KEY, subscription_id INTEGER, server_id INTEGER, inbound_id INTEGER,
  status TEXT, is_obsolete INTEGER, updated_at TEXT, client_uuid TEXT);
 CREATE TABLE vpn_v2_subscription_items (id INTEGER PRIMARY KEY, parent_subscription_id INTEGER, item_type TEXT, child_subscription_id INTEGER,
  connection_id INTEGER, is_enabled INTEGER, deleted_at TEXT);
-CREATE TABLE vpn_v2_events (id INTEGER PRIMARY KEY, event_type TEXT, subscription_id INTEGER, node_id INTEGER, server_id INTEGER,
+CREATE TABLE vpn_v2_events (id INTEGER PRIMARY KEY, event_type TEXT, subscription_id INTEGER REFERENCES vpn_v2_subscriptions(id), node_id INTEGER, server_id INTEGER,
  user_id INTEGER, admin_id INTEGER, context_json TEXT, created_at TEXT);
+CREATE TABLE vpn_v2_external_sources (id INTEGER PRIMARY KEY, preset_id INTEGER, plan_id INTEGER, parent_subscription_id INTEGER, source_type TEXT, name TEXT,
+ encrypted_source TEXT, source_hash TEXT, source_preview TEXT, encrypted_snapshot TEXT, snapshot_hash TEXT, config_count INTEGER,
+ is_enabled INTEGER, sort_order INTEGER, sync_status TEXT, last_sync_at TEXT, last_error TEXT, relation_key TEXT, created_by INTEGER,
+ created_at TEXT, updated_at TEXT, deleted_at TEXT, UNIQUE(preset_id, relation_key));
 CREATE TABLE vpn_v2_reconcile_operations (id INTEGER PRIMARY KEY, operation_id TEXT, plan_id INTEGER, status TEXT,
  initiated_by INTEGER, last_subscription_id INTEGER, batch_size INTEGER, options_json TEXT, total_count INTEGER,
  processed_count INTEGER, success_count INTEGER, failure_count INTEGER, skipped_count INTEGER,
@@ -119,8 +138,7 @@ $single = static fn(int $server, int $order): array => [
     'server_id' => $server, 'inbound_id' => $server * 10, 'sort_order' => $order,
 ];
 $manual = $manager->create(['name' => 'Ручной тариф', 'nodes' => [$single(1, 15)], 'is_active' => 1]);
-$service->save(0, ['name' => 'Европа', 'nodes' => [$single(1, 2), $single(2, 1)]], 1);
-$presetId = (int)$presets->all()[0]['id'];
+$presetId = $service->save(0, ['name' => 'Европа', 'nodes' => [$single(1, 2), $single(2, 1)]], 1)['id'];
 $a = $manager->create(['name' => 'Start 30', 'server_preset_id' => (string)$presetId, 'is_active' => 1]);
 $b = $manager->create(['name' => 'Ultra', 'server_preset_id' => (string)$presetId, 'is_active' => 1]);
 $targetOrders = static fn(int $id): array => array_map('intval', array_column($plans->nodes($id), 'server_id'));
@@ -144,7 +162,7 @@ try {
     $check($presets->find($presetId) !== null, 'A linked preset remains present.');
 }
 $report = $service->save($presetId, ['name' => 'Европа', 'nodes' => [$single(2, 2), $single(3, 1)]], 1);
-$check($report === ['plans' => 2, 'queued' => 2], 'One edit enqueues both affected plans.');
+$check($report === ['id' => $presetId, 'plans' => 2, 'queued' => 2], 'One edit enqueues both affected plans.');
 $check($targetOrders($a) === [3, 2] && $targetOrders($b) === [3, 2] && $targetOrders($manual) === [1], 'Only linked plans follow order and topology.');
 $check((int)$db->query("SELECT COUNT(*) FROM vpn_v2_subscription_nodes WHERE is_obsolete = 1")->getColumn() === 2, 'Only removed targets are obsolete.');
 $check($db->query('SELECT client_uuid FROM vpn_v2_subscription_nodes WHERE id = ?', [$a])->getColumn() === 'credential-'.$a, 'Local identity is retained.');
@@ -170,7 +188,106 @@ try {
     $check($presets->find($presetId)['name'] === 'Европа' && $targetOrders($a) === [3, 2], 'Validation failure is atomic.');
 }
 $report = $service->save($presetId, ['name' => 'Европа 2', 'nodes' => [$single(3, 1), $single(2, 2)]], 1);
-$check($report === ['plans' => 0, 'queued' => 0], 'Renaming preserves pending operations and plan targets.');
+$check($report === ['id' => $presetId, 'plans' => 0, 'queued' => 0], 'Renaming preserves pending operations and plan targets.');
+
+$unlinkedId = 100;
+$db->query('INSERT INTO vpn_v2_server_presets (id, name) VALUES (?, ?)', [$unlinkedId, 'Внешние источники']);
+$fixtureUri = 'vless://11111111-2222-4333-8444-555555555555@example.com:443?security=tls&type=tcp#Fixture';
+$external = new ExternalVpnSourceService(forPreset: true, fetcher: static fn(string $url): string => $fixtureUri);
+$external->attachSubscription($unlinkedId, 'https://example.com/subscription', '', 1);
+$external->attachConnection($unlinkedId, $fixtureUri, 'Отдельное подключение', 1);
+$sources = $external->itemsForParent($unlinkedId);
+$check(array_column($sources, 'name') === [
+    return_translation('vpn_manager_v2_external_subscription_default_name'), 'Отдельное подключение',
+], 'Both source types are stored and a subscription name is optional.');
+$check($presets->find($unlinkedId)['name'] === 'Внешние источники', 'Adding sources does not rename the preset.');
+$events = $db->query("SELECT subscription_id, context_json FROM vpn_v2_events WHERE event_type = 'server_preset.external_source_attached'")->get();
+$check(count($events) === 2, 'Both preset source additions are logged.');
+foreach ($events as $event) {
+    $context = json_decode($event['context_json'], true, 512, JSON_THROW_ON_ERROR);
+    $check($event['subscription_id'] === null && $context['preset_id'] === $unlinkedId, 'Preset events do not reference subscription IDs.');
+}
+
+$render = static function (string $screen, array $data) use ($root): string {
+    extract($data);
+    ob_start();
+    require $root . '/plugins/vpn-manager-v2/views/admin/' . $screen . '.php';
+    return (string)ob_get_clean();
+};
+$presetBase = '/admin/plugins/vpn-manager-v2/servers/presets';
+$formHtml = $render('server-preset-form', FireballPluginVpnManagerV2::viewData('servers', [
+    'title' => 'Редактировать пресет', 'preset' => $presets->find($unlinkedId),
+    'selectedNodes' => [], 'linkedPlans' => [], 'externalSources' => $sources,
+    'servers' => $plans->serversForForm(), 'inbounds' => $plans->inboundsForForm(),
+]));
+preg_match_all('~<form\b[^>]*>.*?</form>~s', $formHtml, $matches);
+$forms = [];
+foreach ($matches[0] as $form) {
+    $check(substr_count($form, '<form') === 1, 'Forms must not be nested.');
+    if (preg_match('~action="([^"]+)"~', $form, $action)) $forms[$action[1]] = $form;
+}
+$presetAction = $presetBase . '/' . $unlinkedId;
+$check(substr_count($forms[$presetAction] ?? '', 'name="name"') === 1
+    && !str_contains($forms[$presetAction], 'name="source_url"'), 'Preset save submits just its own fields.');
+$check(str_contains($forms[$presetAction . '/external/subscription'] ?? '', 'name="source_url"')
+    && str_contains($forms[$presetAction . '/external/connection'] ?? '', 'name="connection_uri"')
+    && str_contains($forms[$presetAction . '/external/order'] ?? '', 'name="external_source_order[]"'), 'External sources post to their own routes.');
+$orderForm = $forms[$presetAction . '/external/order'];
+$check(substr_count($orderForm, 'data-vpn-v2-order-move="up"') === 2
+    && substr_count($orderForm, 'data-vpn-v2-order-move="down"') === 2, 'The same arrow controls can move both source types.');
+$listHtml = $render('server-presets', FireballPluginVpnManagerV2::viewData('servers', [
+    'title' => 'Пресеты', 'presets' => $presets->all(),
+]));
+$check(str_contains($listHtml, 'action="' . $presetAction . '/delete"')
+    && str_contains($listHtml, 'data-admin-delete-form'), 'The actions menu offers confirmed deletion for an unused preset.');
+$check(!str_contains($listHtml, 'action="' . $presetBase . '/' . $presetId . '/delete"')
+    && str_contains($listHtml, 'disabled title="' . htmlSC(return_translation('vpn_manager_v2_preset_in_use')) . '"'),
+    'A linked preset shows a disabled delete action with a reason.');
+$service->delete($unlinkedId, 1);
+$check($presets->find($unlinkedId) === null && $external->itemsForParent($unlinkedId) === []
+    && (int)$db->query("SELECT COUNT(*) FROM vpn_v2_external_sources WHERE preset_id = ?
+        AND deleted_at IS NOT NULL AND is_enabled = 0 AND sync_status = 'parent_deleted'", [$unlinkedId])->getColumn() === 2,
+    'Deleting an unused preset archives both source types.');
+
+$presetSubscription = $external->attachSubscription($presetId, 'https://example.com/subscription', 'Из пресета', 1);
+$presetUri = str_replace('example.com', 'preset.example.com', $fixtureUri);
+$presetConnection = $external->attachConnection($presetId, $presetUri, 'Подключение пресета', 1);
+$planExternal = new ExternalVpnSourceService(forPlan: true);
+$personal = new ExternalVpnSourceService();
+$planDuplicate = str_replace('#Fixture', '#PlanCopy', $fixtureUri);
+$planUri = str_replace('example.com', 'plan.example.com', $fixtureUri);
+$personalUri = str_replace('example.com', 'personal.example.com', $fixtureUri);
+$planExternal->attachConnection($a, $planDuplicate, 'Дубликат из тарифа', 1);
+$planExternal->attachConnection($a, $planUri, 'Из тарифа', 1);
+$personal->attachConnection($a, $personalUri, 'Личное подключение', 1);
+$expected = [$fixtureUri, $presetUri, $planDuplicate, $planUri, $personalUri];
+$check($personal->urisForParent($a) === $expected, 'A linked client inherits preset, plan and individual sources in order.');
+$check($personal->urisForParent($b) === [$fixtureUri, $presetUri] && $personal->urisForParent($manual) === [],
+    'Only linked plans inherit preset sources and individual sources stay scoped.');
+$check($personal->urisForSubscriptions([$b, $a]) === $expected, 'Multiple linked subscriptions read each shared preset once.');
+$builder = new VpnSubscriptionBuilder(externalSources: $personal);
+$check($builder->mergeUris([], $expected) === [$fixtureUri, $presetUri, $planUri, $personalUri],
+    'A preset entry wins the technical duplicate from the plan.');
+$revisionBeforeOrder = (int)$db->query('SELECT revision FROM vpn_v2_subscriptions WHERE id = ?', [$a])->getColumn();
+$check($external->reorder($presetId, [$presetConnection, $presetSubscription], 1)
+    && $personal->urisForParent($a) === [$presetUri, $fixtureUri, $planDuplicate, $planUri, $personalUri]
+    && $personal->urisForParent($b) === [$presetUri, $fixtureUri]
+    && (int)$db->query('SELECT revision FROM vpn_v2_subscriptions WHERE id = ?', [$a])->getColumn() > $revisionBeforeOrder,
+    'Swapping source types persists the order for all linked subscriptions and revises their published configs.');
+$planHtml = $render('plan-form', FireballPluginVpnManagerV2::viewData('plans', [
+    'title' => 'Редактировать тариф', 'plan' => $plans->find($a), 'selectedNodes' => $plans->nodes($a),
+    'servers' => $plans->serversForForm(), 'inbounds' => $plans->inboundsForForm(),
+    'presetExternalSources' => $external->itemsForParent($presetId), 'externalSources' => $planExternal->itemsForParent($a),
+]));
+$inheritedStart = strpos($planHtml, 'id="preset-external-sources"');
+$planSourcesStart = strpos($planHtml, 'id="external-sources"');
+$check($inheritedStart !== false && $planSourcesStart !== false && $inheritedStart < $planSourcesStart
+    && str_contains(substr($planHtml, $inheritedStart, $planSourcesStart - $inheritedStart), 'Подключение пресета')
+    && !str_contains(substr($planHtml, $inheritedStart, $planSourcesStart - $inheritedStart), 'name="external_source_order[]"'),
+    'The plan displays inherited preset sources before its own sources and leaves their editing in the preset.');
+$check($external->detach($presetId, $presetSubscription, 1)
+    && $builder->mergeUris([], $personal->urisForParent($a)) === [$presetUri, $planDuplicate, $planUri, $personalUri],
+    'The otherwise duplicate plan entry becomes available when the preset entry is removed.');
 
 if (getenv('VPN_PRESET_FIXTURE_DIR')) {
     $directory = realpath((string)getenv('VPN_PRESET_FIXTURE_DIR'));
@@ -180,12 +297,6 @@ if (getenv('VPN_PRESET_FIXTURE_DIR')) {
         'presets' => $presets->all(), 'servers' => $plans->serversForForm(), 'inbounds' => $plans->inboundsForForm(),
         'linkedPlans' => $presets->plans($presetId), 'preset' => $presets->find($presetId),
     ];
-    $render = static function (string $screen, array $data) use ($root): string {
-        extract($data);
-        ob_start();
-        require $root . '/plugins/vpn-manager-v2/views/admin/' . $screen . '.php';
-        return (string)ob_get_clean();
-    };
     foreach (['server-presets', 'server-preset-form', 'plan-form'] as $screen) {
         $page = $screen === 'plan-form' ? ['plan' => $plans->find($a), 'selectedNodes' => $plans->nodes($a)]
             : ['selectedNodes' => $presets->nodes($presetId)];
@@ -200,4 +311,4 @@ $check($plans->find($a)['server_preset_id'] === null && $targetOrders($a) === [3
 $check($manager->delete($b), 'Archiving a plan releases its preset.');
 $service->delete($presetId, 1);
 $check($presets->find($presetId) === null && $targetOrders($b) === [3, 2], 'Deleting an unused preset leaves archived plan topology intact.');
-echo "PASS shared presets, legacy manual plans, active subscription revisions, queue, validation and delete protection.\n";
+echo "PASS preset forms, rename, external subscriptions and connections, plan propagation, and protected deletion.\n";

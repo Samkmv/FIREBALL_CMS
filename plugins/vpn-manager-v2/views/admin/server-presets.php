@@ -20,17 +20,28 @@ foreach ($presets as $preset) {
     $menu = [];
     if ($canEdit) {
         $menu[] = ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_action_edit'), 'href' => $url, 'icon' => 'ci-edit'];
+        $deleteAction = [
+            'label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_delete'),
+            'icon' => 'ci-trash',
+        ];
         if ($planCount === 0) {
-            $menu[] = [
-                'label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_delete'),
+            $menu[] = $deleteAction + [
                 'type' => 'form',
                 'action' => $url . '/delete',
-                'icon' => 'ci-trash',
                 'class' => 'text-danger',
                 'form_attributes' => [
                     'data-admin-delete-form' => true,
                     'data-delete-message' => FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_confirm_delete'),
                     'data-delete-item' => $preset['name'],
+                ],
+            ];
+        } else {
+            $menu[] = $deleteAction + [
+                'type' => 'button',
+                'class' => 'pe-auto',
+                'attributes' => [
+                    'disabled' => true,
+                    'title' => FireballPluginVpnManagerV2::t('vpn_manager_v2_preset_in_use'),
                 ],
             ];
         }

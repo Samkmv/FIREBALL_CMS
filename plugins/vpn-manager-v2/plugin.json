@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.5",
+  "version": "4.0.0-dev.6",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Fix preset saving and show Delete preset in the actions menu. External sources follow preset, plan, then client priority.",
     "Move external subscriptions and connections into server presets with shared ordering and safe removal.",
     "Continue an existing recovery batch from the admin screen and distinguish waiting, running and interrupted jobs.",
     "Recover VPN clients in background batches with per-client verification and retries, and schedule encrypted panel backups.",
@@ -71,6 +72,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Fix preset saving and show Delete preset in the actions menu. External sources follow preset, plan, then client priority.",
       "Move external subscriptions and connections into server presets with shared ordering and safe removal.",
       "Continue an existing recovery batch from the admin screen and distinguish waiting, running and interrupted jobs.",
       "Recover VPN clients in background batches with per-client verification and retries, and schedule encrypted panel backups.",
@@ -118,6 +120,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Исправлено сохранение пресетов, удаление доступно в меню действий. Порядок внешних источников: пресет, тариф, клиент.",
       "Внешние подписки и подключения перенесены в пресеты серверов с единым порядком и безопасным удалением.",
       "Ручное продолжение существующего пакета и отдельные состояния ожидающего, запущенного и прерванного восстановления.",
       "Фоновое восстановление VPN пакетами с проверкой каждого клиента и повторами. Расписание зашифрованных копий панели.",
@@ -165,6 +168,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Das Speichern von Vorgaben wurde korrigiert. Vorgaben lassen sich im Aktionsmenü löschen. Externe Quellen werden nach Vorgabe, Tarif und Kunde sortiert.",
       "Externe Abonnements und Verbindungen wurden mit gemeinsamer Reihenfolge und sicherem Entfernen in Servervorgaben verschoben.",
       "Ein bestehendes Paket in der Admin-Oberfläche fortsetzen und wartende, laufende und unterbrochene Aufträge unterscheiden.",
       "VPN-Clients im Hintergrund paketweise wiederherstellen, einzeln prüfen und Fehler erneut versuchen. Verschlüsselte Panelsicherungen planen.",
@@ -212,6 +216,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "修复预设保存问题，在操作菜单中加入删除预设选项，并按预设、套餐、客户的优先级排列外部来源。",
       "将外部订阅和连接移入服务器预设，统一排序并支持安全删除。",
       "可在管理页面继续现有恢复批次，并区分等待、执行中和中断状态。",
       "后台批量恢复 VPN 客户端，逐个验证并重试失败项，支持定时创建加密面板备份。",

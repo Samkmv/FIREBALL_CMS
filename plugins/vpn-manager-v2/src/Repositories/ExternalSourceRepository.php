@@ -82,6 +82,10 @@ final class ExternalSourceRepository
         $database = db();
         $database->beginTransaction();
         try {
+            if ($this->forPreset) {
+                // Serialize attachment with preset deletion after the external link has been fetched.
+                (new ServerPresetRepository())->requirePreset($parentId);
+            }
             $duplicate = $this->ownedQuery(
                 'SELECT id FROM vpn_v2_external_sources
                  WHERE parent_subscription_id = ? AND relation_key = ? LIMIT 1 FOR UPDATE',

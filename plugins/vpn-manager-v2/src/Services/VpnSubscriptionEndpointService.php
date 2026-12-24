@@ -252,7 +252,8 @@ final class VpnSubscriptionEndpointService
 
     public function etag(string $token, int $revision, string $format): string
     {
-        return '"vpn-v5-' . hash('sha256', hash('sha256', $token) . '|' . max(1, $revision) . '|' . $format) . '"';
+        return '"vpn-v' . VpnSubscriptionCache::PAYLOAD_SCHEMA_VERSION . '-'
+            . hash('sha256', hash('sha256', $token) . '|' . max(1, $revision) . '|' . $format) . '"';
     }
 
     private function baseHeaders(): array
