@@ -433,3 +433,73 @@
     .home-page--apple .home-gradient-text { -webkit-text-fill-color: currentColor; background: none; color: CanvasText; }
     .home-page--apple :is(.home-button, .home-city-link, .home-slider-btn, .home-motion-toggle) { border: 1px solid ButtonText; }
 }
+
+/* Keep the live homepage spacing and compact city controls after the base home overrides. */
+.home-page--apple .home-geo,
+.home-page--apple .home-featured {
+    margin-bottom: clamp(2rem, 4vw, 4rem);
+}
+
+.home-page--apple .home-stats__grid {
+    margin-bottom: clamp(2rem, 4vw, 4rem);
+}
+
+.home-page--apple .home-geo--without-featured {
+    padding-top: clamp(6rem, 10vw, 10rem);
+    padding-bottom: clamp(6rem, 10vw, 10rem);
+    margin-bottom: clamp(2rem, 4vw, 4rem);
+}
+
+.home-page--apple .home-geo--without-featured .home-geo-card {
+    position: relative;
+    z-index: 1;
+    margin-top: clamp(1.25rem, 3vw, 3rem);
+}
+
+.home-page--apple .home-city-link {
+    gap: .4rem;
+    min-height: 2.3rem;
+    padding: .45rem .75rem;
+    font-size: .9rem;
+}
+
+.home-page--apple .home-city-link small {
+    min-width: 1.55rem;
+    padding: .18rem .35rem;
+    font-size: .85rem;
+}
+
+@media (max-width: 767.98px) {
+    .home-page--apple .home-geo,
+    .home-page--apple .home-featured {
+        margin-bottom: 2.5rem;
+    }
+
+    .home-page--apple .home-stats__grid {
+        margin-bottom: 2.5rem;
+    }
+
+    .home-page--apple .home-geo--without-featured {
+        padding-top: 6rem;
+        padding-bottom: 6rem;
+        margin-bottom: 2.5rem;
+    }
+
+    .home-page--apple .home-geo--without-featured .home-geo-card {
+        margin-top: 2rem;
+    }
+
+    .home-page--apple .home-city-link {
+        gap: .28rem;
+        min-height: 2rem;
+        padding: .32rem .5rem;
+        font-size: .8rem;
+        line-height: 1.15;
+    }
+
+    .home-page--apple .home-city-link small {
+        min-width: 1.3rem;
+        padding: .12rem .25rem;
+        font-size: .72rem;
+    }
+}

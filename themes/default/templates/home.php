@@ -27,6 +27,7 @@ foreach (array_slice($featured_posts ?? [], 0, 10) as $post) {
         'favorite_post' => $post,
     ];
 }
+$hasPopularCameras = !empty($popularCameras);
 $objectPlans = apply_filters('home_object_plans', []);
 $objectCards = [
     ['title' => return_translation('home_index_object_apartments_title'), 'text' => return_translation('home_index_object_apartments_text'), 'image' => theme_asset('images/home/home.webp'), 'icon' => 'ci-home'],
@@ -92,6 +93,33 @@ $benefitsTitleLines = preg_split('/(?<=[.!?。！？])\s+/u', return_translation
             </div>
         </div>
     </section>
+
+    <?php if (!empty($homeCityCategories)): ?>
+        <section class="home-section home-geo<?= $hasPopularCameras ? '' : ' home-geo--without-featured' ?>" aria-labelledby="home-geo-title">
+            <div class="container">
+                <div class="home-geo-card home-appear">
+                    <div class="home-geo-card__content">
+                        <span class="home-section-kicker home-gradient-text"><?= htmlSC(return_translation('home_index_coverage_kicker')) ?></span>
+                        <h2 id="home-geo-title"><?= htmlSC(return_translation('home_index_cities_title')) ?><span class="home-gradient-text">.</span></h2>
+                        <p><?= htmlSC(return_translation('home_index_cities_subtitle')) ?></p>
+                        <nav class="home-city-list" aria-label="<?= htmlSC(return_translation('home_index_cities_title')) ?>">
+                            <?php foreach ($homeCityCategories as $city): ?>
+                                <a class="home-city-link" href="<?= base_href('/posts') . '?category=' . rawurlencode((string)$city['slug']) ?>">
+                                    <i class="ci-grid home-city-link__icon" aria-hidden="true"></i>
+                                    <span class="home-city-link__label"><?= htmlSC((string)($city['label'] ?? $city['name'] ?? $city['slug'])) ?></span>
+                                    <small><span class="visually-hidden"><?= htmlSC(return_translation('home_index_category_items')) ?>: </span><?= (int)$city['total'] ?></small>
+                                </a>
+                            <?php endforeach; ?>
+                            <a class="home-city-link home-city-link--all" href="<?= base_href('/posts') ?>">
+                                <span class="home-city-link__label"><?= htmlSC(return_translation('home_index_cities_all')) ?></span>
+                                <i class="ci-arrow-up-right" aria-hidden="true"></i>
+                            </a>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </section>
+    <?php endif; ?>
 
     <?php if (!empty($popularCameras)): ?>
         <section class="home-section home-featured" id="home-popular-cameras" aria-labelledby="home-featured-title">
@@ -168,31 +196,6 @@ $benefitsTitleLines = preg_split('/(?<=[.!?。！？])\s+/u', return_translation
                 <?php foreach ($benefits as $benefit): ?>
                     <article class="home-benefit-card home-appear"><div class="home-benefit-card__icon"><i class="<?= htmlSC($benefit['icon']) ?>" aria-hidden="true"></i></div><h3><?= htmlSC($benefit['title']) ?></h3><p><?= htmlSC($benefit['text']) ?></p></article>
                 <?php endforeach; ?>
-            </div>
-        </div>
-    </section>
-
-    <section class="home-section home-geo" aria-labelledby="home-geo-title">
-        <div class="container">
-            <div class="home-geo-card home-appear">
-                <div class="home-geo-card__content">
-                    <span class="home-section-kicker home-gradient-text"><?= htmlSC(return_translation('home_index_coverage_kicker')) ?></span>
-                    <h2 id="home-geo-title"><?= htmlSC(return_translation('home_index_cities_title')) ?><span class="home-gradient-text">.</span></h2>
-                    <p><?= htmlSC(return_translation('home_index_cities_subtitle')) ?></p>
-                    <nav class="home-city-list" aria-label="<?= htmlSC(return_translation('home_index_cities_title')) ?>">
-                        <?php foreach ($homeCityCategories as $city): ?>
-                            <a class="home-city-link" href="<?= base_href('/posts') . '?category=' . rawurlencode((string)$city['slug']) ?>">
-                                <i class="ci-grid home-city-link__icon" aria-hidden="true"></i>
-                                <span class="home-city-link__label"><?= htmlSC((string)($city['label'] ?? $city['name'] ?? $city['slug'])) ?></span>
-                                <small><span class="visually-hidden"><?= htmlSC(return_translation('home_index_category_items')) ?>: </span><?= (int)$city['total'] ?></small>
-                            </a>
-                        <?php endforeach; ?>
-                        <a class="home-city-link home-city-link--all" href="<?= base_href('/posts') ?>">
-                            <span class="home-city-link__label"><?= htmlSC(return_translation('home_index_cities_all')) ?></span>
-                            <i class="ci-arrow-up-right" aria-hidden="true"></i>
-                        </a>
-                    </nav>
-                </div>
             </div>
         </div>
     </section>

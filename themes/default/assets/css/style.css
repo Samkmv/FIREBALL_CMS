@@ -5504,6 +5504,23 @@ body.is-site-fullscreen .plyr * {
     box-shadow: 0 .9rem 2.4rem rgba(15, 23, 42, .055);
 }
 
+.home-geo--without-featured {
+    padding-top: clamp(6rem, 10vw, 10rem);
+    padding-bottom: clamp(6rem, 10vw, 10rem);
+    margin-bottom: clamp(2rem, 4vw, 4rem);
+}
+
+.home-geo--without-featured .home-geo-card {
+    position: relative;
+    z-index: 1;
+    margin-top: clamp(1.25rem, 3vw, 3rem);
+}
+
+.home-geo,
+.home-featured {
+    margin-bottom: clamp(2rem, 4vw, 4rem);
+}
+
 [data-bs-theme="dark"] .home-geo-card {
     background:
         radial-gradient(circle at 82% 12%, rgba(45, 212, 191, .12), transparent 18rem),
@@ -5542,11 +5559,12 @@ body.is-site-fullscreen .plyr * {
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
-    gap: .55rem;
+    gap: .4rem;
     width: auto;
     max-width: 100%;
-    min-height: 2.75rem;
-    padding: .625rem 1.05rem;
+    min-height: 2.3rem;
+    padding: .45rem .75rem;
+    font-size: .9rem;
     font-weight: 700;
     box-shadow: none !important;
 }
@@ -5558,8 +5576,9 @@ body.is-site-fullscreen .plyr * {
 }
 
 .home-city-link small {
-    min-width: 1.85rem;
-    padding: .25rem .5rem;
+    min-width: 1.55rem;
+    padding: .18rem .35rem;
+    font-size: .85rem;
     border-radius: 999px;
     color: var(--home-muted);
     background: rgba(148, 163, 184, .13);
@@ -5749,6 +5768,45 @@ body.is-site-fullscreen .plyr * {
     .home-geo-card,
     .home-cta {
         border-radius: 1.75rem;
+    }
+
+    .home-geo--without-featured {
+        padding-top: 6rem;
+        padding-bottom: 6rem;
+        margin-bottom: 2.5rem;
+    }
+
+    .home-geo--without-featured .home-geo-card {
+        margin-top: 2rem;
+    }
+
+    .home-geo,
+    .home-featured {
+        margin-bottom: 2.5rem;
+    }
+
+    .home-city-list {
+        gap: .45rem;
+        margin-top: 1.35rem;
+    }
+
+    .home-city-link {
+        gap: .28rem;
+        min-height: 2rem;
+        padding: .32rem .5rem;
+        font-size: .8rem;
+        line-height: 1.15;
+    }
+
+    .home-city-link__label {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .home-city-link small {
+        min-width: 1.3rem;
+        padding: .12rem .25rem;
+        font-size: .72rem;
     }
 
     .home-hero__video {
