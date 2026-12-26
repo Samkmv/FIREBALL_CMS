@@ -8,6 +8,7 @@ final class AnalyticsRepository
 {
     private string $table = 'analytics_visits';
     private static bool $schemaReady = false;
+    private ?bool $utmSchemaAvailable = null;
 
     public function ensureSchema(): void
     {
@@ -39,6 +40,9 @@ final class AnalyticsRepository
                 utm_campaign VARCHAR(255) NULL,
                 utm_content VARCHAR(255) NULL,
                 utm_term VARCHAR(255) NULL,
+                utm_id VARCHAR(255) NULL,
+                utm_entry TINYINT UNSIGNED NULL DEFAULT NULL,
+                utm_landing_page VARCHAR(2048) NULL,
                 created_at DATETIME NOT NULL,
                 PRIMARY KEY (id),
                 KEY idx_created_at (created_at),
@@ -49,7 +53,8 @@ final class AnalyticsRepository
                 KEY idx_os_created (os, created_at),
                 KEY idx_browser_created (browser, created_at),
                 KEY idx_page_created (current_page(191), created_at),
-                KEY idx_utm_source_created (utm_source(120), created_at)
+                KEY idx_utm_source_created (utm_source(120), created_at),
+                KEY idx_utm_entry_created (utm_entry, created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
 
@@ -60,34 +65,40 @@ final class AnalyticsRepository
     {
         $this->ensureSchema();
 
-        db()->query(
-            "INSERT INTO {$this->table}
-                (session_id, ip, country, country_code, city, device_type, os, browser, referer, source,
-                 landing_page, current_page, utm_source, utm_medium, utm_campaign, utm_content, utm_term, created_at)
-             VALUES
-                (:session_id, :ip, :country, :country_code, :city, :device_type, :os, :browser, :referer, :source,
-                 :landing_page, :current_page, :utm_source, :utm_medium, :utm_campaign, :utm_content, :utm_term, :created_at)",
-            [
-                'session_id' => (string)($visit['session_id'] ?? ''),
-                'ip' => (string)($visit['ip'] ?? ''),
-                'country' => $this->nullableString($visit['country'] ?? null),
-                'country_code' => $this->nullableString($visit['country_code'] ?? null),
-                'city' => $this->nullableString($visit['city'] ?? null),
-                'device_type' => (string)($visit['device_type'] ?? 'Desktop'),
-                'os' => (string)($visit['os'] ?? 'Other'),
-                'browser' => (string)($visit['browser'] ?? 'Other'),
-                'referer' => $this->nullableString($visit['referer'] ?? null),
-                'source' => (string)($visit['source'] ?? 'Direct'),
-                'landing_page' => (string)($visit['landing_page'] ?? '/'),
-                'current_page' => (string)($visit['current_page'] ?? '/'),
-                'utm_source' => $this->nullableString($visit['utm_source'] ?? null),
-                'utm_medium' => $this->nullableString($visit['utm_medium'] ?? null),
-                'utm_campaign' => $this->nullableString($visit['utm_campaign'] ?? null),
-                'utm_content' => $this->nullableString($visit['utm_content'] ?? null),
-                'utm_term' => $this->nullableString($visit['utm_term'] ?? null),
-                'created_at' => (string)($visit['created_at'] ?? date('Y-m-d H:i:s')),
-            ]
-        );
+        $values = [
+            'session_id' => (string)($visit['session_id'] ?? ''),
+            'ip' => (string)($visit['ip'] ?? ''),
+            'country' => $this->nullableString($visit['country'] ?? null),
+            'country_code' => $this->nullableString($visit['country_code'] ?? null),
+            'city' => $this->nullableString($visit['city'] ?? null),
+            'device_type' => (string)($visit['device_type'] ?? 'Desktop'),
+            'os' => (string)($visit['os'] ?? 'Other'),
+            'browser' => (string)($visit['browser'] ?? 'Other'),
+            'referer' => $this->nullableString($visit['referer'] ?? null),
+            'source' => (string)($visit['source'] ?? 'Direct'),
+            'landing_page' => (string)($visit['landing_page'] ?? '/'),
+            'current_page' => (string)($visit['current_page'] ?? '/'),
+            'utm_source' => $this->nullableString($visit['utm_source'] ?? null),
+            'utm_medium' => $this->nullableString($visit['utm_medium'] ?? null),
+            'utm_campaign' => $this->nullableString($visit['utm_campaign'] ?? null),
+            'utm_content' => $this->nullableString($visit['utm_content'] ?? null),
+            'utm_term' => $this->nullableString($visit['utm_term'] ?? null),
+            'utm_id' => $this->nullableString($visit['utm_id'] ?? null),
+            'utm_entry' => $visit['utm_entry'] ?? null,
+            'utm_landing_page' => $this->nullableString($visit['utm_landing_page'] ?? null),
+            'created_at' => (string)($visit['created_at'] ?? date('Y-m-d H:i:s')),
+        ];
+        if (!$this->supportsUtmAttribution()) {
+            $values = array_diff_key($values, array_fill_keys(UtmAnalyticsRepository::STORAGE_FIELDS, true));
+        }
+        $columns = implode(', ', array_keys($values));
+        $bindings = ':' . implode(', :', array_keys($values));
+        db()->query("INSERT INTO {$this->table} ({$columns}) VALUES ({$bindings})", $values);
+    }
+
+    public function supportsUtmAttribution(): bool
+    {
+        return $this->utmSchemaAvailable ??= UtmAnalyticsRepository::schemaAvailable();
     }
 
     public function countVisitsSince(string $from): int
@@ -245,10 +256,12 @@ final class AnalyticsRepository
         $filter = $this->buildFilterWhere($params, ['search', 'country', 'device_type', 'browser', 'source']);
         $where = $filter['where'] !== '' ? 'WHERE ' . $filter['where'] : '';
 
-        $total = (int)db()->query(
-            "SELECT COUNT(*) FROM {$this->table} {$where}",
+        $summary = db()->query(
+            "SELECT COUNT(*) AS total, COUNT(DISTINCT NULLIF(session_id, '')) AS sessions
+             FROM {$this->table} {$where}",
             $filter['params']
-        )->getColumn();
+        )->getOne();
+        $total = (int)($summary['total'] ?? 0);
 
         $pagination = new Pagination($total, $perPage, PAGINATION_SETTINGS['midSize'], PAGINATION_SETTINGS['maxPages'], PAGINATION_SETTINGS['tpl'], 'visits_page');
         $offset = $pagination->getOffset();
@@ -265,6 +278,7 @@ final class AnalyticsRepository
         return [
             'items' => $items,
             'total' => $total,
+            'sessions' => (int)($summary['sessions'] ?? 0),
             'pagination' => $pagination,
             'sort' => $sort,
             'direction' => strtolower($direction),

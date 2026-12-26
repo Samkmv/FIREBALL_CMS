@@ -34,12 +34,12 @@ final class AnalyticsTracker
         utm_medium: params.get('utm_medium') || '',
         utm_campaign: params.get('utm_campaign') || '',
         utm_content: params.get('utm_content') || '',
-        utm_term: params.get('utm_term') || ''
+        utm_term: params.get('utm_term') || '',
+        utm_id: params.get('utm_id') || ''
     });
     var endpoint = {$endpoint};
 
-    if (navigator.sendBeacon) {
-        navigator.sendBeacon(endpoint, new Blob([payload], {type: 'application/json'}));
+    if (navigator.sendBeacon && navigator.sendBeacon(endpoint, new Blob([payload], {type: 'application/json'}))) {
         return;
     }
 

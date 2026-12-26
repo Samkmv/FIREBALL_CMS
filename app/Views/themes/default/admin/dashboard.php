@@ -18,6 +18,9 @@ $analyticsI18nJson = json_encode([
     'unavailable' => return_translation('admin_analytics_chart_unavailable'),
     'empty' => return_translation('admin_table_empty'),
     'unknown' => return_translation('admin_analytics_country_unknown'),
+    'utmEntries' => return_translation('admin_utm_entries'),
+    'utmFollowups' => return_translation('admin_utm_followups'),
+    'utmMissing' => return_translation('admin_utm_missing'),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $requestSummary = is_array($request_summary ?? null) ? $request_summary : [];
 $requestItems = is_array($requestSummary['items'] ?? null) ? $requestSummary['items'] : [];
@@ -385,6 +388,10 @@ echo view()->renderPartial('admin/shell_open', [
             <div data-analytics-chart="traffic" aria-label="<?= htmlSC(return_translation('admin_analytics_traffic_title')) ?>"></div>
         </div>
     </article>
+
+    <?php if (!empty($analytics['utm'])): ?>
+        <?= view()->renderPartial('admin/partials/utm_dashboard', ['utm' => $analytics['utm']]) ?>
+    <?php endif; ?>
 
     <div class="fb-dashboard-analytics-charts-row">
     <article class="fb-card fb-dashboard-widget fb-dashboard-chart-card">

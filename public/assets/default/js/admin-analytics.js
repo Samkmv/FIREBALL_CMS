@@ -150,6 +150,59 @@
         });
     }
 
+    const utmSelect = root.querySelector('[data-utm-range]');
+    const numberFormat = new Intl.NumberFormat(document.documentElement.lang || undefined);
+
+    function renderUtm() {
+        const range = utmSelect?.value || root.dataset.utmInitialRange || '7';
+        const data = payload.utm?.[range];
+        const target = root.querySelector('[data-analytics-chart="utm"]');
+        if (!data || !target) return;
+
+        renderChart('utm', target, {
+            type: 'line',
+            labels: data.labels,
+            series: [
+                { label: i18n.utmEntries, values: data.entries },
+                { label: i18n.utmFollowups, values: data.followups }
+            ]
+        });
+
+        const details = root.querySelector('[data-utm-details]');
+        if (details) {
+            const url = new URL(details.href);
+            url.searchParams.set('period', range);
+            details.href = url.href;
+        }
+        if (!data.summary) return;
+
+        root.querySelectorAll('[data-utm-metric]').forEach((metric) => {
+            metric.textContent = numberFormat.format(data.summary[metric.dataset.utmMetric] || 0);
+        });
+        const list = root.querySelector('[data-utm-sources]');
+        if (!list || !details) return;
+
+        const sources = data.sources || [];
+        const empty = root.querySelector('[data-utm-sources-empty]');
+        if (empty) empty.hidden = sources.length > 0;
+        list.replaceChildren(...sources.map((source) => {
+            const item = document.createElement('li');
+            const label = document.createElement('a');
+            const url = new URL(details.href);
+            url.searchParams.set(source.label ? 'utm_source' : 'missing[]', source.label || 'utm_source');
+            label.href = url.href;
+            label.textContent = source.label || i18n.utmMissing;
+            const figure = document.createElement('span');
+            const share = data.summary.entries > 0 ? source.entries / data.summary.entries : 0;
+            const percentage = new Intl.NumberFormat(document.documentElement.lang || undefined, {
+                style: 'percent', maximumFractionDigits: 1
+            }).format(share);
+            figure.textContent = `${numberFormat.format(source.entries)} · ${percentage}`;
+            item.append(label, figure);
+            return item;
+        }));
+    }
+
     function renderChart(key, target, config) {
         if (!target) {
             return;
@@ -239,7 +292,8 @@
                     toolbar: { show: false },
                     foreColor: theme.text
                 },
-                series: [{ name: config.label, data: config.values }],
+                series: config.series ? config.series.map(({ label, values }) => ({ name: label, data: values }))
+                    : [{ name: config.label, data: config.values }],
                 xaxis: {
                     categories: config.labels,
                     labels: { style: { colors: theme.text } },
@@ -249,10 +303,11 @@
                 yaxis: {
                     labels: { style: { colors: theme.text } }
                 },
-                colors: [theme.line],
-                stroke: { curve: 'smooth', width: 3, colors: [theme.line] },
-                fill: { type: 'solid', opacity: 0.18, colors: [theme.line] },
-                markers: { colors: [theme.line], strokeColors: theme.tooltipBg },
+                colors: config.series ? theme.series : [theme.line],
+                stroke: { curve: config.series ? 'straight' : 'smooth', width: 3, colors: config.series ? theme.series : [theme.line] },
+                fill: { type: 'solid', opacity: config.series ? 0.08 : 0.18, colors: config.series ? theme.series : [theme.line] },
+                markers: { colors: config.series ? theme.series : [theme.line], strokeColors: theme.tooltipBg },
+                legend: { show: Boolean(config.series), position: 'bottom' },
                 dataLabels: { enabled: false },
                 grid: { borderColor: theme.grid },
                 tooltip: { theme: document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light' }
@@ -326,7 +381,16 @@
             type: isLine ? 'line' : (isPie ? 'pie' : 'doughnut'),
             data: {
                 labels: config.labels,
-                datasets: [{
+                datasets: config.series ? config.series.map(({ label, values }, index) => ({
+                    label,
+                    data: values,
+                    borderColor: theme.series[index],
+                    backgroundColor: theme.series[index],
+                    borderWidth: 2,
+                    borderDash: index === 1 ? [5, 3] : [],
+                    pointRadius: config.labels.length > 30 ? 0 : 2,
+                    pointHoverRadius: 5
+                })) : [{
                     label: config.label,
                     data: config.values,
                     borderColor: isLine ? theme.line : theme.series,
@@ -355,7 +419,7 @@
                 },
                 plugins: {
                     legend: {
-                        display: false,
+                        display: Boolean(config.series),
                         position: 'bottom',
                         labels: {
                             color: theme.text,
@@ -371,7 +435,7 @@
                         borderColor: theme.grid,
                         borderWidth: 1,
                         padding: 12,
-                        displayColors: !isLine,
+                        displayColors: !isLine || Boolean(config.series),
                         cornerRadius: 10
                     }
                 },
@@ -446,8 +510,10 @@
         renderSources();
         renderDevices();
         renderCountries();
+        renderUtm();
     }
 
+    utmSelect?.addEventListener('change', renderUtm);
     root.querySelectorAll('[data-analytics-range]').forEach((button) => {
         button.addEventListener('click', () => {
             const range = button.getAttribute('data-analytics-range') || '7';

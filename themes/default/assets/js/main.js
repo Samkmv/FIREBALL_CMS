@@ -389,6 +389,11 @@ $(function(){
                         return;
                     }
                     const queryName = field.name === 'q' ? 'search' : field.name;
+                    if (form.hasAttribute('data-admin-table-sync-missing') && !url.searchParams.has(queryName) &&
+                        (field.tagName === 'SELECT' || field.type === 'search')) {
+                        field.value = field.dataset.adminTableDefault ?? '';
+                        return;
+                    }
                     if (field.type === 'checkbox' || field.type === 'radio') {
                         field.checked = url.searchParams.getAll(queryName).includes(field.value);
                         return;
@@ -528,7 +533,7 @@ $(function(){
                 load(new URL(window.location.href), { pushState: false });
                 return;
             }
-            const link = event.target.closest('[data-ajax-table] .pagination a, [data-ajax-table] thead a');
+            const link = event.target.closest('[data-ajax-table] :is(.pagination a, thead a, a[data-admin-table-sort])');
             if (!link || !link.href || link.getAttribute('href') === '#') {
                 return;
             }

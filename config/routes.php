@@ -17,6 +17,7 @@ use App\Controllers\AdminMaintenanceController;
 use App\Controllers\AdminPostController;
 use App\Controllers\AdminPagesController;
 use App\Controllers\AnalyticsController;
+use App\Controllers\UtmAnalyticsController;
 use App\Controllers\NotificationController;
 use App\Controllers\FileManagerController;
 use App\Controllers\ThemeEditorController;
@@ -143,6 +144,8 @@ $app->router->get('/admin', [AdminController::class, 'dashboard'])->middleware([
 $app->router->get('/admin/ui-kit', [\App\Controllers\AdminUiController::class, 'index'])->middleware(['auth', 'admin']);
 $app->router->get('/admin/analytics', [AnalyticsController::class, 'index'])->middleware(['auth', 'admin']);
 $app->router->get('/admin/analytics/data', [AnalyticsController::class, 'dashboardData'])->middleware(['auth', 'admin']);
+$app->router->get('/admin/analytics/utm', [UtmAnalyticsController::class, 'index'])->middleware(['auth', 'admin']);
+$app->router->get('/admin/analytics/utm/export', [UtmAnalyticsController::class, 'export'])->middleware(['auth', 'admin']);
 $app->router->post('/admin/analytics/refresh', [AnalyticsController::class, 'refresh'])->middleware(['auth', 'admin']);
 $app->router->post('/admin/analytics/reset', [AnalyticsController::class, 'reset'])->middleware(['auth', 'admin']);
 $app->router->get('/admin/contact-requests', [AdminController::class, 'contactRequests'])->middleware(['auth', 'admin']);

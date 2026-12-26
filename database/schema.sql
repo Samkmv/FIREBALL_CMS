@@ -283,6 +283,9 @@ CREATE TABLE IF NOT EXISTS analytics_visits (
     utm_campaign VARCHAR(255) NULL,
     utm_content VARCHAR(255) NULL,
     utm_term VARCHAR(255) NULL,
+    utm_id VARCHAR(255) NULL,
+    utm_entry TINYINT UNSIGNED NULL DEFAULT NULL,
+    utm_landing_page VARCHAR(2048) NULL,
     created_at DATETIME NOT NULL,
     PRIMARY KEY (id),
     KEY idx_created_at (created_at),
@@ -293,7 +296,8 @@ CREATE TABLE IF NOT EXISTS analytics_visits (
     KEY idx_os_created (os, created_at),
     KEY idx_browser_created (browser, created_at),
     KEY idx_page_created (current_page(191), created_at),
-    KEY idx_utm_source_created (utm_source(120), created_at)
+    KEY idx_utm_source_created (utm_source(120), created_at),
+    KEY idx_utm_entry_created (utm_entry, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS chat_messages (

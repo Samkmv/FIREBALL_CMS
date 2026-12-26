@@ -3225,15 +3225,43 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
 
 /* Legacy admin compatibility */
 /* Full analytics page: keep these rules separate from dashboard charts/tables. */
+.fb-analytics-page {
+    display: grid;
+    gap: var(--fb-space-5);
+    container: analytics / inline-size;
+}
+
+.fb-analytics-content > .fb-page-header {
+    flex-wrap: wrap;
+}
+
+.fb-analytics-content > .fb-page-header > .fb-page-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    justify-content: flex-start;
+}
+
+.fb-analytics-content .fb-page-actions .btn {
+    white-space: normal;
+}
+
+.fb-analytics-panel {
+    padding: clamp(12px, 2.4vw, 24px);
+}
+
 .fb-analytics-filters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: end;
-    gap: 16px;
+    gap: var(--fb-space-3);
 }
 
 .fb-analytics-filters > div {
     min-width: 0;
+}
+
+.fb-analytics-filters :is(.form-control, .form-select) {
+    min-height: 44px;
 }
 
 .fb-analytics-filter-search,
@@ -3241,9 +3269,47 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
     grid-column: 1 / -1;
 }
 
+.fb-analytics-metrics,
+.fb-analytics-tables {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--fb-space-3);
+}
+
+.fb-analytics-metrics {
+    align-items: stretch;
+}
+
+.fb-analytics-metric {
+    display: flex;
+    align-items: center;
+    gap: var(--fb-space-3);
+    padding: var(--fb-space-3);
+    overflow-wrap: anywhere;
+}
+
+.fb-analytics-metric-label {
+    margin-bottom: 4px;
+    color: var(--fb-color-text-secondary);
+    font-size: .82rem;
+    font-weight: 600;
+}
+
+.fb-analytics-metric .fb-stat-value,
+.fb-analytics-period {
+    font-variant-numeric: tabular-nums;
+}
+
+.fb-analytics-period {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: .85rem;
+}
+
 .fb-analytics-table-card {
     display: flex;
-    height: 100%;
     flex-direction: column;
 }
 
@@ -3255,15 +3321,6 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
     flex-wrap: wrap;
     gap: 8px 12px;
     margin-bottom: 16px;
-}
-
-.fb-analytics-table-total {
-    padding: 4px 9px;
-    border-radius: 8px;
-    background: var(--fb-color-surface-secondary);
-    color: var(--fb-color-text-secondary);
-    font-size: .75rem;
-    font-variant-numeric: tabular-nums;
 }
 
 .fb-analytics-page .admin-analytics-table {
@@ -3350,6 +3407,200 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
     margin-top: auto;
 }
 
+.fb-analytics-mobile-sort {
+    margin-bottom: var(--fb-space-3);
+}
+
+.fb-analytics-mobile-sort summary,
+.fb-analytics-mobile-sort a,
+.fb-analytics-geo summary {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding: 8px 12px;
+    overflow-wrap: anywhere;
+}
+
+.fb-analytics-mobile-sort summary {
+    border: 1px solid var(--fb-color-border);
+    border-radius: var(--fb-radius-md);
+    background: var(--fb-color-surface-secondary);
+    cursor: pointer;
+    font-size: .85rem;
+}
+
+.fb-analytics-mobile-sort[open] summary i {
+    transform: rotate(180deg);
+}
+
+.fb-analytics-mobile-sort a[aria-current="true"] {
+    font-weight: 700;
+}
+
+.fb-analytics-geo {
+    padding-inline: var(--fb-space-3);
+    color: var(--fb-color-text-secondary);
+    font-size: .85rem;
+}
+
+.fb-analytics-geo summary {
+    padding-inline: 0;
+    cursor: pointer;
+}
+
+.fb-analytics-geo[open] {
+    padding-bottom: var(--fb-space-3);
+}
+
+.fb-utm-header,
+.fb-utm-sort-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--fb-space-3);
+}
+
+.fb-utm-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: var(--fb-space-3);
+}
+
+.fb-utm-kpis > div {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    padding: var(--fb-space-3);
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-dashboard .fb-utm-kpis > div {
+    background: var(--fb-color-surface-secondary);
+    border-radius: var(--fb-radius-md);
+}
+
+.fb-utm-kpis strong {
+    color: var(--fb-color-text);
+    font-size: 1.4rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.fb-utm-kpis span,
+.fb-utm-sources li > span {
+    color: var(--fb-color-text-secondary);
+    font-size: .82rem;
+}
+
+.fb-utm-dashboard {
+    order: 4;
+}
+
+[data-analytics-chart="utm"] {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+}
+
+[data-analytics-chart="utm"] canvas {
+    max-width: 100%;
+}
+
+.fb-utm-sources li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--fb-space-3);
+    padding-block: 8px;
+    border-bottom: 1px solid var(--fb-color-border);
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-sources li:last-child {
+    border-bottom: 0;
+}
+
+.fb-utm-report .fb-utm-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+
+.fb-utm-fields[data-utm-generator] {
+    align-items: start;
+}
+
+.fb-utm-fields[data-utm-generator] .form-text {
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-report .btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-report > *,
+.fb-utm-sort-form > div {
+    min-width: 0;
+}
+
+.fb-utm-inline-control {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fb-space-2);
+}
+
+.fb-utm-inline-control input {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.fb-utm-report .fb-utm-table {
+    min-width: 0;
+    width: 100%;
+    table-layout: fixed;
+}
+
+.fb-utm-table :is(th, td),
+.fb-utm-report .admin-table-component__scroll + div {
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-table a {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-report .fb-utm-history {
+    font-size: .85rem;
+}
+
+.fb-utm-report .admin-mobile-table-card .list-group-item .flex-shrink-0 {
+    min-width: 0;
+    flex-basis: 42%;
+    flex-shrink: 1 !important;
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-report .admin-mobile-table-card a {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+    .fb-utm-content .fb-page-actions {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    }
+
+    .fb-utm-content .fb-page-actions > a {
+        max-width: 100%;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
 @media (min-width: 768px) {
     .fb-admin-body .fb-analytics-page .admin-table-component__scroll {
         max-height: 36rem;
@@ -3362,17 +3613,55 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
     }
 }
 
-@media (min-width: 1200px) {
-    .fb-analytics-filters {
-        grid-template-columns: minmax(0, 1.6fr) repeat(5, minmax(0, 1fr));
+@container analytics (min-width: 560px) {
+    .fb-analytics-metrics {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    .fb-analytics-filter-search {
-        grid-column: auto;
+    .fb-analytics-filters {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
 
-@media (max-width: 359.98px) {
+@container analytics (min-width: 940px) {
+    .fb-analytics-filters {
+        grid-template-columns: minmax(0, 1.5fr) repeat(5, minmax(0, 1fr));
+    }
+    .fb-analytics-filter-search {
+        grid-column: auto;
+    }
+
+    .fb-analytics-tables {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        row-gap: 0;
+        align-items: stretch;
+    }
+
+    .fb-analytics-table-card {
+        display: grid;
+        grid-row: span 3;
+        grid-template-rows: subgrid;
+    }
+
+    .fb-analytics-table-card > .fb-analytics-table-heading {
+        grid-row: 1;
+    }
+
+    .fb-analytics-table-card > .admin-table-component__scroll {
+        grid-row: 2;
+    }
+
+    .fb-analytics-table-card > .admin-table-footer {
+        grid-row: 3;
+    }
+
+    .fb-analytics-page .admin-analytics-table thead th {
+        height: 4.5rem;
+        vertical-align: middle;
+    }
+}
+
+@container analytics (max-width: 340px) {
     .fb-analytics-filters {
         grid-template-columns: minmax(0, 1fr);
     }

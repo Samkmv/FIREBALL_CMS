@@ -4,6 +4,22 @@ $filters = (array)($analytics['filters'] ?? []);
 $filterOptions = (array)($analytics['filter_options'] ?? []);
 $pages = (array)($analytics['pages'] ?? []);
 $visits = (array)($analytics['visits'] ?? []);
+$periodLabels = [
+    '7' => 'admin_analytics_range_7',
+    '30' => 'admin_analytics_range_30',
+    '90' => 'admin_analytics_range_90',
+    'all' => 'admin_analytics_range_all',
+];
+$period = (string)($filters['period'] ?? '30');
+$dateFrom = !empty($filters['from']) ? date('d.m.Y', strtotime($filters['from'])) : '';
+$dateTo = !empty($filters['to']) ? date('d.m.Y', strtotime($filters['to'])) : '';
+$visitTotal = (int)($visits['total'] ?? 0);
+$pageTotal = (int)($pages['total'] ?? 0);
+$metrics = [
+    ['ci-eye', 'admin_analytics_col_views', $visitTotal],
+    ['ci-activity', 'admin_analytics_sessions', (int)($visits['sessions'] ?? 0)],
+    ['ci-file-text', 'admin_analytics_viewed_pages', $pageTotal],
+];
 $query = $_GET ?? [];
 $canResetAnalytics = !empty($can_reset_analytics);
 $geoIpStatus = (array)($geoip_status ?? []);
@@ -59,8 +75,36 @@ $visitsSortUrl = static function (string $column) use ($visits, $urlFor): string
         'visits_page' => 1,
     ]);
 };
+
+$pageColumns = ['page' => 'admin_analytics_col_page', 'views' => 'admin_analytics_col_views'];
+$visitColumns = [
+    ['created_at' => 'admin_analytics_col_time', 'country' => 'admin_analytics_col_country'],
+    ['device' => 'admin_analytics_col_device', 'browser' => 'admin_analytics_col_browser'],
+    ['page' => 'admin_analytics_col_page', 'source' => 'admin_analytics_col_source'],
+];
+$mobileSort = static function (array $columns, array $table, string $defaultSort, callable $sortUrl) use ($sortIndicator): void {
+    $sort = (string)($table['sort'] ?? $defaultSort);
+    $direction = (string)($table['direction'] ?? 'desc');
+    ?>
+    <details class="fb-analytics-mobile-sort d-md-none">
+        <summary>
+            <i class="ci-chevron-down" aria-hidden="true"></i>
+            <?= print_translation('admin_analytics_sort_by') ?>
+            <strong><?= print_translation($columns[$sort] ?? $columns[$defaultSort]) ?><?= $sortIndicator($sort, $direction, $sort) ?></strong>
+        </summary>
+        <ul class="list-unstyled mb-0">
+            <?php foreach ($columns as $column => $labelKey): ?>
+                <li><a href="<?= htmlSC($sortUrl($column)) ?>" data-admin-table-sort<?= $sort === $column ? ' aria-current="true"' : '' ?>><?= print_translation($labelKey) ?><?= $sortIndicator($sort, $direction, $column) ?></a></li>
+            <?php endforeach; ?>
+        </ul>
+    </details>
+    <?php
+};
 ?>
 <?php ob_start(); ?>
+<a class="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-2" href="<?= base_href('/admin/analytics/utm') ?>">
+    <i class="ci-bar-chart" aria-hidden="true"></i><?= print_translation('admin_utm_title') ?>
+</a>
 <a class="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-2" href="<?= base_href('/admin') ?>">
     <i class="ci-arrow-left"></i><?= print_translation('admin_analytics_back_to_dashboard') ?>
 </a>
@@ -90,18 +134,34 @@ $visitsSortUrl = static function (string $column) use ($visits, $urlFor): string
     'subtitle' => return_translation('admin_analytics_full_subtitle'),
     'actions' => $adminPageActions,
     'container_class' => 'fb-analytics-page',
+    'content_class' => 'fb-analytics-content',
 ]) ?>
 
-    <div class="alert <?= $geoIpState === 'enabled' ? 'alert-success' : 'alert-warning' ?> rounded-4 mb-3" role="status" data-geoip-status="<?= htmlSC($geoIpState) ?>">
-        <?= print_translation($geoIpStatusKey) ?>
-        <?php if ($geoIpState === 'enabled'): ?>
-            <span class="ms-2">
-                <a class="alert-link" href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>
+    <section class="fb-analytics-overview" aria-labelledby="analytics-overview-title" aria-live="polite" data-ajax-table="analytics-overview">
+        <div class="fb-analytics-table-heading">
+            <h2 class="h5 mb-0" id="analytics-overview-title"><?= print_translation('admin_analytics_overview_title') ?></h2>
+            <span class="fb-analytics-period">
+                <?= print_translation($periodLabels[$period] ?? $periodLabels['30']) ?>
+                <?php if ($dateFrom !== '' && $dateTo !== ''): ?>
+                    <span class="text-body-secondary"><?= htmlSC($dateFrom . ' – ' . $dateTo) ?></span>
+                <?php endif; ?>
             </span>
-        <?php endif; ?>
-    </div>
+        </div>
+        <div class="fb-analytics-metrics">
+            <?php foreach ($metrics as [$icon, $labelKey, $value]): ?>
+                <div class="fb-card fb-analytics-metric">
+                    <span class="fb-stat-icon" aria-hidden="true"><i class="<?= htmlSC($icon) ?>"></i></span>
+                    <div class="fb-stat-copy">
+                        <span class="fb-analytics-metric-label"><?= print_translation($labelKey) ?></span>
+                        <strong class="fb-stat-value"><?= number_format($value, 0, '.', ' ') ?></strong>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
 
-    <form class="border rounded-5 p-3 p-md-4 mb-3" method="get" data-admin-table-form>
+    <form class="fb-card fb-analytics-panel" method="get" aria-labelledby="analytics-filters-title" data-admin-table-form data-admin-table-sync-missing>
+        <h2 class="h5 mb-3" id="analytics-filters-title"><?= print_translation('admin_analytics_filters_title') ?></h2>
         <input type="hidden" name="pages_sort" value="<?= htmlSC((string)($pages['sort'] ?? 'views')) ?>">
         <input type="hidden" name="pages_direction" value="<?= htmlSC((string)($pages['direction'] ?? 'desc')) ?>">
         <input type="hidden" name="visits_sort" value="<?= htmlSC((string)($visits['sort'] ?? 'created_at')) ?>">
@@ -116,9 +176,9 @@ $visitsSortUrl = static function (string $column) use ($visits, $urlFor): string
             </div>
             <div>
                 <label class="form-label" for="analytics-period"><?= print_translation('admin_analytics_filter_period') ?></label>
-                <select id="analytics-period" class="form-select" name="period">
-                    <?php foreach (['7' => 'admin_analytics_range_7', '30' => 'admin_analytics_range_30', '90' => 'admin_analytics_range_90', 'all' => 'admin_analytics_range_all'] as $value => $labelKey): ?>
-                        <option value="<?= htmlSC($value) ?>" <?= (string)($filters['period'] ?? '30') === $value ? 'selected' : '' ?>><?= print_translation($labelKey) ?></option>
+                <select id="analytics-period" class="form-select" name="period" data-admin-table-default="30">
+                    <?php foreach ($periodLabels as $value => $labelKey): ?>
+                        <option value="<?= htmlSC($value) ?>" <?= $period === (string)$value ? 'selected' : '' ?>><?= print_translation($labelKey) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
@@ -169,27 +229,29 @@ $visitsSortUrl = static function (string $column) use ($visits, $urlFor): string
         </div>
     </form>
 
-    <div class="row g-3 fb-analytics-tables">
-        <div class="col-12 col-xl-6">
-            <div class="border rounded-5 p-3 p-md-4 admin-table-card fb-analytics-table-card" data-admin-table data-ajax-table="analytics-pages">
+    <div class="fb-analytics-tables">
+            <section class="fb-card fb-analytics-panel admin-table-card fb-analytics-table-card" aria-labelledby="analytics-pages-title" data-admin-table data-ajax-table="analytics-pages">
                 <div class="fb-analytics-table-heading">
-                    <h2 class="h5 mb-0"><?= print_translation('admin_analytics_pages_title') ?></h2>
-                    <span class="fb-analytics-table-total"><?= print_translation('admin_stat_pages') ?> · <?= number_format((int)($pages['total'] ?? 0), 0, '.', ' ') ?></span>
+                    <div>
+                        <h2 class="h5 mb-1" id="analytics-pages-title"><?= print_translation('admin_analytics_pages_title') ?></h2>
+                        <p class="fb-card-subtitle"><?= print_translation('admin_analytics_pages_hint') ?></p>
+                    </div>
                 </div>
+                <?php $mobileSort($pageColumns, $pages, 'views', $pagesSortUrl); ?>
                 <?php $pagesMobileCards = []; ?>
                 <?php ob_start(); ?>
                     <thead class="position-sticky top-0">
                         <tr>
-                            <th scope="col"><a class="btn fs-base fw-semibold text-body-emphasis text-decoration-none p-0" href="<?= $pagesSortUrl('page') ?>"><?= print_translation('admin_analytics_col_page') ?><?= $sortIndicator((string)($pages['sort'] ?? 'views'), (string)($pages['direction'] ?? 'desc'), 'page') ?></a></th>
-                            <th scope="col" class="text-end"><a class="btn fs-base fw-semibold text-body-emphasis text-decoration-none p-0" href="<?= $pagesSortUrl('views') ?>"><?= print_translation('admin_analytics_col_views') ?><?= $sortIndicator((string)($pages['sort'] ?? 'views'), (string)($pages['direction'] ?? 'desc'), 'views') ?></a></th>
+                            <?php foreach ($pageColumns as $column => $labelKey): ?>
+                                <th scope="col"<?= $column === 'views' ? ' class="text-end"' : '' ?>><a class="btn fs-base fw-semibold text-body-emphasis text-decoration-none p-0" href="<?= htmlSC($pagesSortUrl($column)) ?>"><?= print_translation($labelKey) ?><?= $sortIndicator((string)($pages['sort'] ?? 'views'), (string)($pages['direction'] ?? 'desc'), $column) ?></a></th>
+                            <?php endforeach; ?>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach (($pages['items'] ?? []) as $row): ?>
                             <?php
                             $pageViews = (int)($row['views'] ?? $row['total'] ?? 0);
-                            $pageShare = (int)($visits['total'] ?? 0) > 0
-                                ? max(0, min(100, $pageViews / (int)$visits['total'] * 100)) : 0;
+                            $pageShare = $visitTotal > 0 ? max(0, min(100, $pageViews / $visitTotal * 100)) : 0;
                             $pagesMobileCards[] = [
                                 'title' => (string)($row['label'] ?? '/'),
                                 'views' => $pageViews,
@@ -221,23 +283,24 @@ $visitsSortUrl = static function (string $column) use ($visits, $urlFor): string
                     'pagination' => $pages['pagination'] ?? null,
                     'show_results_label' => false,
                 ]) ?>
-            </div>
-        </div>
+            </section>
 
-        <div class="col-12 col-xl-6">
-            <div class="border rounded-5 p-3 p-md-4 admin-table-card fb-analytics-table-card" data-admin-table data-ajax-table="analytics-visits">
+            <section class="fb-card fb-analytics-panel admin-table-card fb-analytics-table-card" aria-labelledby="analytics-visits-title" data-admin-table data-ajax-table="analytics-visits">
                 <div class="fb-analytics-table-heading">
-                    <h2 class="h5 mb-0"><?= print_translation('admin_analytics_latest_title') ?></h2>
-                    <span class="fb-analytics-table-total"><?= print_translation('admin_analytics_col_visits') ?> · <?= number_format((int)($visits['total'] ?? 0), 0, '.', ' ') ?></span>
+                    <div>
+                        <h2 class="h5 mb-1" id="analytics-visits-title"><?= print_translation('admin_analytics_view_log') ?></h2>
+                        <p class="fb-card-subtitle"><?= print_translation('admin_analytics_view_log_hint') ?></p>
+                    </div>
                 </div>
+                <?php $mobileSort(array_merge(...$visitColumns), $visits, 'created_at', $visitsSortUrl); ?>
                 <?php $visitsMobileCards = []; ?>
                 <?php ob_start(); ?>
                     <thead class="position-sticky top-0">
                         <tr>
-                            <?php foreach ([['created_at' => 'admin_analytics_col_time', 'country' => 'admin_analytics_col_country'], ['device' => 'admin_analytics_col_device', 'browser' => 'admin_analytics_col_browser'], ['page' => 'admin_analytics_col_page', 'source' => 'admin_analytics_col_source']] as $columns): ?>
+                            <?php foreach ($visitColumns as $columns): ?>
                                 <th scope="col">
                                     <?php foreach ($columns as $column => $labelKey): ?>
-                                        <a class="fb-analytics-sort" href="<?= $visitsSortUrl($column) ?>"><?= print_translation($labelKey) ?><?= $sortIndicator((string)($visits['sort'] ?? 'created_at'), (string)($visits['direction'] ?? 'desc'), $column) ?></a>
+                                        <a class="fb-analytics-sort" href="<?= htmlSC($visitsSortUrl($column)) ?>"><?= print_translation($labelKey) ?><?= $sortIndicator((string)($visits['sort'] ?? 'created_at'), (string)($visits['direction'] ?? 'desc'), $column) ?></a>
                                     <?php endforeach; ?>
                                 </th>
                             <?php endforeach; ?>
@@ -293,7 +356,7 @@ $visitsSortUrl = static function (string $column) use ($visits, $urlFor): string
                     'content' => $adminTableContent,
                     'table_class' => 'admin-analytics-table admin-analytics-table--visits-full',
                     'mobile_cards' => $visitsMobileCards,
-                    'caption' => return_translation('admin_analytics_latest_title'),
+                    'caption' => return_translation('admin_analytics_view_log'),
                 ]) ?>
                 <?= view()->renderPartial('admin/partials/table_footer', [
                     'visible' => count((array)($visits['items'] ?? [])),
@@ -301,8 +364,15 @@ $visitsSortUrl = static function (string $column) use ($visits, $urlFor): string
                     'pagination' => $visits['pagination'] ?? null,
                     'show_results_label' => false,
                 ]) ?>
-            </div>
-        </div>
+            </section>
     </div>
+
+    <details class="fb-card fb-analytics-geo" data-geoip-status="<?= htmlSC($geoIpState) ?>">
+        <summary><i class="ci-info" aria-hidden="true"></i> <?= print_translation('admin_analytics_geo_title') ?> · GeoIP</summary>
+        <p class="mb-0"><?= print_translation($geoIpStatusKey) ?></p>
+        <?php if ($geoIpState === 'enabled'): ?>
+            <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>
+        <?php endif; ?>
+    </details>
 
 <?= view()->renderPartial('admin/shell_close') ?>

@@ -41,30 +41,42 @@ final class AnalyticsService
             return;
         }
 
-        $this->track([]);
+        $this->track(['page' => $_SERVER['REQUEST_URI'] ?? '/'] + request()->getData());
     }
 
     public function track(array $payload): void
     {
-        $payload = array_intersect_key($payload, array_flip([
-            'page', 'landing_page', 'referer', 'utm_source', 'utm_medium',
-            'utm_campaign', 'utm_content', 'utm_term',
-        ]));
-        $currentPage = $this->sanitizePage((string)($payload['page'] ?? '/'));
-        if (!session()->get('analytics.landing_page')) {
-            session()->set(
-                'analytics.landing_page',
-                $this->sanitizePage((string)($payload['landing_page'] ?? $currentPage))
-            );
+        $rawPage = $payload['page'] ?? '/';
+        $basePath = (string)parse_url(base_url(), PHP_URL_PATH);
+        if (!is_string($rawPage) || !UtmAttribution::eligiblePath($rawPage, $basePath, array_keys(LANGS))) {
+            return;
         }
-
+        $currentPage = $this->sanitizePage($rawPage);
         $ip = $this->clientIp();
         if ($this->isPrivateIp($ip)) {
             return;
         }
+        if (!session()->get('analytics.landing_page')) {
+            $landingPage = $payload['landing_page'] ?? $currentPage;
+            session()->set(
+                'analytics.landing_page',
+                $this->sanitizePage(is_string($landingPage) ? $landingPage : $currentPage)
+            );
+        }
+
+        $now = time();
+        $supportsAttribution = $this->repository->supportsUtmAttribution();
+        $utm = UtmAttribution::record($payload, explode('?', $currentPage, 2)[0] ?: '/',
+            $supportsAttribution ? session()->get(UtmAttribution::SESSION_KEY) : null, $now);
+        if ($supportsAttribution && $utm['state'] !== null) {
+            session()->set(UtmAttribution::SESSION_KEY, $utm['state']);
+        } else {
+            session()->remove(UtmAttribution::SESSION_KEY);
+        }
 
         $userAgent = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
-        $referer = $this->limitString((string)($payload['referer'] ?? ($_SERVER['HTTP_REFERER'] ?? '')), 2048);
+        $referer = $payload['referer'] ?? ($_SERVER['HTTP_REFERER'] ?? '');
+        $referer = $this->limitString(is_string($referer) ? $referer : '', 2048);
         // Landing attribution is persisted before slow GeoIP/file work.
         session()->close();
         $this->loadGeoIpReader();
@@ -80,23 +92,18 @@ final class AnalyticsService
             'os' => $this->detectOs($userAgent),
             'browser' => $this->detectBrowser($userAgent),
             'referer' => $referer,
-            'source' => $this->detectSource($referer, $this->payloadValue($payload, 'utm_source')),
+            'source' => $this->detectSource($referer, UtmAttribution::value($payload['utm_source'] ?? null)),
             'landing_page' => (string)session()->get('analytics.landing_page', $currentPage),
             'current_page' => $currentPage,
-            'utm_source' => $this->payloadValue($payload, 'utm_source'),
-            'utm_medium' => $this->payloadValue($payload, 'utm_medium'),
-            'utm_campaign' => $this->payloadValue($payload, 'utm_campaign'),
-            'utm_content' => $this->payloadValue($payload, 'utm_content'),
-            'utm_term' => $this->payloadValue($payload, 'utm_term'),
-            'created_at' => date('Y-m-d H:i:s'),
-        ]);
+            'created_at' => date('Y-m-d H:i:s', $now),
+        ] + $utm['visit']);
     }
 
     public function dashboardData(): array
     {
         $cacheKey = locale_cache_key('analytics', 'dashboard');
         $cached = cache()->get($cacheKey);
-        if (is_array($cached)) {
+        if (is_array($cached) && isset($cached['utm'])) {
             return $cached;
         }
 
@@ -127,6 +134,7 @@ final class AnalyticsService
             'devices' => $this->repository->topGrouped('os', $last30, 10),
             'pages' => $this->repository->popularPages($last30, self::DASHBOARD_TABLE_LIMIT),
             'latest' => $this->normalizeVisitRows($this->repository->latest(self::DASHBOARD_TABLE_LIMIT)),
+            'utm' => $this->repository->supportsUtmAttribution() ? (new UtmAnalyticsService())->dashboardData() : [],
         ];
 
         cache()->set($cacheKey, $data, $this->cacheTtl);
@@ -192,6 +200,7 @@ final class AnalyticsService
         $this->clearDashboardCache();
         session()->remove('analytics.landing_page');
         session()->remove('analytics.last_visit_at');
+        session()->remove(UtmAttribution::SESSION_KEY);
     }
 
     public function clearDashboardCache(): void
@@ -877,11 +886,6 @@ final class AnalyticsService
         $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
 
         return $this->limitString($path . $query, 2048);
-    }
-
-    private function payloadValue(array $payload, string $key): string
-    {
-        return $this->limitString((string)($payload[$key] ?? ''), 255);
     }
 
     private function limitString(string $value, int $length): string

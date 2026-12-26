@@ -35,9 +35,7 @@ final class AnalyticsController extends BaseController
         try {
             $this->analytics->track(request()->getData());
         } catch (\Throwable $exception) {
-            log_error_details('Analytics tracking failed', [
-                'Payload' => request()->getData(),
-            ], $exception);
+            log_error_details('Analytics tracking failed', [], $exception);
         }
 
         response()->json(['status' => 'accepted']);
