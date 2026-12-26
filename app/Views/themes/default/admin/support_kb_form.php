@@ -43,6 +43,7 @@ $action = $is_edit ? base_href('/admin/support/knowledge-base/edit/' . (int)$art
                     'validation_class' => get_validation_class('content'),
                     'editor_id' => 'supportKbBlockEditor',
                     'default_directory' => 'support',
+                    'recovery_scope' => 'support-kb',
                 ]) ?>
                 <?= get_errors('content') ?>
             </div>

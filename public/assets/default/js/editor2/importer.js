@@ -132,7 +132,7 @@
             return null;
         }
         const parsed = new DOMParser().parseFromString(String(html), 'text/html');
-        const snapshot = parsed.querySelector('template[data-fb-editor-state]');
+        const snapshot = parsed.querySelector('template[data-fb-editor-state="2"]');
         if (!snapshot) {
             return null;
         }
@@ -142,7 +142,7 @@
         }
         try {
             const state = JSON.parse(base64Decode(encoded));
-            return normalizeState(state, registry);
+            return state && Array.isArray(state.blocks) ? normalizeState(state, registry) : null;
         } catch (error) {
             return null;
         }

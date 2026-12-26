@@ -42,6 +42,9 @@ $label = static fn(string $name, string $fallback): string => trim((string)($lab
                     <option value="h<?= $level ?>">H<?= $level ?></option>
                 <?php endfor; ?>
                 <option value="quote"><?= htmlSC($label('quote', 'Quote')) ?></option>
+                <option value="bulletList"><?= htmlSC($label('bulletList', 'Bullet list')) ?></option>
+                <option value="orderedList"><?= htmlSC($label('orderedList', 'Numbered list')) ?></option>
+                <option value="checklist"><?= htmlSC($label('checklist', 'Checklist')) ?></option>
             </select>
 
             <label class="visually-hidden" for="<?= htmlSC($editor_id) ?>Font"><?= htmlSC($label('font', 'Font')) ?></label>
@@ -200,6 +203,6 @@ $label = static fn(string $name, string $fallback): string => trim((string)($lab
         <button type="button" class="btn btn-sm btn-outline-secondary" data-editor-search-next aria-label="<?= htmlSC($label('next', 'Next')) ?>"><i class="ci-chevron-down"></i></button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-editor-replace-one><?= htmlSC($label('replace', 'Replace')) ?></button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-editor-replace-all><?= htmlSC($label('replaceAll', 'Replace all')) ?></button>
-        <button type="button" class="btn btn-sm btn-icon btn-outline-secondary rounded-circle" data-editor-search-close><i class="ci-close"></i></button>
+        <button type="button" class="btn btn-sm btn-icon btn-outline-secondary rounded-circle" data-editor-search-close aria-label="<?= htmlSC($close_label) ?>"><i class="ci-close"></i></button>
     </div>
 </section>

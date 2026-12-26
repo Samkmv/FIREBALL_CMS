@@ -69,6 +69,8 @@ __pycache__/
 !/tests/plugin_marketplace.php
 !/tests/plugin_layout_fixture.php
 !/tests/plugin_layout_browser.mjs
+!/tests/block_editor_fixture.php
+!/tests/block_editor_browser.mjs
 !/tests/vpn_xray_auto_unit.php
 !/tests/vpn_xray_auto_lab.py
 !/tests/vpn_native_agent_test.py

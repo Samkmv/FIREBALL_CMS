@@ -59,6 +59,10 @@ final class BlockEditorService
         $editorId = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($options['editor_id'] ?? 'blockEditor'));
         $editorId = $editorId !== '' ? $editorId : 'blockEditor';
         $defaultDirectory = (string)($options['default_directory'] ?? ($entityType === 'page' ? 'pages' : 'posts'));
+        $config = $this->buildConfig($entityType, $defaultDirectory);
+        if (!empty($options['recovery_scope'])) {
+            $config['recoveryScope'] = (string)$options['recovery_scope'];
+        }
 
         return $this->renderModuleView('editor', [
             'entity_type' => $entityType,
@@ -68,7 +72,7 @@ final class BlockEditorService
             'content' => $content,
             'validation_class' => $validationClass,
             'editor_id' => $editorId,
-            'config' => $this->buildConfig($entityType, $defaultDirectory),
+            'config' => $config,
             'close_label' => $this->translateOrFallback('admin_btn_close', 'Close'),
             'delete_title' => $this->translateOrFallback('admin_post_builder_delete_confirm_title', 'Remove block?'),
             'delete_text' => $this->translateOrFallback('admin_post_builder_delete_confirm_text', 'This action cannot be undone. The block will be removed from the content.'),
