@@ -118,8 +118,9 @@ $actions = '<div class="fb-plugin-page-actions"><a class="btn btn-outline-second
                                 <input type="hidden" name="slug" value="<?= htmlSC($item['slug']) ?>">
                                 <input type="hidden" name="category" value="<?= htmlSC($selectedCategory) ?>">
                                 <input type="hidden" name="q" value="<?= htmlSC($searchQuery) ?>">
-                                <button class="btn btn-dark rounded-pill w-100 d-inline-flex align-items-center justify-content-center gap-2" type="submit" <?= $canInstall ? '' : 'disabled' ?>>
-                                    <i class="ci-download" aria-hidden="true"></i><?= print_translation('admin_plugins_install') ?>
+                                <button class="btn btn-dark rounded-pill" type="submit" <?= $canInstall ? '' : 'disabled' ?>>
+                                    <i class="ci-download" aria-hidden="true"></i>
+                                    <span><?= print_translation('admin_plugins_install') ?></span>
                                 </button>
                             </form>
                         </div>

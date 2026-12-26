@@ -57,6 +57,7 @@ namespace {
             'configured' => true, 'source_older' => true, 'remote_version' => '1.1.1',
             'status' => 'error', 'message' => str_repeat('LongDiagnosticMessage', 6),
         ]],
+        array_replace($plugin, ['name' => 'Notifications', 'slug' => 'notifications', 'status' => 'inactive', 'valid' => false]),
     ];
     $catalog = [
         'plugins' => [array_replace($plugin, ['installed' => false]) + ['category' => 'network', 'local' => true]],

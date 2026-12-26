@@ -980,36 +980,40 @@ html:has(.fb-admin) {
 
 .fb-plugin-card-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fb-space-2);
 }
 
-.fb-plugin-card-actions form {
+.fb-plugin-card-actions > form {
+    display: flex;
     min-width: 0;
 }
 
-.fb-plugin-card-actions .fb-plugin-action-primary {
+.fb-plugin-card-actions > .fb-plugin-action-primary,
+.fb-plugin-card-actions > form:only-child {
     grid-column: 1 / -1;
 }
 
-.fb-plugin-card-actions form:only-child {
-    grid-column: 1 / -1;
-}
-
-.fb-plugin-card-actions .btn {
-    min-height: 40px;
+.fb-plugin-card-actions > form > .btn {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: var(--fb-space-2);
     padding-right: 12px;
     padding-left: 12px;
     font-size: .76rem;
 }
 
-@container (max-width: 430px) {
-    .fb-plugin-card-actions {
-        grid-template-columns: 1fr;
-    }
+.fb-plugin-card-actions .btn > span {
+    min-width: 0;
+}
 
-    .fb-plugin-card-actions form {
-        grid-column: 1 / -1;
+@container (min-width: 29rem) {
+    .fb-plugin-card-actions {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
@@ -1067,14 +1071,6 @@ html:has(.fb-admin) {
 
     .fb-plugin-card-footer {
         padding: 0 18px 18px;
-    }
-
-    .fb-plugin-card-actions {
-        grid-template-columns: 1fr;
-    }
-
-    .fb-plugin-card-actions form {
-        grid-column: 1 / -1;
     }
 }
 

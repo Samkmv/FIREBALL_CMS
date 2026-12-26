@@ -108,7 +108,7 @@ $pageActions .= '</div>';
             <a class="btn btn-dark rounded-pill" href="<?= htmlSC(base_href('/admin/plugins/catalog')) ?>"><?= print_translation('admin_plugin_marketplace_title') ?></a>
         </div>
     <?php else: ?>
-        <div class="row gy-4 align-items-start fb-plugin-grid">
+        <div class="row gy-4 fb-plugin-grid">
             <?php foreach ($plugins as $plugin): ?>
                 <?php
                 $pluginSlug = (string)($plugin['slug'] ?? '');
@@ -158,7 +158,7 @@ $pageActions .= '</div>';
                 $detailsId = 'plugin-details-' . (preg_replace('/[^a-z0-9_-]+/i', '-', $pluginSlug) ?: 'plugin');
                 ?>
                 <div class="col-md-6 col-xl-4">
-                    <article id="plugin-<?= htmlSC($pluginSlug) ?>" class="card rounded-5 fb-plugin-card<?= $isActive ? ' is-active' : '' ?>">
+                    <article id="plugin-<?= htmlSC($pluginSlug) ?>" class="card h-100 rounded-5 fb-plugin-card<?= $isActive ? ' is-active' : '' ?>">
                         <div class="card-body fb-plugin-card-body">
                             <div class="fb-plugin-card-header">
                                 <span class="fb-plugin-card-icon" aria-hidden="true"><i class="ci-package"></i></span>
@@ -279,10 +279,9 @@ $pageActions .= '</div>';
                                     >
                                         <?= get_csrf_field() ?>
                                         <input type="hidden" name="slug" value="<?= htmlSC($pluginSlug) ?>">
-                                        <button class="btn btn-warning rounded-pill w-100 d-inline-flex align-items-center justify-content-center gap-2" type="submit">
+                                        <button class="btn btn-warning rounded-pill" type="submit">
                                             <i class="ci-download" aria-hidden="true"></i>
-                                            <?= print_translation('admin_plugin_updates_install') ?>
-                                            <?= htmlSC($remoteVersion) ?>
+                                            <span><?= print_translation('admin_plugin_updates_install') ?> <?= htmlSC($remoteVersion) ?></span>
                                         </button>
                                     </form>
                                 <?php endif; ?>
@@ -290,9 +289,9 @@ $pageActions .= '</div>';
                                     <form action="<?= base_href('/admin/plugins/check-update') ?>" method="post">
                                         <?= get_csrf_field() ?>
                                         <input type="hidden" name="slug" value="<?= htmlSC($pluginSlug) ?>">
-                                        <button class="btn btn-outline-dark rounded-pill w-100 d-inline-flex align-items-center justify-content-center gap-2" type="submit">
+                                        <button class="btn btn-outline-secondary rounded-pill" type="submit">
                                             <i class="ci-refresh-cw" aria-hidden="true"></i>
-                                            <?= print_translation('admin_plugin_updates_check') ?>
+                                            <span><?= print_translation('admin_plugin_updates_check') ?></span>
                                         </button>
                                     </form>
                                 <?php endif; ?>
@@ -300,16 +299,16 @@ $pageActions .= '</div>';
                                     <form class="<?= $updateConfigured ? '' : 'fb-plugin-action-primary' ?>" action="<?= base_href('/admin/plugins/activate') ?>" method="post">
                                         <?= get_csrf_field() ?>
                                         <input type="hidden" name="slug" value="<?= htmlSC($pluginSlug) ?>">
-                                        <button class="btn btn-dark rounded-pill w-100" type="submit" <?= $isValid ? '' : 'disabled' ?>>
-                                            <?= print_translation('admin_plugins_activate') ?>
+                                        <button class="btn btn-dark rounded-pill" type="submit" <?= $isValid ? '' : 'disabled' ?>>
+                                            <span><?= print_translation('admin_plugins_activate') ?></span>
                                         </button>
                                     </form>
                                 <?php else: ?>
                                     <form class="<?= $updateConfigured ? '' : 'fb-plugin-action-primary' ?>" action="<?= base_href('/admin/plugins/deactivate') ?>" method="post" data-admin-delete-form data-delete-message="<?= htmlSC(return_translation('admin_plugins_deactivate_confirm')) ?>" data-delete-item="<?= htmlSC((string)$plugin['name']) ?>">
                                         <?= get_csrf_field() ?>
                                         <input type="hidden" name="slug" value="<?= htmlSC($pluginSlug) ?>">
-                                        <button class="btn btn-outline-secondary rounded-pill w-100" type="submit">
-                                            <?= print_translation('admin_plugins_deactivate') ?>
+                                        <button class="btn btn-outline-secondary rounded-pill" type="submit">
+                                            <span><?= print_translation('admin_plugins_deactivate') ?></span>
                                         </button>
                                     </form>
                                 <?php endif; ?>

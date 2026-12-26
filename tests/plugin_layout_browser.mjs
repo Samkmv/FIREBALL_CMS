@@ -24,7 +24,7 @@ writeFileSync(path.join(profile, 'user.js'), [
 
 const browser = spawn(firefox, [
     '--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', '0', 'about:blank',
-], {stdio: ['ignore', 'pipe', 'pipe']});
+], {stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, TMPDIR: scratch}});
 const exited = new Promise(resolve => browser.once('close', resolve));
 let socket;
 
@@ -111,6 +111,27 @@ try {
                         }
                         for (const element of document.querySelectorAll('.fb-plugin-card-heading h2, .fb-plugin-card-heading code, .fb-plugin-version-strip strong, .fb-plugin-update-state, .fb-plugin-card-actions .btn, .fb-plugin-details-body')) {
                             if (element.scrollWidth > element.clientWidth + 1) return 'Card overflow: ' + element.className + ' ' + element.textContent.trim();
+                        }
+                        const cards = [...document.querySelectorAll('.fb-plugin-card')];
+                        const close = (a, b) => Math.abs(a - b) <= 1;
+                        for (const [index, card] of cards.entries()) {
+                            const cardBounds = card.getBoundingClientRect();
+                            const footer = card.querySelector('.fb-plugin-card-actions').getBoundingClientRect();
+                            const buttons = [...card.querySelectorAll('.fb-plugin-card-actions .btn')].map(button => button.getBoundingClientRect());
+                            if (buttons.some(button => button.height < 43 || button.left < footer.left - 1 || button.right > footer.right + 1)) return 'Card button size or alignment: ' + card.id + ' ' + JSON.stringify(buttons);
+                            if (buttons.length === 1 && !close(buttons[0].width, footer.width)) return 'Single action does not fill the footer';
+                            for (const [position, button] of buttons.entries()) {
+                                for (const other of buttons.slice(position + 1)) {
+                                    if (close(button.top, other.top) && (!close(button.height, other.height) || !close(button.width, other.width))) return 'Actions in the same row have different sizes';
+                                }
+                            }
+                            if (cardBounds.width < 29 * parseFloat(getComputedStyle(document.documentElement).fontSize) && buttons.some(button => !close(button.width, footer.width))) return 'Actions do not stack on a narrow card';
+                            if ('${screen}' === 'plugins') {
+                                for (const other of cards.slice(index + 1)) {
+                                    const otherBounds = other.getBoundingClientRect();
+                                    if (close(cardBounds.top, otherBounds.top) && !close(footer.bottom, other.querySelector('.fb-plugin-card-actions').getBoundingClientRect().bottom)) return 'Neighboring card actions have different baselines';
+                                }
+                            }
                         }
                         if (document.documentElement.scrollWidth > innerWidth + 1) {
                             const protruding = [...document.querySelectorAll('main *')].filter(element => {
