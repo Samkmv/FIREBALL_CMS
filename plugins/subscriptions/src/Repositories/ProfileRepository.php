@@ -2,6 +2,7 @@
 
 namespace Fireball\Subscriptions\Repositories;
 
+use Fireball\Subscriptions\Support\AddressNormalizer;
 use Fireball\Subscriptions\Support\RussianRegionCatalog;
 use Fireball\Subscriptions\Support\RussianPhone;
 
@@ -143,6 +144,9 @@ final class ProfileRepository
         }
         if (array_key_exists('region', $data)) {
             $columns['region'] = (new RussianRegionCatalog())->normalize($columns['region'], $columns['country']);
+        }
+        if (isset($data['street'])) {
+            $columns['street'] = (new AddressNormalizer())->formatStreet($columns['street']);
         }
         if ($columns['email'] !== '' && filter_var($columns['email'], FILTER_VALIDATE_EMAIL) === false) {
             throw new \InvalidArgumentException(\FireballPluginSubscriptions::t('subscriptions_error_email'));

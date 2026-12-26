@@ -96,16 +96,18 @@ check([], $service->suggest('city', "Же' OR 1=1 --", $context), 'SQL-looking i
 
 $addCatalog('Ставропольский край', 'Железноводск', 'ул. Ленина', '1', '357400');
 $addCatalog('Ставропольский край', 'Железноводск', 'пер. Ленина', '2', '357401');
-check(['пер. Ленина', 'ул. Ленина'], $values($service->suggest('street', 'Лени', $context)), 'Postal street prefixes do not hide name-based suggestions');
-check(['ул. Ленина'], $values($service->suggest('street', 'ул. Лени', $context)), 'Explicit street type still narrows the lookup');
-check(['1'], $values($service->suggest('house', '1', array_replace($context, ['street' => 'ул. Ленина']))), 'House lookup retains the chosen street type');
+check(['Пер. Ленина', 'Ул. Ленина'], $values($service->suggest('street', 'Лени', $context)), 'Postal street prefixes do not hide name-based suggestions');
+check(['Ул. Ленина'], $values($service->suggest('street', 'ул. Лени', $context)), 'Explicit street type still narrows the lookup');
+check(['1'], $values($service->suggest('house', '1', array_replace($context, ['street' => 'Ул. Ленина']))), 'House lookup retains the chosen street type');
 
 $addProfile(42, 'Ставропольский край', 'Железноводск', 'Октябрьская', '41', '999999');
 $addProfile(43, 'Ставропольский край', 'Железноводск', 'Профильная', '77', '357403');
 $addProfile(44, 'Ставропольский край', 'Жемчужный', 'Профильная', '79', '357404');
 $addProfile(45, 'Краснодарский край', 'Железноводск', 'Профильная', '78', '350001');
+$addProfile(46, 'Ставропольский край', 'Железноводск', 'ул. ёЛОЧКА', '3', '357405');
 check(['Железноводск', 'Жемчужный'], $values($service->suggest('city', 'Же', $context)), 'Existing profiles supplement imported cities without duplicates');
 check(['Профильная'], $values($service->suggest('street', 'пРОФ', $context)), 'Local profiles supplement missing streets');
+check(['Ул. Ёлочка'], $values($service->suggest('street', 'елочк', $context)), 'Profile fallback accepts a street-name prefix and formats the result');
 check(['77'], $values($service->suggest('house', '7', array_replace($context, ['street' => 'Профильная']))), 'Profile fallback respects region, city and street');
 check([['value' => '77', 'label' => '77', 'postal_code' => '357403']], $service->suggest('house', '7', array_replace($context, ['street' => 'Профильная'])), 'Suggestions expose no subscriber IDs, email or apartment');
 check('357400', $service->suggest('house', '41', $context)[0]['postal_code'] ?? null, 'Imported directory wins over duplicate profile data');
@@ -130,7 +132,7 @@ check(12, count($service->suggest('city', 'Пос', $context)), 'Profile fallbac
 // Exercise existing persistence: a local catalog is helpful, not a complete national registry.
 $saved = $repository->saveProfile(41, [
     'country' => 'Россия', 'region' => 'Stavropol Krai', 'city' => 'Новый посёлок',
-    'street' => 'Новая улица', 'house' => '9А', 'postal_code' => '357499',
+    'street' => 'НОВАЯ   УЛИЦА', 'house' => '9А', 'postal_code' => '357499',
 ]);
 foreach (['city' => 'Новый посёлок', 'street' => 'Новая улица', 'house' => '9А', 'postal_code' => '357499'] as $key => $value) {
     check($value, $saved[$key], 'Manual address outside the catalog remains saveable: ' . $key);

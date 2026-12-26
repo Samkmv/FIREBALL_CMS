@@ -24,7 +24,103 @@ final class AddressNormalizer
         'boulevard' => 'бульвар',
     ];
 
-    public function normalizeRule(string $address): array
+    public function normalizeRule(string $address, string $apartmentList = ''): array
+    {
+        $parts = $this->parseRule($address);
+        if ($apartmentList === '') {
+            return $parts;
+        }
+        if ($parts['normalized_house'] === null || $parts['normalized_apartment'] !== null) {
+            throw new \InvalidArgumentException('Apartment list needs a house number and can only be entered once.');
+        }
+        return $this->withApartments($parts, explode(',', $apartmentList));
+    }
+
+    private function parseRule(string $address): array
+    {
+        $segments = explode(',', $address);
+        $addressPart = array_shift($segments);
+        while ($segments !== []) {
+            $parts = $this->parseAddress($addressPart);
+            $next = ltrim($segments[0]);
+            if ($parts['normalized_house'] !== null && $parts['normalized_street'] !== ''
+                && preg_match('/^(?:корпус|корп|к)\.?\s*\d/iu', $next) !== 1) {
+                if ($parts['normalized_apartment'] !== null) {
+                    array_unshift($segments, $parts['normalized_apartment']);
+                }
+                $parts['address_without_apartments'] = $this->withoutApartmentMarker($addressPart);
+                return $this->withApartments($parts, $segments);
+            }
+            $addressPart .= ',' . array_shift($segments);
+        }
+
+        $parts = $this->parseAddress($addressPart);
+        $parts['address_without_apartments'] = $parts['normalized_apartment'] === null
+            ? trim($address) : $this->withoutApartmentMarker($address);
+        return $parts;
+    }
+
+    private function withoutApartmentMarker(string $address): string
+    {
+        $address = preg_replace('/(?<![\p{L}\p{N}])(?:квартира|кв)\.?\s*\d+[a-zа-яё]?(?![\p{L}\p{N}])/iu', '', $address, 1) ?? $address;
+        return trim($address, ", \n\r\t");
+    }
+
+    private function withApartments(array $parts, array $segments): array
+    {
+        $apartments = $this->normalizeApartments($segments);
+        $parts['normalized_apartment'] = $apartments;
+        $parts['rule_type'] = 'apartment';
+        $parts['normalized_address'] = $this->format(
+            $parts['street_type'], $parts['normalized_street'], $parts['normalized_house'], $apartments
+        );
+        return $parts;
+    }
+
+    public function formatStreet(string $street): string
+    {
+        $street = trim(preg_replace('/\s+/u', ' ', $street) ?? $street);
+
+        return preg_replace_callback('/\p{L}+(?:-\p{L}+)*/u', static function (array $match): string {
+            $word = $match[0][0];
+            $lower = mb_strtolower($word, 'UTF-8');
+            if (in_array($lower, ['снт', 'днт', 'днп', 'гск'], true)) {
+                return mb_strtoupper($lower, 'UTF-8');
+            }
+            if ($match[0][1] > 0 && (isset(self::STREET_TYPES[$lower])
+                || in_array($lower, ['лет', 'им', 'имени', 'на', 'де', 'фон', 'des', 'de', 'am', 'an', 'der', 'den'], true))) {
+                return $lower;
+            }
+            if (in_array($lower, ['пр-т', 'пр-кт', 'б-р', 'кв-л'], true)) {
+                return mb_strtoupper(mb_substr($lower, 0, 1), 'UTF-8') . mb_substr($lower, 1);
+            }
+            if (preg_match('/\p{Cyrillic}/u', $word) !== 1
+                && $word !== $lower && $word !== mb_strtoupper($word, 'UTF-8')) {
+                return $word;
+            }
+            return mb_convert_case($word, MB_CASE_TITLE, 'UTF-8');
+        }, $street, -1, $count, PREG_OFFSET_CAPTURE) ?? $street;
+    }
+
+    private function normalizeApartments(array $segments): string
+    {
+        $apartments = [];
+        foreach ($segments as $segment) {
+            if (preg_match('/^\s*(?:(?:квартира|кв)\.?\s*)?([0-9]+[a-zа-яё]?)\s*$/iu', $segment, $match) !== 1) {
+                throw new \InvalidArgumentException('Invalid apartment list.');
+            }
+            $apartments[] = $this->base($match[1]);
+        }
+        $apartments = array_unique($apartments);
+        sort($apartments, SORT_STRING);
+        $value = implode(',', $apartments);
+        if (mb_strlen($value) > 50) {
+            throw new \InvalidArgumentException('Apartment list exceeds the storage limit.');
+        }
+        return $value;
+    }
+
+    private function parseAddress(string $address): array
     {
         $value = $this->base($address);
         if ($value === '') {
@@ -72,7 +168,7 @@ final class AddressNormalizer
 
     public function normalizeProfile(array $profile): array
     {
-        $streetParts = $this->normalizeRule((string)($profile['street'] ?? ''));
+        $streetParts = $this->parseAddress((string)($profile['street'] ?? ''));
         $house = $this->normalizeHouse((string)($profile['house'] ?? ''));
         $apartment = $this->normalizeApartment((string)($profile['apartment'] ?? ''));
         if ($house === '') {

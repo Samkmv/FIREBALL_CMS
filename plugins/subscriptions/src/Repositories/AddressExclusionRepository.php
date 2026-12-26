@@ -85,10 +85,29 @@ final class AddressExclusionRepository
 
     public function save(array $data, ?int $id, int $actorId): int
     {
-        $address = mb_substr(trim((string)($data['address'] ?? '')), 0, 500);
-        $parts = (new AddressNormalizer())->normalizeRule($address);
+        $address = trim((string)($data['address'] ?? ''));
+        $apartments = trim((string)($data['apartments'] ?? ''));
+        if (mb_strlen($address) > 500) {
+            throw new \InvalidArgumentException(\FireballPluginSubscriptions::t('subscriptions_exclusion_address_required'));
+        }
+        try {
+            if (mb_strlen($apartments) > 500) {
+                throw new \InvalidArgumentException('Apartment input exceeds the form limit.');
+            }
+            $parts = (new AddressNormalizer())->normalizeRule($address, $apartments);
+        } catch (\InvalidArgumentException $exception) {
+            throw new \InvalidArgumentException(
+                \FireballPluginSubscriptions::t('subscriptions_exclusion_apartments_invalid'), 0, $exception
+            );
+        }
         if ($address === '' || (string)$parts['normalized_street'] === '') {
             throw new \InvalidArgumentException(\FireballPluginSubscriptions::t('subscriptions_exclusion_address_required'));
+        }
+        if ($apartments !== '') {
+            $address .= ', ' . str_replace(',', ', ', $parts['normalized_apartment']);
+            if (mb_strlen($address) > 500) {
+                throw new \InvalidArgumentException(\FireballPluginSubscriptions::t('subscriptions_exclusion_address_required'));
+            }
         }
 
         $duplicateParams = [(string)$parts['normalized_address']];
@@ -154,6 +173,22 @@ final class AddressExclusionRepository
         $this->refreshProfileMatches();
 
         return (int)$id;
+    }
+
+    public function formValues(?array $exclusion): array
+    {
+        $address = (string)($exclusion['address'] ?? '');
+        $apartments = (string)($exclusion['normalized_apartment'] ?? '');
+        if ($apartments !== '' && !empty($exclusion['normalized_house'])) {
+            try {
+                $parts = (new AddressNormalizer())->normalizeRule($address);
+                $address = $parts['address_without_apartments'];
+            } catch (\InvalidArgumentException) {
+                return ['address' => $address, 'apartments' => ''];
+            }
+            return ['address' => $address, 'apartments' => str_replace(',', ', ', $apartments)];
+        }
+        return ['address' => $address, 'apartments' => ''];
     }
 
     public function delete(int $id, int $actorId): void

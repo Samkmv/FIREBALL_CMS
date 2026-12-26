@@ -73,7 +73,6 @@
     }
 
     function initAddressAutocomplete() {
-        if (typeof window.Choices !== 'function') return;
         document.querySelectorAll('form[data-subscriptions-address-form]').forEach(function (form) {
             if (form.dataset.addressChoicesInitialized === '1') return;
             const endpoint = String(form.dataset.addressSuggestUrl || '').trim();
@@ -91,7 +90,11 @@
             const regionInput = regionRoot && regionRoot.querySelector('[data-region-input]');
             const aliases = regionRoot
                 ? parseJson(regionRoot.dataset.countryAliases || '[]', []).map(normalizeCountry) : [];
+            const house = form.querySelector('[data-address-input="house"]');
             const postal = form.querySelector('[data-address-postal-code]');
+            function clearPostalCode() {
+                if (postal) postal.value = '';
+            }
             const states = {};
             const texts = {
                 choose: form.dataset.addressChoose || '',
@@ -100,7 +103,8 @@
                 manual: form.dataset.addressManual || ':value',
                 searching: form.dataset.addressSearching || '',
                 empty: form.dataset.addressNoResults || '',
-                unavailable: form.dataset.addressServiceUnavailable || ''
+                unavailable: form.dataset.addressServiceUnavailable || '',
+                streetCity: form.dataset.addressStreetCity || ''
             };
             function useDirectory() {
                 const key = normalizeCountry(country ? country.value : (regionRoot ? regionRoot.dataset.countryValue : ''));
@@ -110,10 +114,10 @@
                 const control = regionSelect && !regionSelect.disabled ? regionSelect : regionInput;
                 return control && !control.disabled ? control.value.trim() : '';
             }
-            function valueOf(type) {
-                const state = states[type];
+            function cityValue() {
+                const state = states.city;
                 if (state) return (state.select.disabled ? state.input.value : state.select.value).trim();
-                const control = form.querySelector('[name="' + type + '"]');
+                const control = form.querySelector('[name="city"]:not(:disabled)');
                 return control ? control.value.trim() : '';
             }
             function invalidate(state) {
@@ -123,6 +127,10 @@
                 state.controller = null;
             }
             function render(state, items, query, message) {
+                if (state.list) {
+                    renderStreet(state, items, message);
+                    return;
+                }
                 const selected = state.input.value;
                 const rows = [{ value: '', label: texts.choose, placeholder: true, selected: !selected }];
                 const seen = new Set(['']);
@@ -131,8 +139,7 @@
                     if (!value || seen.has(value)) return;
                     seen.add(value);
                     rows.push({
-                        value: value, label: String(item.label || value), selected: value === selected,
-                        customProperties: { postalCode: String(item.postal_code || '') }
+                        value: value, label: String(item.label || value), selected: value === selected
                     });
                 });
                 if (selected && !seen.has(selected)) {
@@ -151,37 +158,41 @@
             }
             function clearField(type) {
                 const state = states[type];
-                if (!state) return;
+                if (!state) {
+                    const input = form.querySelector('[data-address-input="' + type + '"]');
+                    if (input) input.value = '';
+                    return;
+                }
                 invalidate(state);
                 state.query = '';
                 state.input.value = '';
-                state.choices.hideDropdown(true);
+                state.choices?.hideDropdown(true);
                 render(state, [], '', '');
             }
             function clearAfter(type) {
                 if (type === 'city') {
                     clearField('street');
-                    clearField('house');
-                } else if (type === 'street') {
-                    clearField('house');
                 }
-                if (postal) postal.value = '';
+                if (house) house.value = '';
+                clearPostalCode();
             }
-            function commit(state, value, postalCode) {
+            function commit(state, value) {
                 value = String(value || '').trim();
                 if (value !== state.input.value) clearAfter(state.type);
                 invalidate(state);
                 state.input.value = value;
                 state.query = '';
                 state.status.textContent = state.hint;
-                if (state.type === 'house' && postalCode && postal) postal.value = postalCode;
             }
             async function load(state) {
                 const query = state.query.trim();
                 if (!useDirectory()) return;
-                const minimum = state.type === 'house' ? 1 : 2;
-                if (query.length < minimum) {
-                    render(state, [], state.query, texts.minimum.replace(':count', String(minimum)));
+                if (state.type === 'street' && !cityValue()) {
+                    render(state, [], state.query, texts.streetCity);
+                    return;
+                }
+                if (query.length < 2) {
+                    render(state, [], state.query, query ? texts.minimum.replace(':count', '2') : '');
                     return;
                 }
                 const requestId = state.requestId;
@@ -195,8 +206,7 @@
                     url.searchParams.set('q', query);
                     url.searchParams.set('country', country ? country.value : '');
                     url.searchParams.set('region', regionValue());
-                    url.searchParams.set('city', state.type === 'city' ? '' : valueOf('city'));
-                    url.searchParams.set('street', state.type === 'house' ? valueOf('street') : '');
+                    url.searchParams.set('city', state.type === 'city' ? '' : cityValue());
                     const response = await fetch(url.toString(), {
                         credentials: 'same-origin', cache: 'no-store',
                         headers: { Accept: 'application/json' }, signal: controller.signal
@@ -224,27 +234,101 @@
             function search(state, query) {
                 invalidate(state);
                 state.query = String(query || '');
-                // Invalidate dependent requests immediately, before the debounce expires.
-                const dependent = state.type === 'city' ? ['street', 'house'] : state.type === 'street' ? ['house'] : [];
-                dependent.forEach(function (type) {
-                    if (states[type]) {
-                        invalidate(states[type]);
-                        states[type].choices.hideDropdown(true);
-                    }
-                });
+                if (state.type === 'city' && states.street) {
+                    invalidate(states.street);
+                    renderStreet(states.street, [], '');
+                }
                 state.timer = setTimeout(function () { load(state); }, 180);
             }
 
-            ['city', 'street', 'house'].forEach(function (type) {
+            function renderStreet(state, items, message) {
+                state.active = -1;
+                state.input.removeAttribute('aria-activedescendant');
+                const options = items.map(function (item, index) {
+                    const button = document.createElement('button');
+                    button.id = state.list.id + '-' + index;
+                    button.type = 'button';
+                    button.tabIndex = -1;
+                    button.className = 'list-group-item list-group-item-action';
+                    button.setAttribute('role', 'option');
+                    button.setAttribute('aria-selected', 'false');
+                    button.textContent = item.label || item.value;
+                    button.addEventListener('mousedown', function (event) { event.preventDefault(); });
+                    button.addEventListener('click', function () {
+                        commit(state, item.value);
+                        renderStreet(state, [], '');
+                    });
+                    return button;
+                });
+                state.list.replaceChildren(...options);
+                state.list.hidden = options.length === 0;
+                state.input.setAttribute('aria-expanded', String(!state.list.hidden));
+                state.status.textContent = message || state.hint;
+            }
+
+            ['city', 'street'].forEach(function (type) {
                 const root = form.querySelector('[data-address-field="' + type + '"]');
                 if (!root) return;
                 const select = root.querySelector('[data-address-select]');
                 const input = root.querySelector('[data-address-input]');
                 const enhanced = root.querySelector('[data-address-enhanced]');
                 const status = root.querySelector('[data-address-status]');
-                if (!select || !input || !enhanced || !status) return;
+                if (!input || !status) return;
+                const state = {
+                    type: type, select: select, input: input, enhanced: enhanced,
+                    status: status, hint: status.textContent.trim(),
+                    query: '', requestId: 0, controller: null, timer: null
+                };
+                const list = root.querySelector('[data-address-street-options]');
+                if (list) {
+                    state.list = list;
+                    states[type] = state;
+                    input.setAttribute('role', 'combobox');
+                    input.setAttribute('aria-autocomplete', 'list');
+                    input.setAttribute('aria-controls', list.id);
+                    input.addEventListener('input', function () {
+                        clearAfter(type);
+                        renderStreet(state, [], '');
+                        search(state, input.value);
+                    });
+                    input.addEventListener('blur', function () {
+                        invalidate(state);
+                        renderStreet(state, [], '');
+                    });
+                    input.addEventListener('keydown', function (event) {
+                        if (event.isComposing) return;
+                        if (event.key === 'Escape') {
+                            if (!list.hidden) event.preventDefault();
+                            invalidate(state);
+                            renderStreet(state, [], '');
+                            return;
+                        }
+                        if (list.hidden) return;
+                        if (event.key === 'Enter' && state.active >= 0) {
+                            event.preventDefault();
+                            list.children[state.active].click();
+                        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                            event.preventDefault();
+                            const count = list.children.length;
+                            const next = event.key === 'ArrowDown' ? state.active + 1
+                                : (state.active < 0 ? count - 1 : state.active - 1);
+                            state.active = (next + count) % count;
+                            Array.from(list.children).forEach(function (option, index) {
+                                const active = index === state.active;
+                                option.classList.toggle('active', active);
+                                option.setAttribute('aria-selected', String(active));
+                            });
+                            const option = list.children[state.active];
+                            input.setAttribute('aria-activedescendant', option.id);
+                            option.scrollIntoView({ block: 'nearest' });
+                        }
+                    });
+                    return;
+                }
+                if (!select || !enhanced) return;
                 let choices;
                 try {
+                    if (typeof window.Choices !== 'function') throw new Error('Choices unavailable');
                     select.disabled = false;
                     enhanced.hidden = false;
                     // Reuse the CMS's bundled Choices component and its region-selector chrome.
@@ -258,13 +342,10 @@
                 } catch (_) {
                     select.disabled = true;
                     enhanced.hidden = true;
+                    input.addEventListener('input', function () { clearAfter(type); });
                     return;
                 }
-                const state = {
-                    type: type, select: select, input: input, enhanced: enhanced,
-                    choices: choices, status: status, hint: status.textContent.trim(),
-                    query: '', requestId: 0, controller: null, timer: null
-                };
+                state.choices = choices;
                 states[type] = state;
                 input.hidden = true;
                 input.disabled = true;
@@ -283,10 +364,8 @@
                 });
                 select.addEventListener('change', function (event) {
                     const value = event.detail ? event.detail.value : select.value;
-                    const item = choices.getValue();
-                    const postalCode = item && item.customProperties ? item.customProperties.postalCode : '';
-                    commit(state, value, postalCode);
-                    render(state, [{ value: String(value || ''), postal_code: postalCode }], '', '');
+                    commit(state, value);
+                    render(state, [{ value: String(value || '') }], '', '');
                 });
                 input.addEventListener('input', function () {
                     if (!input.disabled) {
@@ -302,6 +381,10 @@
                 const russian = useDirectory();
                 Object.values(states).forEach(function (state) {
                     invalidate(state);
+                    if (state.list) {
+                        renderStreet(state, [], '');
+                        return;
+                    }
                     state.choices.hideDropdown(true);
                     state.enhanced.hidden = !russian;
                     state.input.hidden = russian;
@@ -319,8 +402,8 @@
                 const nextCountry = normalizeCountry(country ? country.value : '');
                 const nextRegion = regionValue();
                 if (nextCountry !== lastCountry || nextRegion !== lastRegion) {
-                    ['city', 'street', 'house'].forEach(clearField);
-                    if (postal) postal.value = '';
+                    clearField('city');
+                    clearAfter('city');
                     lastCountry = nextCountry;
                     lastRegion = nextRegion;
                 }
@@ -332,13 +415,11 @@
             form.addEventListener('subscriptions:address-mode', syncMode);
             form.addEventListener('submit', function () {
                 // A typed manual value is still usable if the user presses Save directly.
-                ['city', 'street', 'house'].forEach(function (type) {
-                    const state = states[type];
-                    if (!state || state.select.disabled || !state.query.trim()) return;
-                    const value = state.query.trim();
-                    commit(state, value, '');
-                    render(state, [{ value: value }], '', '');
-                });
+                const state = states.city;
+                if (!state?.choices || state.select.disabled || !state.query.trim()) return;
+                const value = state.query.trim();
+                commit(state, value);
+                render(state, [{ value: value }], '', '');
             });
             syncMode();
         });

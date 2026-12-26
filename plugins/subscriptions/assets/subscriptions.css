@@ -1029,6 +1029,21 @@
     overflow-wrap: anywhere;
 }
 
+.subscriptions-address-field [data-address-street-options] {
+    margin-top: .25rem;
+    max-height: min(16rem, 35vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.subscriptions-address-field [data-address-street-options][hidden] {
+    display: none;
+}
+
+.subscriptions-address-field [data-address-street-options] button {
+    overflow-wrap: anywhere;
+}
+
 .subscriptions-address-field [data-address-status] {
     min-height: 1.25em;
 }

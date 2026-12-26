@@ -64,7 +64,6 @@ async function run(browserType) {
                         } else if (mode !== 'empty') {
                             if (parameters.type === 'city' && parameters.q.toLowerCase().startsWith('жел')) suggestions = [{ value: 'Железноводск', label: 'Железноводск', postal_code: '' }];
                             if (parameters.type === 'street' && parameters.q.toLowerCase().startsWith('ок')) suggestions = [{ value: 'Октябрьская', label: 'Октябрьская', postal_code: '' }];
-                            if (parameters.type === 'house' && parameters.q.startsWith('4')) suggestions = [{ value: '41', label: '41', postal_code: '357400' }];
                         }
                         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, suggestions }) });
                     }
@@ -81,6 +80,8 @@ async function run(browserType) {
                 const field = type => page.locator(`[data-address-field="${type}"]`);
                 const select = type => field(type).locator(`[data-address-select="${type}"]`);
                 const search = type => field(type).locator('.choices__input--cloned');
+                const street = field('street').locator('[data-address-input="street"]');
+                const streetOptions = field('street').locator('[data-address-street-options]');
                 async function load(nextScenario, nextMode = 'normal') {
                     scenario = nextScenario;
                     mode = nextMode;
@@ -105,24 +106,35 @@ async function run(browserType) {
                 }
 
                 await load('saved');
-                check(await page.locator('.choices').count(), 4, 'One Choices per region/city/street/house; no duplicate initialization');
+                check(await page.locator('.choices').count(), 2, 'Only region and city use Choices');
                 for (const [type, expected] of Object.entries({ city: 'Железноводск', street: 'Октябрьская', house: '41' })) {
                     check(await values(type), [expected], `${type}: saved value submitted exactly once`);
-                    check(await field(type).locator(`[data-address-input="${type}"]`).isDisabled(), true, `${type}: fallback input disabled in Choices mode`);
-                    check(await field(type).locator(`[data-address-input="${type}"]`).isVisible(), false, `${type}: fallback input hidden in Choices mode`);
+                    check(await field(type).locator(`[data-address-input="${type}"]`).isDisabled(), type === 'city', `${type}: correct active input`);
+                    check(await field(type).locator(`[data-address-input="${type}"]`).isVisible(), type !== 'city', `${type}: correct visible input`);
                 }
                 check(await values('postal_code'), ['357400'], 'Saved postal code preserved');
                 check(await page.locator('body').evaluate(body => body.scrollWidth <= window.innerWidth), true, 'No horizontal overflow');
                 check(/class="|data-address-suggestions|FIREBALL_SUBSCRIPTIONS_BASIC_DROPDOWN/.test(await page.locator('body').innerText()), false, 'No raw broken HTML in profile text');
 
                 await load('empty');
+                await street.fill('Ок');
+                const cityHint = await page.locator('form[data-subscriptions-address-form]').getAttribute('data-address-street-city');
+                await waitFor(async () => (await field('street').locator('[data-address-status]').innerText()).trim() === cityHint, 'Street help explains the required city');
+                check(requests.some(item => item.type === 'street'), false, 'No street request without a city');
                 await choose('city', 'Жел', 'Железноводск');
                 check(requests.find(item => item.type === 'city')?.region, 'Ставропольский край', 'Cities filtered by selected region');
-                await choose('street', 'Ок', 'Октябрьская');
+                await street.fill('Ок');
+                await streetOptions.getByRole('option', { name: 'Октябрьская' }).waitFor({ state: 'visible' });
+                await street.press('ArrowDown');
+                await street.press('Enter');
+                check(await values('street'), ['Октябрьская'], 'Street suggestion can be chosen from the text field using the keyboard');
                 check(requests.find(item => item.type === 'street')?.city, 'Железноводск', 'Streets filtered by selected city');
-                await choose('house', '4', '41');
-                check(requests.find(item => item.type === 'house')?.street, 'Октябрьская', 'Houses filtered by selected street');
-                check(await values('postal_code'), ['357400'], 'House selection fills postal code');
+                await field('house').locator('[data-address-input="house"]').fill('41А/2');
+                await page.locator('[data-address-postal-code]').fill('357400');
+                check(await values('house'), ['41А/2'], 'Complex house number is submitted as typed');
+                check(await values('postal_code'), ['357400'], 'Postal code can be entered manually');
+                check(await field('house').locator('.choices, [role="listbox"]').count(), 0, 'No house dropdown');
+                check(requests.some(item => item.type === 'house'), false, 'No house suggestion requests');
                 if (process.env.SUBSCRIPTIONS_SCREENSHOT_DIR) {
                     await page.screenshot({ path: path.join(process.env.SUBSCRIPTIONS_SCREENSHOT_DIR, `profile-address-${browserType.name()}-${width}-${theme}.png`), fullPage: true });
                     await typeSearch('city', 'Жел');
@@ -131,7 +143,9 @@ async function run(browserType) {
                     await search('city').press('Escape');
                 }
 
-                await choose('street', 'Новая улица', 'Новая улица');
+                await street.fill('Новая улица');
+                await street.blur();
+                check(await values('street'), ['Новая улица'], 'A manually entered street remains usable');
                 check(await values('house'), [''], 'Street change clears old house');
                 check(await values('postal_code'), [''], 'Street change clears old postal code');
                 await choose('city', 'Другой город', 'Другой город');
@@ -214,6 +228,9 @@ async function run(browserType) {
                 await load('saved');
                 check(await field('city').locator('[data-address-input="city"]').isVisible(), true, 'No Choices script: native text fallback remains usable');
                 check(await values('city'), ['Железноводск'], 'No Choices script: initial data submitted once');
+                await street.fill('Ок');
+                await streetOptions.getByRole('option', { name: 'Октябрьская' }).click();
+                check(await values('street'), ['Октябрьская'], 'Street suggestions also work independently of Choices');
                 check(errors, [], 'No JavaScript errors');
                 check(unexpectedRequests, [], 'No live or external network requests');
                 await context.close();

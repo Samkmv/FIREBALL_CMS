@@ -280,7 +280,7 @@ final class AdminController
         return $this->view('admin/exclusion-form', 'exclusions', [
             'title' => \FireballPluginSubscriptions::t($id > 0 ? 'subscriptions_exclusion_edit' : 'subscriptions_exclusion_create'),
             'exclusion' => $exclusion,
-            'form_data' => $formData,
+            'form_data' => array_replace($repository->formValues($exclusion), $formData),
             'matched_users' => $id > 0 ? $repository->matchedUsers($id) : [],
         ]);
     }

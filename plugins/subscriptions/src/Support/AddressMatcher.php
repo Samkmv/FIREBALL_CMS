@@ -48,7 +48,7 @@ final class AddressMatcher
         }
 
         $ruleApartment = trim((string)($rule['normalized_apartment'] ?? ''));
-        if ($ruleApartment !== '' && $ruleApartment !== trim((string)($address['normalized_apartment'] ?? ''))) {
+        if ($ruleApartment !== '' && !in_array(trim((string)($address['normalized_apartment'] ?? '')), explode(',', $ruleApartment), true)) {
             return false;
         }
 

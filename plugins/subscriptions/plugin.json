@@ -2,7 +2,7 @@
   "name": "Subscriptions",
   "slug": "subscriptions",
   "class": "FireballPluginSubscriptions",
-  "version": "1.5.10",
+  "version": "1.5.11",
   "description": "Complete paid subscription management with Robokassa checkout and recurring payments, subscriber profiles, plans, and server-side protection for posts, videos, and camera archives.",
   "name_i18n": {
     "ru": "Подписки",
@@ -19,6 +19,7 @@
   "author": "FIREBALL CMS",
   "auto_migrate": true,
   "release_notes": [
+    "Address exclusions support lists of apartments. Subscriber profiles format and suggest street names and use a plain text field for house numbers.",
     "Camera archive access respects the current continuous subscription period.",
     "Public plans can be assigned to homepage categories, with translated editing controls and category-specific pricing cards.",
     "Added searchable admin quick actions grouped by plugin.",
@@ -44,6 +45,7 @@
   },
   "release_notes_i18n": {
     "ru": [
+      "Исключения поддерживают списки квартир. В анкете подписчика улицы сохраняются в едином формате с подсказками, а номер дома вводится в обычное текстовое поле.",
       "Архив камер доступен с начала текущего непрерывного периода подписки.",
       "Добавлены категории тарифов для карточек главной страницы, вывод цен по категории и переводы новых полей.",
       "Добавлены быстрые действия админки с поиском и группировкой по плагинам.",
@@ -64,6 +66,7 @@
       "Таблицы данных подписок на мобильных устройствах отображаются карточками в стиле шаблонов CMS."
     ],
     "en": [
+      "Address exclusions support lists of apartments. Subscriber profiles format and suggest street names and use a plain text field for house numbers.",
       "Camera archive access respects the current continuous subscription period.",
       "Public plans can be assigned to homepage categories, with translated editing controls and category-specific pricing cards.",
       "Added searchable admin quick actions grouped by plugin.",
@@ -84,6 +87,7 @@
       "Subscription data tables now use responsive mobile cards consistent with the CMS templates."
     ],
     "de": [
+      "Adressausnahmen unterstützen Wohnungslisten. Das Abonnentenprofil vereinheitlicht Straßennamen, zeigt Vorschläge und verwendet ein Textfeld für die Hausnummer.",
       "Der Zugriff auf das Kameraarchiv beginnt mit dem aktuellen ununterbrochenen Abonnementzeitraum.",
       "Tarife können Startseitenkategorien zugeordnet werden, mit übersetzten Formularfeldern und passenden Preisen auf den Karten.",
       "Durchsuchbare Admin-Schnellaktionen nach Plugin gruppiert hinzugefügt.",
@@ -104,6 +108,7 @@
       "Datentabellen für Abonnements werden auf Mobilgeräten als responsive Karten im Stil der CMS-Vorlagen dargestellt."
     ],
     "zh-cn": [
+      "地址排除规则支持公寓号码列表。订阅者资料会统一街道名称的格式并显示建议，门牌号使用普通文本字段。",
       "摄像头存档访问从当前连续订阅期开始。",
       "新增首页套餐分类、分类价格展示及表单字段翻译。",
       "新增按插件分组并可搜索的后台快捷操作。",

@@ -11,10 +11,15 @@ $matchedUsers = is_array($matched_users ?? null) ? $matched_users : [];
     <form class="border rounded-5 p-3 p-md-4" method="post">
         <?= get_csrf_field() ?>
         <div class="row g-3">
-            <div class="col-12">
-                <label class="form-label" for="subscriptionExclusionAddress"><?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_address')) ?></label>
-                <input class="form-control" id="subscriptionExclusionAddress" name="address" maxlength="500" value="<?= htmlSC((string)($values['address'] ?? '')) ?>" placeholder="<?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_address_placeholder')) ?>" required>
-                <div class="form-text"><?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_address_hint')) ?></div>
+            <div class="col-12 col-md-7">
+                <label class="form-label" for="subscriptionExclusionAddress"><?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_street_house')) ?></label>
+                <input class="form-control" id="subscriptionExclusionAddress" name="address" maxlength="500" value="<?= htmlSC((string)($values['address'] ?? '')) ?>" placeholder="<?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_address_placeholder')) ?>" aria-describedby="subscriptionExclusionAddressHint" required>
+                <div class="form-text" id="subscriptionExclusionAddressHint"><?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_address_hint')) ?></div>
+            </div>
+            <div class="col-12 col-md-5">
+                <label class="form-label" for="subscriptionExclusionApartments"><?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_apartments')) ?></label>
+                <input class="form-control" id="subscriptionExclusionApartments" name="apartments" maxlength="500" value="<?= htmlSC((string)($values['apartments'] ?? '')) ?>" placeholder="24, 25, 30" aria-describedby="subscriptionExclusionApartmentsHint">
+                <div class="form-text" id="subscriptionExclusionApartmentsHint"><?= htmlSC(FireballPluginSubscriptions::t('subscriptions_exclusion_apartments_hint')) ?></div>
             </div>
             <?php if (trim((string)($values['normalized_address'] ?? '')) !== ''): ?>
                 <div class="col-12">

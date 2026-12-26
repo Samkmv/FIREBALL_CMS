@@ -2,12 +2,18 @@
 
 namespace Fireball\Subscriptions\Services;
 
+use Fireball\Subscriptions\Support\AddressNormalizer;
 use Fireball\Subscriptions\Support\RussianRegionCatalog;
 
 /** FIREBALL_SUBSCRIPTIONS_LOCAL_ADDRESS_V1 */
 final class AddressSuggestionService
 {
     public const TABLE = 'subscription_address_catalog';
+    private const STREET_PREFIXES = [
+        '', 'ул ', 'улица ', 'пер ', 'переулок ', 'пр кт ', 'пр т ', 'пр ', 'проспект ',
+        'бул ', 'б р ', 'бульвар ', 'ш ', 'шоссе ', 'пл ', 'площадь ', 'наб ', 'набережная ',
+        'проезд ', 'тер ', 'снт ', 'гск ', 'мкр ', 'линия ', 'кв л ', 'аллея ', 'туп ',
+    ];
     private static bool $schemaReady = false;
 
     public function configured(): bool
@@ -245,9 +251,13 @@ final class AddressSuggestionService
             return [];
         }
 
+        $normalizedQuery = $this->normalize($query);
+        if ($type === 'street' && $normalizedQuery === '') {
+            return [];
+        }
         $items = $this->catalogSuggestions(
             $type,
-            $this->normalize($query),
+            $normalizedQuery,
             $this->normalize($region),
             $this->normalize($city),
             $this->normalize($street)
@@ -260,7 +270,15 @@ final class AddressSuggestionService
             );
         }
 
-        return array_slice($items, 0, 12);
+        $items = array_slice($items, 0, 12);
+        if ($type === 'street') {
+            $normalizer = new AddressNormalizer();
+            foreach ($items as &$item) {
+                $item['label'] = $item['value'] = $normalizer->formatStreet($item['value']);
+            }
+            unset($item);
+        }
+        return $items;
     }
 
     private function ensureSchema(): void
@@ -322,10 +340,7 @@ final class AddressSuggestionService
         } elseif ($type === 'street') {
             // Postal datasets keep the type in the name ("ул. Октябрьская"). Search
             // both with and without that prefix; retain the actual structured name.
-            $prefixes = array_map(static fn(string $type): string => $type . $prefix,
-                ['', 'ул ', 'улица ', 'пер ', 'переулок ', 'пр кт ', 'пр т ', 'проспект ',
-                    'б р ', 'бульвар ', 'ш ', 'шоссе ', 'пл ', 'площадь ', 'наб ', 'набережная ',
-                    'проезд ', 'тер ', 'снт ', 'гск ', 'мкр ', 'линия ', 'кв л ', 'аллея ', 'туп ']);
+            $prefixes = array_map(static fn(string $type): string => $type . $prefix, self::STREET_PREFIXES);
             $streetSearch = implode(' OR ', array_fill(0, count($prefixes), 'normalized_street LIKE ?'));
             $rows = db()->query(
                 "SELECT street AS value, street AS label, '' AS postal_code
@@ -384,17 +399,22 @@ final class AddressSuggestionService
                 [$region, $region, $prefix]
             )->get() ?: [];
         } elseif ($type === 'street') {
+            $prefix = $this->normalize($query) . '%';
+            $prefixes = array_map(static fn(string $type): string => $type . $prefix, self::STREET_PREFIXES);
+            $streetName = "LOWER(TRIM(REPLACE(REPLACE(REPLACE(street, '.', ' '), '-', ' '), '  ', ' ')))";
+            $streetName = "REPLACE({$streetName}, 'ё', 'е')";
+            $streetSearch = implode(' OR ', array_fill(0, count($prefixes), $streetName . ' LIKE ?'));
             $rows = db()->query(
                 "SELECT street AS value, street AS label, '' AS postal_code
                  FROM subscription_profiles
                  WHERE TRIM(COALESCE(street, '')) <> ''
                    AND (? = '' OR LOWER(region) = LOWER(?))
                    AND LOWER(city) = LOWER(?)
-                   AND LOWER(street) LIKE LOWER(?)
+                   AND ({$streetSearch})
                  GROUP BY street
                  ORDER BY street
                  LIMIT 12",
-                [$region, $region, $city, $prefix]
+                [$region, $region, $city, ...$prefixes]
             )->get() ?: [];
         } else {
             $rows = db()->query(

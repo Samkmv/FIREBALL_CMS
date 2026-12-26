@@ -28,6 +28,7 @@ session()->remove('subscriptions.checkout_return');
             data-address-search="<?= htmlSC(FireballPluginSubscriptions::t('subscriptions_address_search')) ?>"
             data-address-minimum="<?= htmlSC(FireballPluginSubscriptions::t('subscriptions_address_minimum')) ?>"
             data-address-manual="<?= htmlSC(FireballPluginSubscriptions::t('subscriptions_address_manual')) ?>"
+            data-address-street-city="<?= htmlSC(FireballPluginSubscriptions::t('subscriptions_street_suggest_city')) ?>"
         >
             <?= get_csrf_field() ?>
             <?php if ($returnTo !== ''): ?><input type="hidden" name="return_to" value="<?= htmlSC($returnTo) ?>"><?php endif; ?>
@@ -38,7 +39,10 @@ session()->remove('subscriptions.checkout_return');
                         <?php if (in_array($field['field_type'], ['checkbox', 'boolean'], true)): ?>
                             <label class="form-check mt-4"><input class="form-check-input" type="checkbox" name="<?= htmlSC($name) ?>" value="1" <?= !empty($fieldValue) ? 'checked' : '' ?>><span class="form-check-label"><?= htmlSC((string)$field['label']) ?></span></label>
                         <?php else: ?>
-                            <label class="form-label" <?= $field['is_system'] && $key === 'region' ? 'id="subscriptions-region-label"' : '' ?>><?= htmlSC((string)$field['label']) ?><?= $field['is_required'] ? ' *' : '' ?></label>
+                            <label class="form-label"
+                                <?php if ($field['is_system'] && $key === 'region'): ?>id="subscriptions-region-label"<?php endif; ?>
+                                <?php if ($field['is_system'] && in_array($key, ['street', 'house'], true)): ?>for="subscriptions-address-<?= htmlSC($key) ?>"<?php endif; ?>
+                            ><?= htmlSC((string)$field['label']) ?><?= $field['is_required'] ? ' *' : '' ?></label>
                             <?php if ($field['is_system'] && $key === 'region'): ?>
                                 <?php require __DIR__ . '/region-field.php'; ?>
                             <?php elseif ($field['is_system'] && in_array($key, ['city', 'street', 'house'], true)): ?>
