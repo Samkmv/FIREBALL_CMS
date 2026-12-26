@@ -75,9 +75,9 @@ try {
         assert.equal(answer.type, 'success', JSON.stringify(answer.exceptionDetails));
         return answer.result.value;
     };
-    const navigate = async (locale, layout) => {
-        const output = execFileSync(php, ['-n', path.join(tests, 'utm_analytics_fixture.php'), locale, layout]);
-        const file = path.join(scratch, layout + '-' + locale + '.html');
+    const navigate = async (locale, layout, historyTotal = 1) => {
+        const output = execFileSync(php, ['-n', path.join(tests, 'utm_analytics_fixture.php'), locale, layout, String(historyTotal)]);
+        const file = path.join(scratch, layout + '-' + locale + '-' + historyTotal + '.html');
         writeFileSync(file, output);
         await send('browsingContext.navigate', {context, url: pathToFileURL(file).href, wait: 'complete'});
     };
@@ -110,6 +110,22 @@ try {
                                 })].join('/');
                         }
                         if (document.querySelector('[onerror]')) return 'Injected HTML';
+                        const history = document.querySelector('#utm-history');
+                        if (history) {
+                            const wrapper = history.querySelector('.fb-utm-history-scroll');
+                            if (history.querySelector('.admin-pagination-nav') || !history.querySelector('.admin-table-info')) return 'Single page footer';
+                            if (innerWidth >= 1200) {
+                                const table = wrapper.querySelector('table');
+                                const page = table.rows[1].cells[1];
+                                if (getComputedStyle(wrapper).overflowY !== 'hidden' || wrapper.scrollHeight > wrapper.clientHeight + 1
+                                    || wrapper.scrollWidth > wrapper.clientWidth + 1) return 'Unnecessary scrolling in history';
+                                if (table.rows[0].cells[1].offsetWidth <= table.rows[0].cells[0].offsetWidth) return 'Page column too narrow';
+                                if (page.querySelectorAll('a').length !== 1 || page.textContent.split('/catalog/').length !== 2) return 'Repeated landing page';
+                            } else if (getComputedStyle(wrapper).display !== 'none'
+                                || history.querySelector('.admin-mobile-table-card__title').textContent.split('/catalog/').length !== 2) {
+                                return 'Mobile history card';
+                            }
+                        }
                         return '';
                     })()`);
                     assert.equal(checked, '', [layout, locale, theme, width].join('/'));
@@ -161,6 +177,19 @@ try {
         target.value = 'ftp://example.test/';
         form.requestSubmit();
         return form.querySelector('[data-utm-result]').hidden ? 'ok' : 'Invalid protocol accepted';
+    })()`), 'ok');
+
+    await navigate('ru', 'report', 21);
+    assert.equal(await evaluate(`(() => {
+        const history = document.querySelector('#utm-history');
+        const wrapper = history.querySelector('.fb-utm-history-scroll');
+        const table = wrapper.querySelector('table');
+        const page = table.rows[2].cells[1];
+        if (table.tBodies[0].rows.length !== 20) return 'Missing page of visits';
+        if (wrapper.scrollHeight > wrapper.clientHeight + 1) return 'Nested vertical scrolling';
+        if (!page.textContent.includes('/next-page-1') || !page.querySelector('a').textContent.startsWith('/catalog/')) return 'Distinct landing page lost';
+        const pagination = history.querySelector('.admin-pagination-nav');
+        return pagination?.querySelector('a[href*="history_page=2"]')?.hash === '#utm-history' ? 'ok' : 'Missing next page';
     })()`), 'ok');
 
     await navigate('ru', 'tracker');

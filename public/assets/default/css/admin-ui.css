@@ -3568,8 +3568,69 @@ html[data-fb-admin-hydrated="false"] .fb-admin-main {
     overflow-wrap: anywhere;
 }
 
-.fb-utm-report .fb-utm-history {
+.fb-utm-report #utm-history .fb-utm-history-scroll {
+    max-height: none;
+    overflow-y: hidden;
+}
+
+.fb-utm-report #utm-history .fb-utm-history {
     font-size: .85rem;
+}
+
+.fb-utm-report #utm-history .fb-utm-history td {
+    padding-block: .65rem;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+.fb-utm-history th:first-child {
+    width: 15%;
+}
+
+.fb-utm-history th:nth-child(2) {
+    width: 28%;
+}
+
+.fb-utm-history th:nth-child(5) {
+    width: 17%;
+}
+
+.fb-utm-history th:last-child {
+    width: 15%;
+}
+
+.fb-utm-history time {
+    font-variant-numeric: tabular-nums;
+}
+
+.fb-utm-history time span {
+    white-space: nowrap;
+}
+
+#utm-history a:not(.page-link) {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: .18em;
+}
+
+#utm-history .fb-utm-visit-type {
+    display: inline-block;
+    max-width: 100%;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+}
+
+.fb-utm-report #utm-history .fb-utm-sort-form .btn {
+    min-height: 44px;
+}
+
+@media (min-width: 768px) {
+    #utm-history .admin-pagination-wrap {
+        flex: 0 1 auto;
+        width: auto;
+    }
 }
 
 .fb-utm-report .admin-mobile-table-card .list-group-item .flex-shrink-0 {

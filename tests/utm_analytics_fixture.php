@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Services\UtmAttribution;
+use App\Services\UtmReportPagination;
 
 if (PHP_SAPI !== 'cli') {
     exit;
@@ -16,6 +17,7 @@ if (!in_array($locale, ['ru', 'en', 'de', 'zh-cn'], true) || !in_array($screen, 
     throw new InvalidArgumentException('Unknown UTM fixture.');
 }
 $translations = require $project . '/app/Languages/' . $locale . '.php';
+define('PAGINATION_SETTINGS', ['perPage' => 20, 'midSize' => 2, 'maxPages' => 7, 'tpl' => 'pagination/base']);
 
 function return_translation(string $key): string { return $GLOBALS['translations'][$key] ?? $key; }
 function print_translation(string $key): string { return htmlSC(return_translation($key)); }
@@ -50,13 +52,23 @@ $target = '/catalog/' . str_repeat('extra-long-path-', 13);
 $tags = array_combine(UtmAttribution::FIELDS, ['<img src=x onerror=alert(1)>', 'social', 'Лето', str_repeat('объявление', 16), '=7+2', 'summer-01']);
 $series = ['labels' => ['2026-12-24', '2026-12-25', '2026-12-26'], 'entries' => [1, 0, 3], 'followups' => [5, 0, 2]];
 $summary = ['entries' => 4, 'views' => 11, 'sessions' => 2, 'campaigns' => 1];
+$historyTotal = max(0, min(21, (int)($argv[3] ?? 1)));
+$history = [];
+for ($index = 0; $index < min(20, $historyTotal); $index++) {
+    $history[] = $tags + [
+        'utm_entry' => $index === 0 ? 1 : 0,
+        'landing' => $target,
+        'page' => $index === 0 ? $target : '/next-page-' . $index,
+        'created_at' => '2026-12-26 16:00:00',
+    ];
+}
 $report = [
     'scope' => ['entry' => '', 'missing' => [], 'filters' => []],
     'period' => 7, 'group' => 'combination', 'sort' => 'created_at', 'direction' => 'desc',
-    'summary' => $summary, 'series' => $series,
+    'summary' => array_replace($summary, ['views' => $historyTotal]), 'series' => $series,
     'group_fields' => UtmAttribution::FIELDS, 'group_total' => 1, 'groups' => [$tags + $summary], 'group_pagination' => null,
-    'history' => [$tags + ['utm_entry' => 1, 'landing' => $target, 'page' => $target, 'created_at' => '2026-12-26 16:00:00']],
-    'history_pagination' => null,
+    'history' => $history,
+    'history_pagination' => new UtmReportPagination($historyTotal, 20, 'history_page', ['period' => 7]),
 ];
 $ranges = [
     7 => $series + ['summary' => $summary, 'sources' => [['label' => '<b>Telegram</b>', 'entries' => 3]]],
