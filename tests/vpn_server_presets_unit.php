@@ -351,6 +351,27 @@ $check(str_contains($provider->describeAutoSelectCompatibility($providerPreset, 
     && (new XrayAutoConfigService())->build($provider->urisForParent($providerPreset), $xraySettings, 'Fixture')['count'] === 1,
     'A 3x-ui REALITY URI with its capability marker enters Auto Select from a saved preset subscription.');
 
+$auto = new XrayAutoConfigService();
+$profile = $auto->build([$providerUri], $xraySettings, 'External profile')['profile'];
+$profile['routing'] = ['rules' => [['outboundTag' => 'foreign-direct']]];
+$profile['outbounds'][] = ['tag' => 'foreign-direct', 'protocol' => 'freedom'];
+$profile['outbounds'][] = ['protocol' => 'vless', 'streamSettings' => ['security' => 'reality', 'network' => 'raw']];
+$profileJson = json_encode([$profile, $profile], JSON_THROW_ON_ERROR);
+try {
+    $provider->extractUrisFromPayload($profileJson);
+    throw new RuntimeException('JSON profile import was enabled by default.');
+} catch (ValidationException) {
+    $GLOBALS['fixtureCache']['vpn-v2:settings:v1']['xray_auto']['import_profiles'] = true;
+}
+$profileUris = $provider->extractUrisFromPayload($profileJson);
+$check(count($profileUris) === 1 && count($provider->extractUrisFromPayload(base64_encode($profileJson))) === 1
+    && $auto->diagnose([$providerUri, ...$profileUris], $xraySettings)['reasons'] === ['duplicate' => 1]
+    && !str_contains(json_encode($auto->build($profileUris, $xraySettings, 'Local')), 'foreign-direct'),
+    'JSON imports only validated peer data and semantic duplicates keep the first local connection.');
+$largePayload = array_map(static fn(int $port): string => str_replace(':443?', ':' . $port . '?', $providerUri), range(1000, 1309));
+$check(count($provider->extractUrisFromPayload(base64_encode(implode("\n", [...$largePayload, 'unsupported://peer', $largePayload[0]])))) === 310,
+    'Hundreds of mixed entries import without losing valid nodes or duplicating entries.');
+
 if (getenv('VPN_PRESET_FIXTURE_DIR')) {
     $directory = realpath((string)getenv('VPN_PRESET_FIXTURE_DIR'));
     $allowed = realpath(__DIR__ . '/.tmp');

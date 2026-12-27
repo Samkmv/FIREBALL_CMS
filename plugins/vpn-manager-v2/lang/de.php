@@ -126,6 +126,8 @@ return [
     'vpn_manager_v2_xray_source_skip_reality_capability' => 'Nicht unterstützte REALITY-Kompatibilitätsangabe: %d.',
     'vpn_manager_v2_xray_source_skip_encryption' => 'Nicht unterstützter VLESS-Verschlüsselungsmodus: %d.',
     'vpn_manager_v2_xray_source_skip_flow' => 'Nicht unterstützter VLESS-Flow: %d.',
+    'vpn_manager_v2_xray_import_profiles' => 'Verbindungen aus Xray-JSON-Profilen importieren',
+    'vpn_manager_v2_xray_source_skip_duplicate' => 'Doppelte Verbindungen: %d.',
     'vpn_manager_v2_xray_source_skip_reality' => 'Ungültige REALITY-Parameter: %d.',
     'vpn_manager_v2_xray_source_skip_invalid' => 'Ungültiges Link- oder Zugangsdatenformat: %d.',
     'vpn_manager_v2_xray_source_skip_domain' => 'Domain statt Server-IP mit RoscomVPN: %d.',

@@ -16,7 +16,7 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
     <h2 class="h5" id="vpnXrayTitle"><?= $xrayT('settings') ?></h2>
     <p class="text-body-secondary"><?= $xrayT('settings_help') ?></p>
     <div class="row g-3">
-        <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers'] as $key): ?>
+        <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles'] as $key): ?>
             <div class="col-12 col-lg-6">
                 <div class="vpn-xray-switch-card border rounded-4 p-3 d-flex align-items-start justify-content-between gap-3">
                     <div class="flex-grow-1">
@@ -26,7 +26,7 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
                     <div class="form-check form-switch flex-shrink-0 p-0 m-0">
                         <input type="hidden" name="xray_auto[<?= $key ?>]" value="0">
                         <input class="form-check-input" type="checkbox" id="vpnXray-<?= $key ?>"
-                               name="xray_auto[<?= $key ?>]" value="1" <?= $xray[$key] ? 'checked' : '' ?>>
+                               name="xray_auto[<?= $key ?>]" value="1" <?= !empty($xray[$key]) ? 'checked' : '' ?>>
                     </div>
                 </div>
             </div>

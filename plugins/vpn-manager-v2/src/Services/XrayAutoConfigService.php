@@ -65,8 +65,9 @@ final class XrayAutoConfigService
         $requiresIp = ($settings['routing'] ?? 'none') === 'roscomvpn';
         $compatible = 0;
         $reasons = [];
+        $seen = [];
         foreach ($uris as $uri) {
-            $result = $this->outbound($uri, '', $requiresIp);
+            $result = $this->uniqueOutbound($uri, '', $requiresIp, $seen);
             if (is_array($result)) {
                 $compatible++;
             } else {
@@ -83,8 +84,9 @@ final class XrayAutoConfigService
         $outbounds = [['tag' => self::BLOCK, 'protocol' => 'blackhole']];
         $count = 0;
         $requiresIp = ($settings['routing'] ?? 'none') === 'roscomvpn';
+        $seen = [];
         foreach ($uris as $uri) {
-            $outbound = $this->outbound($uri, self::NODE_PREFIX . ($count + 1), $requiresIp);
+            $outbound = $this->uniqueOutbound($uri, self::NODE_PREFIX . ($count + 1), $requiresIp, $seen);
             if (is_array($outbound)) {
                 $outbounds[] = $outbound;
                 $count++;
@@ -148,6 +150,20 @@ final class XrayAutoConfigService
             $profile = (new RoscomVpnRouting())->apply($profile, $settings);
         }
         return ['profile' => $profile, 'count' => $count, 'skipped' => count($uris) - $count];
+    }
+
+    private function uniqueOutbound(string $uri, string $tag, bool $requiresIp, array &$seen): array|string
+    {
+        $outbound = $this->outbound($uri, $tag, $requiresIp);
+        if (is_string($outbound)) {
+            return $outbound;
+        }
+        $key = hash('sha256', serialize(array_diff_key($outbound, ['tag' => true])));
+        if (isset($seen[$key])) {
+            return 'duplicate';
+        }
+        $seen[$key] = true;
+        return $outbound;
     }
 
     /** @return array|string A usable outbound, or a credential-free rejection reason. */

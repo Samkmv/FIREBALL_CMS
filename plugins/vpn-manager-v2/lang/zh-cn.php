@@ -126,6 +126,8 @@ return [
     'vpn_manager_v2_xray_source_skip_reality_capability' => '不支持的 REALITY 能力标记：%d。',
     'vpn_manager_v2_xray_source_skip_encryption' => '不支持的 VLESS 加密模式：%d。',
     'vpn_manager_v2_xray_source_skip_flow' => '不支持的 VLESS flow：%d。',
+    'vpn_manager_v2_xray_import_profiles' => '从 Xray JSON 配置导入连接',
+    'vpn_manager_v2_xray_source_skip_duplicate' => '重复连接：%d。',
     'vpn_manager_v2_xray_source_skip_reality' => '无效的 REALITY 参数：%d。',
     'vpn_manager_v2_xray_source_skip_invalid' => '无效的链接或凭据格式：%d。',
     'vpn_manager_v2_xray_source_skip_domain' => '启用 RoscomVPN 时使用域名而非服务器 IP：%d。',

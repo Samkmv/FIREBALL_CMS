@@ -11,6 +11,7 @@ use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Support\SecretCipher;
 use Fireball\VpnManagerV2\Support\VpnReconciliationLock;
+use Fireball\VpnManagerV2\Support\XrayProfileImport;
 
 final class ExternalVpnSourceService
 {
@@ -425,21 +426,17 @@ final class ExternalVpnSourceService
         if ($payload === '' || strlen($payload) > self::MAX_SOURCE_BYTES) {
             $this->invalidPayload();
         }
-        $json = json_decode($payload, true);
-        if (is_array($json)) {
-            $candidate = $json['configs'] ?? $json['links'] ?? $json['subscriptions'] ?? $json;
-            if (is_array($candidate)) {
-                $payload = implode("\n", array_values(array_filter($candidate, 'is_string')));
-            }
-        }
-        if (!$this->containsSupportedUri($payload)) {
+        $json = json_decode($payload, true, 64);
+        if (!is_array($json) && !$this->containsSupportedUri($payload)) {
             $decoded = $this->decodeBase64($payload);
             if ($decoded !== null) {
                 $payload = $decoded;
+                $json = json_decode($payload, true, 64);
             }
         }
         $unique = [];
-        foreach (preg_split('/\R+/', $payload) ?: [] as $line) {
+        $lines = is_array($json) ? $this->jsonCandidates($json) : (preg_split('/\R+/', $payload) ?: []);
+        foreach ($lines as $line) {
             $uri = trim($line);
             if ($uri === '' || !$this->isSupportedUri($uri)) {
                 continue;
@@ -449,7 +446,7 @@ final class ExternalVpnSourceService
             } catch (\Throwable) {
                 continue;
             }
-            $unique[$this->technicalKey($uri)] = $uri;
+            $unique[$this->technicalKey($uri)] ??= $uri;
             if (count($unique) >= self::MAX_CONFIGS) {
                 break;
             }
@@ -459,6 +456,34 @@ final class ExternalVpnSourceService
         }
 
         return array_values($unique);
+    }
+
+    private function jsonCandidates(array $json): iterable
+    {
+        $import = new XrayProfileImport();
+        if (array_key_exists('outbounds', $json)) {
+            if ($this->importProfilesEnabled()) {
+                yield from $import->uris($json);
+            }
+            return;
+        }
+        $entries = $json['configs'] ?? $json['links'] ?? $json['subscriptions'] ?? $json;
+        if (!is_array($entries)) {
+            return;
+        }
+        $allowProfiles = null;
+        foreach ($entries as $entry) {
+            if (is_string($entry)) {
+                yield from preg_split('/\R+/', $entry) ?: [];
+            } elseif (is_array($entry) && ($allowProfiles ??= $this->importProfilesEnabled())) {
+                yield from $import->uris($entry);
+            }
+        }
+    }
+
+    private function importProfilesEnabled(): bool
+    {
+        return (new SettingsService())->current()['xray_auto']['import_profiles'];
     }
 
     public function technicalKey(string $uri): string
@@ -710,10 +735,9 @@ final class ExternalVpnSourceService
 
     private function safeError(\Throwable $exception): string
     {
-        $message = trim($exception->getMessage());
-
-        return mb_substr($message !== '' ? $message
-            : \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_fetch'), 0, 1000);
+        // Fetch/parse validation messages are localized and contain no provider data.
+        return $exception instanceof ValidationException ? mb_substr($exception->getMessage(), 0, 1000)
+            : \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_fetch');
     }
 
     private function invalidPayload(): never

@@ -126,6 +126,8 @@ return [
     'vpn_manager_v2_xray_source_skip_reality_capability' => 'Unsupported REALITY capability marker: %d.',
     'vpn_manager_v2_xray_source_skip_encryption' => 'Unsupported VLESS encryption mode: %d.',
     'vpn_manager_v2_xray_source_skip_flow' => 'Unsupported VLESS flow: %d.',
+    'vpn_manager_v2_xray_import_profiles' => 'Import connections from Xray JSON profiles',
+    'vpn_manager_v2_xray_source_skip_duplicate' => 'Duplicate connections: %d.',
     'vpn_manager_v2_xray_source_skip_reality' => 'Invalid REALITY parameters: %d.',
     'vpn_manager_v2_xray_source_skip_invalid' => 'Invalid link or credential format: %d.',
     'vpn_manager_v2_xray_source_skip_domain' => 'Domain name instead of a server IP with RoscomVPN: %d.',
