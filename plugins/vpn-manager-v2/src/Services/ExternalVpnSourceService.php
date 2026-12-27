@@ -8,8 +8,6 @@ use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionItemRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
-use Fireball\VpnManagerV2\Support\BoundedResponseBody;
-use Fireball\VpnManagerV2\Support\NetworkTargetGuard;
 use Fireball\VpnManagerV2\Support\SecretCipher;
 use Fireball\VpnManagerV2\Support\VpnReconciliationLock;
 
@@ -188,7 +186,7 @@ final class ExternalVpnSourceService
                 }
                 $this->sources()->updateSnapshot($id, $uris);
                 $hash = hash('sha256', json_encode(array_values($uris), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-                if ($hash !== (string)$current['snapshot_hash']) {
+                if ((string)$current['encrypted_snapshot'] === '' || $hash !== (string)$current['snapshot_hash']) {
                     $this->touch($parentId);
                 }
                 $database->commit();
@@ -477,41 +475,7 @@ final class ExternalVpnSourceService
             }
             return $body;
         }
-        if (!function_exists('curl_init')) {
-            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_curl_required'));
-        }
-        $guard = new NetworkTargetGuard();
-        $addresses = $guard->validatedRequestAddresses($url, false);
-        $response = new BoundedResponseBody(self::MAX_SOURCE_BYTES);
-        $handle = curl_init($url);
-        curl_setopt_array($handle, [
-            CURLOPT_WRITEFUNCTION => $response->append(...),
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROXY => '',
-            CURLOPT_CONNECTTIMEOUT => min(10, $this->fetchTimeout),
-            CURLOPT_TIMEOUT => $this->fetchTimeout,
-            CURLOPT_ENCODING => '',
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_USERAGENT => 'FIREBALL-CMS-VPN-Manager/3.0.0',
-            CURLOPT_HTTPHEADER => ['Accept: text/plain, application/json;q=0.9, */*;q=0.5'],
-        ]);
-        if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
-            curl_setopt($handle, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-        }
-        $resolve = $guard->curlResolveEntries($url, $addresses);
-        if ($resolve !== []) {
-            curl_setopt($handle, CURLOPT_RESOLVE, $resolve);
-        }
-        $success = curl_exec($handle);
-        $status = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        $error = curl_errno($handle);
-        curl_close($handle);
-        if ($success === false || $error !== 0 || $status < 200 || $status >= 300) {
-            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_fetch'));
-        }
-
-        return $response->body;
+        return (new ExternalSubscriptionHttpClient())->fetch($url, $this->fetchTimeout, self::MAX_SOURCE_BYTES);
     }
 
     private function validateUri(string $uri): void

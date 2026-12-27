@@ -87,12 +87,31 @@ final class ExternalSourceRepository
                 (new ServerPresetRepository())->requirePreset($parentId);
             }
             $duplicate = $this->ownedQuery(
-                'SELECT id FROM vpn_v2_external_sources
+                'SELECT id, (encrypted_source = \'\' OR encrypted_snapshot = \'\') AS needs_repair
+                 FROM vpn_v2_external_sources
                  WHERE parent_subscription_id = ? AND relation_key = ? LIMIT 1 FOR UPDATE',
                 [$parentId, $sourceHash]
             )->getOne();
             if (is_array($duplicate)) {
-                throw new \InvalidArgumentException('external_source_duplicate');
+                if (empty($duplicate['needs_repair'])) {
+                    throw new \InvalidArgumentException('external_source_duplicate');
+                }
+
+                // Older builds stored empty ciphertext when a link or its contents included a bullet.
+                // The same scope and relation key prove that the submitted source belongs to this row.
+                $id = (int)$duplicate['id'];
+                $now = date('Y-m-d H:i:s');
+                $this->ownedQuery(
+                    'UPDATE vpn_v2_external_sources
+                     SET encrypted_source = ?, encrypted_snapshot = ?, snapshot_hash = ?, config_count = ?,
+                         sync_status = IF(is_enabled = 1, \'synced\', \'disabled\'),
+                         last_sync_at = ?, last_error = NULL, updated_at = ?
+                     WHERE id = ? AND parent_subscription_id = ? AND deleted_at IS NULL',
+                    [$encryptedSource, $encryptedSnapshot, $snapshotHash, $configCount, $now, $now, $id, $parentId]
+                );
+                $database->commit();
+
+                return $id;
             }
             $sortOrder = (int)$this->ownedQuery(
                 'SELECT COALESCE(MAX(sort_order), 0) + 10 FROM vpn_v2_external_sources

@@ -144,6 +144,43 @@ namespace {
         throw new \RuntimeException('Expected rejection');
     };
     $uri = 'vless://00000000-0000-4000-8000-000000000017@vpn.example.test:443?encryption=none&security=tls&type=tcp#Shared';
+    $startUrl = 'http://93.184.216.34/subscription';
+    $finalUrl = 'https://1.1.1.1/subscription';
+    $hops = [];
+    $httpClient = new \Fireball\VpnManagerV2\Services\ExternalSubscriptionHttpClient(
+        static function (string $url, array $resolve, int $remainingMs, int $limit) use (&$hops, $startUrl, $finalUrl, $uri) {
+            $hops[] = [$url, $remainingMs, $limit];
+            return match ($url) {
+                $startUrl => ['status' => 301, 'redirect' => $finalUrl, 'body' => ''],
+                $finalUrl => ['status' => 200, 'redirect' => '', 'body' => $uri],
+                default => throw new RuntimeException('Unexpected subscription hop.'),
+            };
+        }
+    );
+    $check($httpClient->fetch($startUrl, 2, 1024) === $uri
+        && array_column($hops, 0) === [$startUrl, $finalUrl]
+        && $hops[1][1] <= $hops[0][1] && $hops[1][2] === 1024, 'Public redirects share the original timeout and body limits.');
+    foreach (['https://localhost/subscription', 'http://1.1.1.1/subscription', 'https://93.184.216.34/subscription'] as $target) {
+        $requests = 0;
+        $blocked = new \Fireball\VpnManagerV2\Services\ExternalSubscriptionHttpClient(
+            static function () use (&$requests, $target): array {
+                $requests++;
+                return ['status' => 302, 'redirect' => $target, 'body' => ''];
+            }
+        );
+        $expectError(static fn() => $blocked->fetch('https://93.184.216.34/subscription', 2, 1024));
+        $check($requests === 1, 'Local, downgraded and cyclic redirects stop before the next request.');
+    }
+    $httpFailure = new \Fireball\VpnManagerV2\Services\ExternalSubscriptionHttpClient(
+        static fn(): array => ['status' => 403, 'redirect' => '', 'body' => 'untrusted response']
+    );
+    try {
+        $httpFailure->fetch($finalUrl, 2, 1024);
+        throw new RuntimeException('Non-success HTTP response was accepted.');
+    } catch (\Fireball\VpnManagerV2\Exceptions\ValidationException $exception) {
+        $check(str_contains($exception->getMessage(), '403') && !str_contains($exception->getMessage(), 'untrusted response'),
+            'The error identifies the HTTP status without including the provider body.');
+    }
     $personalUri = str_replace('000017', '000018', $uri);
     $fetches = 0; $lastFetched = null; $payload = base64_encode($uri); $failFetch = false;
     $fetcher = static function (string $url) use (&$fetches, &$payload, &$failFetch, &$lastFetched): string {

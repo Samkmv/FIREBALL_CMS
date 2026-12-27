@@ -85,6 +85,7 @@ __pycache__/
 !/tests/roscomvpn_preview.php
 !/tests/vpn_server_removal_unit.php
 !/tests/vpn_server_presets_unit.php
+!/tests/vpn_external_sources_mysql.php
 !/tests/vpn_roscomvpn_unit.php
 !/tests/subscription_plan_features.php
 !/tests/camera_archive.php

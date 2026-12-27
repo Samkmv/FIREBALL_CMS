@@ -147,10 +147,14 @@ if (is_file($localConfigPath)) {
     }
 }
 
+$needsChatEncryptionKey = static function (array $settings) use ($defaults): bool {
+    $key = trim((string)($settings['CHAT_ENCRYPTION_KEY'] ?? ''));
+    return $key === '' || $key === $defaults['CHAT_ENCRYPTION_KEY'];
+};
 if (
     is_file(INSTALLED_LOCK)
     && is_file($localConfigPath)
-    && empty($localConfig['CHAT_ENCRYPTION_KEY'])
+    && $needsChatEncryptionKey($localConfig)
 ) {
     $lockPath = sys_get_temp_dir() . '/fireball-chat-key-' . hash('sha256', ROOT) . '.lock';
     $lockHandle = @fopen($lockPath, 'c');
@@ -158,7 +162,7 @@ if (
     if ($lockHandle !== false && flock($lockHandle, LOCK_EX)) {
         try {
             $latestLocalConfig = require $localConfigPath;
-            if (is_array($latestLocalConfig) && empty($latestLocalConfig['CHAT_ENCRYPTION_KEY'])) {
+            if (is_array($latestLocalConfig) && $needsChatEncryptionKey($latestLocalConfig)) {
                 $latestLocalConfig['CHAT_ENCRYPTION_KEY'] = bin2hex(random_bytes(32));
                 $temporaryPath = $localConfigPath . '.tmp-' . bin2hex(random_bytes(4));
                 $content = "<?php\n\nreturn " . var_export($latestLocalConfig, true) . ";\n";

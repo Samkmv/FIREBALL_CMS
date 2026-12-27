@@ -10,7 +10,7 @@ final class SecretCipher
     public static function encrypt(string $plainText): string
     {
         $plainText = trim($plainText);
-        if ($plainText === '' || self::isMask($plainText)) {
+        if ($plainText === '') {
             return '';
         }
 
@@ -37,6 +37,7 @@ final class SecretCipher
         return $plainText;
     }
 
+    /** Only settings forms use masked input as a request to keep the stored secret. */
     public static function shouldReplace(?string $input): bool
     {
         $input = trim((string)$input);
