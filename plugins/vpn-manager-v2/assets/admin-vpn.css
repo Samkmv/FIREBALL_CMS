@@ -339,6 +339,59 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
     min-height: 2.5rem;
 }
 
+.fb-balancer-position-control {
+    position: relative;
+}
+
+.fb-balancer-position-control.is-enhanced input {
+    appearance: textfield;
+    padding-inline-end: 2.65rem;
+}
+
+.fb-balancer-position-control.is-enhanced input::-webkit-inner-spin-button,
+.fb-balancer-position-control.is-enhanced input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.fb-balancer-position-buttons {
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-end: 1px;
+    inline-size: 2.25rem;
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    border-inline-start: 1px solid var(--fb-color-border-strong);
+}
+
+.fb-balancer-position-buttons button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    color: var(--fb-color-text);
+    background: transparent;
+}
+
+.fb-balancer-position-buttons button + button {
+    border-block-start: 1px solid var(--fb-color-border-strong);
+}
+
+.fb-balancer-position-buttons button:hover,
+.fb-balancer-position-buttons button:focus-visible {
+    color: var(--fb-color-primary);
+}
+
+.fb-balancer-position-buttons button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.fb-balancer-position-buttons svg {
+    inline-size: 1rem;
+    block-size: 1rem;
+}
+
 .fb-balancer-advanced {
     margin-top: 1rem;
     padding-top: 1rem;
@@ -409,12 +462,18 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
 .fb-balancer-member-actions .btn {
     display: inline-grid;
     place-items: center;
-    width: 2.25rem;
-    height: 2.75rem;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
     padding: 0;
 }
 
-.fb-balancer-member-actions .btn > i,
+.fb-balancer-member-actions .btn > svg {
+    display: block;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    pointer-events: none;
+}
+
 .fb-balancer-button > i {
     flex: none;
     line-height: 1;
@@ -532,10 +591,6 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
     .fb-balancer-member-actions {
         grid-column: 3;
         justify-self: end;
-    }
-
-    .fb-balancer-member-actions .btn {
-        width: 2.5rem;
     }
 
     .fb-balancer-field .form-control,

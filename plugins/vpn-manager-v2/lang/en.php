@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_position_increase' => 'Increase group position',
+    'vpn_manager_v2_balancer_position_decrease' => 'Decrease group position',
     'vpn_manager_v2_balancer_name_example' => 'For example, Europe',
     'vpn_manager_v2_balancer_groups' => 'Groups',
     'vpn_manager_v2_balancer_empty_groups' => 'No balancer groups yet.',

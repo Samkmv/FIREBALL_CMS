@@ -1575,6 +1575,18 @@
     }
 
     ready(function () {
+        document.querySelectorAll('[data-vpn-balancer-position]').forEach(function (control) {
+            var input = control.querySelector('input');
+            var buttons = control.querySelector('[data-vpn-position-buttons]');
+            buttons.querySelectorAll('button').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    input.stepUp(Number(button.dataset.vpnPositionStep));
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                });
+            });
+            control.classList.add('is-enhanced');
+            buttons.hidden = false;
+        });
         document.querySelectorAll('[data-vpn-balancer-form]').forEach(setupBalancerForm);
         document.querySelectorAll('[data-vpn-v2-plan-nodes]').forEach(setupPlanNodes);
         document.querySelectorAll('[data-vpn-v2-connection-order]').forEach(setupConnectionOrder);

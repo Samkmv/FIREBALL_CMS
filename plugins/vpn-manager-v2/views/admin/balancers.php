@@ -41,14 +41,23 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
         </label>
         <div class="fb-balancer-member-actions" role="group" aria-label="<?= $t('balancer_member_actions') ?>">
             <button type="button" class="btn btn-outline-secondary" data-vpn-member-move="-1" aria-label="<?= $t('balancer_up') ?>" title="<?= $t('balancer_up') ?>">
-                <i class="ci-chevron-up" aria-hidden="true"></i>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 10l7-7 7 7M12 3v18"/>
+                </svg>
             </button>
             <button type="button" class="btn btn-outline-secondary" data-vpn-member-move="1" aria-label="<?= $t('balancer_down') ?>" title="<?= $t('balancer_down') ?>">
-                <i class="ci-chevron-down" aria-hidden="true"></i>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 14l7 7 7-7M12 21V3"/>
+                </svg>
             </button>
             <button type="button" class="btn btn-outline-secondary fb-balancer-remove" data-vpn-member-remove
                     aria-label="<?= $t('balancer_remove_member') ?>" title="<?= $t('balancer_remove_member') ?>">
-                <i class="ci-x" aria-hidden="true"></i>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18"/>
+                </svg>
             </button>
         </div>
     </li>
@@ -116,11 +125,23 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                         <span class="form-label"><?= $t('balancer_icon') ?></span>
                         <input class="form-control" name="icon" maxlength="16" placeholder="🌍" value="<?= htmlSC($group['icon'] ?? '') ?>">
                     </label>
-                    <label class="fb-balancer-field">
-                        <span class="form-label"><?= $t('balancer_group_position') ?></span>
-                        <input class="form-control" name="sort_order" type="number" min="0" max="10000"
-                               title="<?= $t('balancer_position_help') ?>" value="<?= (int)($group['sort_order'] ?? 0) ?>">
-                    </label>
+                    <div class="fb-balancer-field">
+                        <label class="form-label" for="vpn-balancer-position"><?= $t('balancer_group_position') ?></label>
+                        <div class="fb-balancer-position-control" data-vpn-balancer-position>
+                            <input class="form-control" id="vpn-balancer-position" name="sort_order" type="number" min="0" max="10000"
+                                   title="<?= $t('balancer_position_help') ?>" value="<?= (int)($group['sort_order'] ?? 0) ?>">
+                            <div class="fb-balancer-position-buttons" data-vpn-position-buttons hidden>
+                                <button type="button" data-vpn-position-step="1" aria-label="<?= $t('balancer_position_increase') ?>">
+                                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75"
+                                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 5-5 5 5"/></svg>
+                                </button>
+                                <button type="button" data-vpn-position-step="-1" aria-label="<?= $t('balancer_position_decrease') ?>">
+                                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75"
+                                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </section>
 

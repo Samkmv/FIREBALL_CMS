@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.13",
+  "version": "4.0.0-dev.14",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Align the balancer reorder buttons, widen the position arrows, and use a plain remove icon.",
     "Redesign the balancer editor with a sortable connection list, inline costs and a named fallback selector.",
     "Manage optional plan-scoped Xray balancers, import validated Xray profiles and inspect external sources without exposing credentials.",
     "Allow more time to establish HTTPS connections when importing or syncing external VPN subscriptions, within the caller's timeout.",
@@ -80,6 +81,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Align the balancer reorder buttons, widen the position arrows, and use a plain remove icon.",
       "Redesign the balancer editor with a sortable connection list, inline costs and a named fallback selector.",
       "Manage optional plan-scoped Xray balancers, import validated Xray profiles and inspect external sources without exposing credentials.",
       "Allow more time to establish HTTPS connections when importing or syncing external VPN subscriptions, within the caller's timeout.",
@@ -136,6 +138,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Выровнены кнопки сортировки подключений, увеличены стрелки позиции группы и исправлен значок удаления.",
       "Обновлён редактор балансировщиков. Подключения можно переставлять стрелками, задавать стоимость в строке и выбирать резерв по названию.",
       "Настраивайте группы автовыбора Xray для тарифов, импортируйте проверенные подключения из JSON и диагностируйте внешние источники.",
       "Увеличено время на установление HTTPS-соединения при загрузке внешних VPN-подписок в пределах общего тайм-аута.",
@@ -192,6 +195,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Sortiertasten ausgerichtet, Positionspfeile vergrößert und das Entfernen-Symbol korrigiert.",
       "Überarbeiteter Lastverteiler-Editor mit sortierbaren Verbindungen, Kosten pro Zeile und namentlicher Ersatzauswahl.",
       "Optionale Xray-Lastverteiler je Tarif verwalten, geprüfte Xray-Profile importieren und externe Quellen diagnostizieren.",
       "Beim Abrufen externer VPN-Abonnements steht innerhalb des Gesamtzeitlimits mehr Zeit für den HTTPS-Verbindungsaufbau zur Verfügung.",
@@ -248,6 +252,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "对齐连接排序按钮，加宽组位置箭头，并修正移除图标。",
       "重新设计负载均衡编辑器，支持连接排序、行内成本设置和按名称选择备用连接。",
       "管理按套餐启用的 Xray 负载均衡组，导入经过验证的 Xray 配置并诊断外部来源。",
       "在总超时限制内，延长获取外部 VPN 订阅时建立 HTTPS 连接的等待时间。",

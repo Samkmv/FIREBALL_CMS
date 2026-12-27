@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_position_increase' => '增大组的位置',
+    'vpn_manager_v2_balancer_position_decrease' => '减小组的位置',
     'vpn_manager_v2_balancer_name_example' => '例如：欧洲',
     'vpn_manager_v2_balancer_groups' => '组',
     'vpn_manager_v2_balancer_empty_groups' => '暂无负载均衡组。',

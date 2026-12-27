@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_position_increase' => 'Gruppenposition erhöhen',
+    'vpn_manager_v2_balancer_position_decrease' => 'Gruppenposition verringern',
     'vpn_manager_v2_balancer_name_example' => 'Zum Beispiel Europa',
     'vpn_manager_v2_balancer_groups' => 'Gruppen',
     'vpn_manager_v2_balancer_empty_groups' => 'Es gibt noch keine Lastverteilergruppen.',
