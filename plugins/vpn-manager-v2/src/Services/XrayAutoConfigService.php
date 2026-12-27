@@ -10,6 +10,7 @@ final class XrayAutoConfigService
     private const BLOCK = 'vpn-block';
     private const BALANCER = 'vpn-auto';
     private const DNS = 'vpn-dns';
+    private const REALITY_LINK_CAPABILITY = 'support-x25519mlkem768';
 
     /** Each array entry is a complete independently runnable Xray profile. */
     public function buildProfiles(array $uris, array $settings, string $name, array $manualUris = []): array
@@ -164,7 +165,8 @@ final class XrayAutoConfigService
             return 'options';
         }
         parse_str($query, $params);
-        $supported = ['security', 'type', 'encryption', 'flow', 'sni', 'fp', 'pbk', 'sid', 'spx', 'pqv', 'headerType'];
+        $supported = ['security', 'type', 'encryption', 'flow', 'sni', 'fp', 'pbk', 'sid', 'spx', 'pqv', 'headerType',
+            self::REALITY_LINK_CAPABILITY];
         if (array_filter($params, 'is_array') !== []) {
             return 'invalid';
         }
@@ -174,8 +176,19 @@ final class XrayAutoConfigService
         if (!in_array($params['type'] ?? 'tcp', ['tcp', 'raw'], true) || ($params['headerType'] ?? 'none') !== 'none') {
             return 'transport';
         }
-        if (array_diff(array_keys($params), $supported) !== [] || ($params['encryption'] ?? 'none') !== 'none'
-            || !in_array($params['flow'] ?? '', ['', 'xtls-rprx-vision'], true)) {
+        // 3x-ui advertises this capability in share links. Native Xray negotiates it
+        // through its REALITY fingerprint, without a separate JSON toggle.
+        if (isset($params[self::REALITY_LINK_CAPABILITY])
+            && !in_array($params[self::REALITY_LINK_CAPABILITY], ['true', '1'], true)) {
+            return 'reality_capability';
+        }
+        if (($params['encryption'] ?? 'none') !== 'none') {
+            return 'encryption';
+        }
+        if (!in_array($params['flow'] ?? '', ['', 'xtls-rprx-vision'], true)) {
+            return 'flow';
+        }
+        if (array_diff(array_keys($params), $supported) !== []) {
             return 'options';
         }
         if (preg_match('/\A[A-Za-z0-9_-]{43}\z/D', $params['pbk'] ?? '') !== 1

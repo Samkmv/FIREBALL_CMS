@@ -12,6 +12,8 @@ use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
 use Fireball\VpnManagerV2\Services\PlanManagerService;
 use Fireball\VpnManagerV2\Services\ServerPresetService;
 use Fireball\VpnManagerV2\Services\VpnSubscriptionBuilder;
+use Fireball\VpnManagerV2\Services\XrayAutoConfigService;
+use Fireball\VpnManagerV2\Support\XrayAutoSettings;
 
 $root = dirname(__DIR__);
 require $root . '/core/Plugins/PluginInterface.php';
@@ -333,6 +335,21 @@ foreach ([[$external, $presetId], [$planExternal, $a]] as $scope => [$editor, $o
             'An invalid line is identified and the batch leaves all records intact.');
     }
 }
+
+$providerPreset = $service->save(0, ['name' => 'Provider compatibility', 'nodes' => [$single(1, 1)]], 1)['id'];
+$testKey = rtrim(strtr(base64_encode(str_repeat('b', 32)), '+/', '-_'), '=');
+$providerUri = str_replace(
+    'example.com:443?security=tls&type=tcp',
+    '192.0.2.20:443?security=reality&type=tcp&encryption=none&fp=chrome&sni=cover.example.test&pbk=' . $testKey
+        . '&sid=01&support-x25519mlkem768=true',
+    $fixtureUri
+);
+$provider = new ExternalVpnSourceService(forPreset: true, fetcher: static fn(): string => base64_encode($providerUri));
+$providerSource = $provider->attachSubscription($providerPreset, 'https://provider.example.test/subscription');
+$xraySettings = array_replace(XrayAutoSettings::defaults(), ['routing' => 'roscomvpn']);
+$check(str_contains($provider->describeAutoSelectCompatibility($providerPreset, $providerSource), '1 из 1')
+    && (new XrayAutoConfigService())->build($provider->urisForParent($providerPreset), $xraySettings, 'Fixture')['count'] === 1,
+    'A 3x-ui REALITY URI with its capability marker enters Auto Select from a saved preset subscription.');
 
 if (getenv('VPN_PRESET_FIXTURE_DIR')) {
     $directory = realpath((string)getenv('VPN_PRESET_FIXTURE_DIR'));

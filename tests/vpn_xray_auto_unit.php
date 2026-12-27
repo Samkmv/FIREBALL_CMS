@@ -81,6 +81,19 @@ $check($diagnostic['compatible'] === $builder->build($diagnosticUris, $roscom, '
     && $diagnostic === ['compatible' => 1, 'total' => 7, 'reasons' => [
         'domain' => 1, 'transport' => 1, 'security' => 1, 'options' => 1, 'reality' => 1, 'protocol' => 1,
     ]], 'The source diagnostics explain the same exclusions as the export.');
+$nativeUri = $diagnosticUris[0];
+$acceptHint = str_replace('#Fixture', '&support-x25519mlkem768=true#Fixture', $nativeUri);
+$check($builder->build([$acceptHint], $roscom, 'fixture') === $builder->build([$nativeUri], $roscom, 'fixture'),
+    'The 3x-ui capability marker is accepted without changing the native REALITY profile.');
+$rejectedOptions = $builder->diagnose([
+    str_replace('=true#Fixture', '=false#Fixture', $acceptHint),
+    str_replace('encryption=none', 'encryption=unsupported', $nativeUri),
+    str_replace('flow=xtls-rprx-vision', 'flow=unsupported', $nativeUri),
+    str_replace('#Fixture', '&unrecognized=value#Fixture', $acceptHint),
+], $roscom);
+$check($rejectedOptions['compatible'] === 0 && $rejectedOptions['reasons'] === [
+    'reality_capability' => 1, 'encryption' => 1, 'flow' => 1, 'options' => 1,
+], 'An explicit opt-out, unsupported modes, and unknown fields still fail with specific reasons.');
 $empty = $builder->build([], $settings, 'Unavailable');
 $check($empty['count'] === 0 && array_column($empty['profile']['outbounds'], 'protocol') === ['blackhole'], 'Empty profile has no credentials');
 $more = array_merge($uris, [str_replace(':444?', ':1444?', $uris[0]), str_replace(':445?', ':1445?', $uris[1])]);

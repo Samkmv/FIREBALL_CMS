@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.9",
+  "version": "4.0.0-dev.10",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Accept the 3x-ui REALITY capability marker in Auto Select links while preserving native Xray settings.",
     "Check a preset or plan external source for Auto Select compatibility without exposing links or credentials.",
     "Paste multiple external connection links into a preset or plan, one per line. Existing links remain in place and each source has a visible ID.",
     "Follow validated public subscription redirects and report HTTP, TLS and timeout errors.",
@@ -76,6 +77,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Accept the 3x-ui REALITY capability marker in Auto Select links while preserving native Xray settings.",
       "Check a preset or plan external source for Auto Select compatibility without exposing links or credentials.",
       "Paste multiple external connection links into a preset or plan, one per line. Existing links remain in place and each source has a visible ID.",
       "Follow validated public subscription redirects and report HTTP, TLS and timeout errors.",
@@ -128,6 +130,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Автовыбор принимает ссылки REALITY с маркером совместимости 3x-ui и сохраняет исходные настройки Xray.",
       "Проверка внешнего источника пресета или тарифа показывает совместимость с автовыбором и причины пропуска узлов без раскрытия ссылок и ключей.",
       "Добавляйте внешние подключения в пресет или тариф по одной ссылке на строку. Существующие подключения сохраняют порядок, номера источников видны в списке.",
       "Загрузка внешних подписок учитывает перенаправления на публичные адреса и показывает причины сетевых ошибок.",
@@ -180,6 +183,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Die automatische Auswahl akzeptiert die REALITY-Kennzeichnung von 3x-ui und behält die nativen Xray-Einstellungen bei.",
       "Externe Quellen von Vorgaben und Tarifen auf Eignung für die automatische Auswahl prüfen, ohne Links oder Zugangsdaten offenzulegen.",
       "Fügen Sie mehrere externe Verbindungslinks in eine Vorgabe oder einen Tarif ein, einen pro Zeile. Bestehende Einträge behalten ihre Reihenfolge und jede Quelle hat eine sichtbare ID.",
       "Externe Abonnements folgen geprüften öffentlichen Weiterleitungen und melden HTTP-, TLS- und Zeitüberschreitungsfehler.",
@@ -232,6 +236,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "自动选服支持 3x-ui 的 REALITY 能力标记，并保留原生 Xray 设置。",
       "检查预设或套餐外部来源的自动选服兼容性，无需公开链接或凭据。",
       "可在预设或套餐中每行粘贴一个外部连接链接。现有来源保留原顺序，列表显示各来源编号。",
       "支持经过验证的外部订阅公网重定向，并显示 HTTP、TLS 和超时错误。",
