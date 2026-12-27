@@ -1,6 +1,16 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_kind_inbound' => 'Inbounds',
+    'vpn_manager_v2_balancer_fallback_member' => 'Fallback group member',
+    'vpn_manager_v2_balancer_fallback_help' => 'Enter a group row without its cost. Select block mode to use the specified fallback.',
+    'vpn_manager_v2_external_import_report' => 'Received %d · parsed %d · excluded %d · duplicates %d',
+    'vpn_manager_v2_xray_preview' => 'Preview redacted JSON',
+    'vpn_manager_v2_smart_tunnel_verified' => 'Tunnel verified',
+    'vpn_manager_v2_smart_tunnel_failed' => 'Tunnel check failed',
+    'vpn_manager_v2_smart_tunnel_unverified' => 'Tunnel unverified',
+    'vpn_manager_v2_smart_history' => 'Check history',
+    'vpn_manager_v2_smart_health_totals' => 'Infrastructure: %d successful, %d unsuccessful. Tunnel: %d successful, %d unsuccessful.',
     'vpn_manager_v2_xray_extended_transports' => 'Extended Xray transports (gRPC, XHTTP, Hysteria2)',
     'vpn_manager_v2_tab_balancers' => 'Balancers',
     'vpn_manager_v2_xray_groups_enabled' => 'Export additional balancer profiles',

@@ -1,6 +1,16 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_kind_inbound' => '入站连接',
+    'vpn_manager_v2_balancer_fallback_member' => '备用组成员',
+    'vpn_manager_v2_balancer_fallback_help' => '输入组内一行，省略成本。选择阻止模式后将使用指定的备用连接。',
+    'vpn_manager_v2_external_import_report' => '收到 %d · 已解析 %d · 已排除 %d · 重复 %d',
+    'vpn_manager_v2_xray_preview' => '预览脱敏 JSON',
+    'vpn_manager_v2_smart_tunnel_verified' => '隧道已验证',
+    'vpn_manager_v2_smart_tunnel_failed' => '隧道检查失败',
+    'vpn_manager_v2_smart_tunnel_unverified' => '尚未验证隧道',
+    'vpn_manager_v2_smart_history' => '检查历史',
+    'vpn_manager_v2_smart_health_totals' => '基础设施：成功 %d，失败 %d。隧道：成功 %d，失败 %d。',
     'vpn_manager_v2_xray_extended_transports' => '扩展 Xray 传输（gRPC、XHTTP、Hysteria2）',
     'vpn_manager_v2_tab_balancers' => '负载均衡组',
     'vpn_manager_v2_xray_groups_enabled' => '导出附加负载均衡配置',

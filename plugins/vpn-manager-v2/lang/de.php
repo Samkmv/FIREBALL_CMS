@@ -1,6 +1,16 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_kind_inbound' => 'Eingehende Verbindungen',
+    'vpn_manager_v2_balancer_fallback_member' => 'Ersatzmitglied der Gruppe',
+    'vpn_manager_v2_balancer_fallback_help' => 'Geben Sie eine Gruppenzeile ohne Kostenwert ein. Wählen Sie den Blockiermodus, um den angegebenen Ersatz zu nutzen.',
+    'vpn_manager_v2_external_import_report' => 'Empfangen %d · verarbeitet %d · ausgeschlossen %d · Duplikate %d',
+    'vpn_manager_v2_xray_preview' => 'Vorschau der maskierten JSON-Konfiguration',
+    'vpn_manager_v2_smart_tunnel_verified' => 'Tunnel verifiziert',
+    'vpn_manager_v2_smart_tunnel_failed' => 'Tunnelprüfung fehlgeschlagen',
+    'vpn_manager_v2_smart_tunnel_unverified' => 'Tunnel ungeprüft',
+    'vpn_manager_v2_smart_history' => 'Prüfverlauf',
+    'vpn_manager_v2_smart_health_totals' => 'Infrastruktur: %d erfolgreich, %d fehlgeschlagen. Tunnel: %d erfolgreich, %d fehlgeschlagen.',
     'vpn_manager_v2_xray_extended_transports' => 'Erweiterte Xray-Transporte (gRPC, XHTTP, Hysteria2)',
     'vpn_manager_v2_tab_balancers' => 'Lastverteiler',
     'vpn_manager_v2_xray_groups_enabled' => 'Zusätzliche Profile exportieren',

@@ -28,6 +28,14 @@ $xrayText = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2:
                 (int)($xrayDiagnostics['manual_count'] ?? 0), (int)($xrayDiagnostics['manual_skipped'] ?? 0)
             )) ?></p>
         <?php endif; ?>
+        <?php if (!empty($xrayDiagnostics['preview'])): ?>
+            <details class="mb-2">
+                <summary><?= $xrayText('preview') ?></summary>
+                <pre class="small overflow-auto mb-0" style="max-height: 28rem"><?= htmlSC(json_encode(
+                    $xrayDiagnostics['preview'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+                )) ?></pre>
+            </details>
+        <?php endif; ?>
     <?php endif; ?>
     <button class="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-2" type="button"
             data-vpn-v2-copy-value="<?= htmlSC($xrayLink) ?>"

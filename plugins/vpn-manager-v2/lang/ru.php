@@ -1,6 +1,16 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_kind_inbound' => 'Входящие подключения',
+    'vpn_manager_v2_balancer_fallback_member' => 'Резервный участник группы',
+    'vpn_manager_v2_balancer_fallback_help' => 'Укажите строку из группы без стоимости. Выберите режим блокировки, чтобы использовать указанный резервный узел.',
+    'vpn_manager_v2_external_import_report' => 'Получено %d · разобрано %d · исключено %d · дубликатов %d',
+    'vpn_manager_v2_xray_preview' => 'Предпросмотр JSON с маскированными параметрами',
+    'vpn_manager_v2_smart_tunnel_verified' => 'Туннель проверен',
+    'vpn_manager_v2_smart_tunnel_failed' => 'Проверка туннеля не прошла',
+    'vpn_manager_v2_smart_tunnel_unverified' => 'Туннель не проверялся',
+    'vpn_manager_v2_smart_history' => 'История проверок',
+    'vpn_manager_v2_smart_health_totals' => 'Инфраструктура: успешно %d, с ошибками %d. Туннель: успешно %d, с ошибками %d.',
     'vpn_manager_v2_xray_extended_transports' => 'Расширенные транспорты Xray (gRPC, XHTTP, Hysteria2)',
     'vpn_manager_v2_tab_balancers' => 'Балансировщики',
     'vpn_manager_v2_xray_groups_enabled' => 'Выдавать дополнительные профили балансировки',

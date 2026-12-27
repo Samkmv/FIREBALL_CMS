@@ -27,7 +27,10 @@ $assert = static function (bool $condition, string $case) use (&$cases): void {
 $defaults = SettingsService::defaults();
 $validator = new SettingsValidator();
 $stored = $validator->validateStored($defaults)->toArray();
-$assert($stored === $defaults, 'defaults_dto_roundtrip');
+$orderedDefaults = $defaults;
+ksort($orderedDefaults);
+ksort($stored);
+$assert($stored === $orderedDefaults, 'defaults_dto_roundtrip');
 $assert(!$defaults['smart_connect_enabled'] && !$defaults['smart_connect_happ_enabled']
     && !$defaults['smart_connect_singbox_enabled'] && !$defaults['smart_connect_health_enabled'], 'off_by_default');
 $smart = array_replace($defaults, ['smart_connect_enabled' => true, 'smart_connect_happ_enabled' => true,
@@ -123,6 +126,15 @@ $assert($monitor->inspect($server, $nodes)['state'] === 'healthy' && $monitor->r
     && $monitor->retryDelay(600, 3) === 2400 && $monitor->retryDelay(600, 10) === 3600, 'recovery_bounded_backoff');
 $assert($monitor->inspect($server, [['id' => 2, 'port' => 443, 'network' => 'kcp']])['ports'][0]['tcp'] === 'unknown', 'unsupported_transport_not_false_positive');
 $assert($monitor->runDue($defaults) === ['checked' => 0, 'disabled' => true], 'disabled_health_no_io');
+$probe = new \Fireball\VpnManagerV2\Support\VpnTunnelProbe(static fn(string $url, int $port): string =>
+    $url === 'https://1.1.1.1/egress' && $port === 10808 ? "192.0.2.10\n" : 'wrong endpoint');
+$probeConfig = [1 => ['url' => 'https://1.1.1.1/egress', 'socks_port' => 10808, 'exit_ip' => '192.0.2.10']];
+$assert($probe->check(2, $probeConfig) === ['state' => 'unverified']
+    && $probe->check(1, $probeConfig)['state'] === 'verified', 'tunnel_requires_explicit_probe_and_verified_egress');
+$probeConfig[1]['exit_ip'] = '192.0.2.11';
+$assert($probe->check(1, $probeConfig)['error'] === 'probe_exit_unverified', 'tunnel_unexpected_exit_fails');
+$probeConfig[1]['url'] = 'https://127.0.0.1/egress';
+$assert($probe->check(1, $probeConfig)['error'] === 'probe_request_failed', 'tunnel_private_target_rejected');
 $languages = [];
 foreach (['ru', 'en', 'de', 'zh-cn'] as $lang) {
     $languages[$lang] = require dirname(__DIR__) . '/lang/' . $lang . '.php';

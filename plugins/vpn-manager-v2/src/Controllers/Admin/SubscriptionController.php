@@ -249,14 +249,20 @@ final class SubscriptionController
             try {
                 $xray = new \Fireball\VpnManagerV2\Services\XrayAutoConfigService();
                 $effectiveXrayNodes = $dependencies->collectEffectiveConnections($subscription);
+                $builder = new \Fireball\VpnManagerV2\Services\VpnSubscriptionBuilder(dependencies: $dependencies);
                 $uris = $xray->subscriptionUris(
                     $subscription, $effectiveXrayNodes, $settings['xray_auto'],
-                    new \Fireball\VpnManagerV2\Services\VpnSubscriptionBuilder(dependencies: $dependencies), true
+                    $builder, true
                 );
                 $manualUris = !empty($settings['xray_auto']['manual_servers'])
-                    ? (new \Fireball\VpnManagerV2\Services\VpnSubscriptionBuilder())->buildFromNodes($subscription, $effectiveXrayNodes, skipInvalid: true) : [];
+                    ? $builder->buildFromNodes($subscription, $effectiveXrayNodes, skipInvalid: true) : [];
                 $result = $xray->buildProfiles($uris, $settings['xray_auto'], '', $manualUris);
                 $xrayDiagnostics = array_intersect_key($result, array_flip(['count', 'skipped', 'manual_count', 'manual_skipped']));
+                $groups = (new \Fireball\VpnManagerV2\Services\BalancerProfileService())->profiles(
+                    $subscription, $effectiveXrayNodes, $settings['xray_auto'], $settings['xray_auto']['include_external'],
+                    $dependencies, $builder
+                );
+                $xrayDiagnostics['preview'] = $xray->redactedProfiles([...$result['profiles'], ...$groups]);
             } catch (\Throwable) {
                 $xrayDiagnostics = ['error' => true];
             }
@@ -452,6 +458,13 @@ final class SubscriptionController
         $this->externalAction(function (ExternalVpnSourceService $service, int $subscriptionId): void {
             $service->sync($subscriptionId, (int)get_route_param('source'), $this->adminId());
         }, 'vpn_manager_v2_flash_external_synced');
+    }
+
+    public function checkExternalSourceAutoSelect(): void
+    {
+        $this->externalAction(static function (ExternalVpnSourceService $service, int $subscriptionId): void {
+            session()->setFlash('info', $service->describeAutoSelectCompatibility($subscriptionId, (int)get_route_param('source')));
+        }, '');
     }
 
     public function updateExternalSourceOrder(): void
@@ -849,7 +862,9 @@ final class SubscriptionController
         $returnQuery = AdminTableState::sanitize($data['return_query'] ?? '');
         try {
             $action(new ExternalVpnSourceService(), $subscriptionId, $data);
-            session()->setFlash('success', \FireballPluginVpnManagerV2::t($successKey));
+            if ($successKey !== '') {
+                session()->setFlash('success', \FireballPluginVpnManagerV2::t($successKey));
+            }
         } catch (VpnManagerV2Exception $exception) {
             session()->setFlash('error', $exception->getMessage());
         } catch (\InvalidArgumentException $exception) {
@@ -862,7 +877,7 @@ final class SubscriptionController
             log_error_details('VPN Manager V2 external source action failed', [
                 'Subscription' => $subscriptionId,
                 'Error Class' => get_class($exception),
-            ], $exception);
+            ]);
             session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_generic'));
         }
 

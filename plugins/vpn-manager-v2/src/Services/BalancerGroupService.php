@@ -30,7 +30,8 @@ final class BalancerGroupService
                 $this->groups->delete($id);
             } elseif ($action === 'copy' && $stored) {
                 $group = self::unpack($stored);
-                $group['name'] = mb_substr($group['name'] . ' ' . \FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_copy_suffix'), 0, 120);
+                $suffix = ' ' . \FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_copy_suffix');
+                $group['name'] = mb_substr($group['name'], 0, 120 - mb_strlen($suffix)) . $suffix;
                 $group['is_enabled'] = false;
                 $id = $this->groups->save(0, $group, []);
             } elseif ($action === 'save') {
@@ -78,11 +79,20 @@ final class BalancerGroupService
                 'sampling' => $this->integer($input['sampling'] ?? 3, 1, 10),
             ];
         }
+        $members = $this->members($input['members'] ?? '');
+        $fallback = $input['fallback_member'] ?? '';
+        if ($fallback !== '') {
+            $keys = array_map(static fn(array $member): string => $member['kind'] . ':' . $member['id'], $members);
+            if ($options['fallback'] !== 'block' || !in_array($fallback, $keys, true)) {
+                $this->invalid();
+            }
+            $options['fallback_member'] = $fallback;
+        }
         return [
             'name' => $name, 'icon' => $icon, 'options' => $options,
             'sort_order' => $this->integer($input['sort_order'] ?? 0, 0, 10000),
             'is_enabled' => filter_var($input['is_enabled'] ?? false, FILTER_VALIDATE_BOOL),
-            'members' => $this->members($input['members'] ?? ''),
+            'members' => $members,
         ];
     }
 
@@ -98,8 +108,8 @@ final class BalancerGroupService
             if ($line === '') {
                 continue;
             }
-            if (!preg_match('/\A(server|preset|source):([1-9][0-9]{0,9})(?::([0-9]{1,3}(?:\.[0-9]{1,2})?))?\z/D', $line, $match)
-                    || count($members) >= 100) {
+            if (!preg_match('/\A(server|inbound|preset|source):([1-9][0-9]{0,9})(?::([0-9]{1,3}(?:\.[0-9]{1,2})?))?\z/D', $line, $match)
+                || count($members) >= 100) {
                 $this->invalid();
             }
             $id = $this->integer($match[2], 1, 4294967295);

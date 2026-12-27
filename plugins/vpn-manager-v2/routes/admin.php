@@ -202,6 +202,8 @@ $router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/(?P<source>\d+)/sync/?', [SubscriptionController::class, 'syncExternalSource'])
     ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/(?P<source>\d+)/auto-select/?', [SubscriptionController::class, 'checkExternalSourceAutoSelect'])
+    ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/(?P<source>\d+)/detach/?', [SubscriptionController::class, 'detachExternalSource'])
     ->middleware(['auth', 'admin']);
 

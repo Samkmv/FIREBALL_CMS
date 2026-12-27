@@ -365,7 +365,7 @@ final class PlanController
                 default => 'vpn_manager_v2_error_external_missing',
             }));
         } catch (\Throwable $exception) {
-            log_error_details('VPN Manager V2 plan external source action failed', ['Plan' => $id, 'Error Class' => get_class($exception)], $exception);
+            log_error_details('VPN Manager V2 plan external source action failed', ['Plan' => $id, 'Error Class' => get_class($exception)]);
             session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_generic'));
         }
         $this->redirect('/admin/plugins/vpn-manager-v2/plans/edit/' . $id . '#external-sources');

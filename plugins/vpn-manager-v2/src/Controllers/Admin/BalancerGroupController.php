@@ -24,14 +24,21 @@ final class BalancerGroupController
         if ($id > 0 && !$group) {
             abort('', 404);
         }
+        $plans = new PlanRepository();
+        $inbounds = $plans->inboundsForForm();
+        foreach ($inbounds as &$inbound) {
+            $inbound['name'] = $inbound['server_name'] . ' · ' . $inbound['name'];
+        }
+        unset($inbound);
         return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/balancers', \FireballPluginVpnManagerV2::viewData('balancers', [
             'title' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_balancers'),
             'groups' => $repository->all(),
             'group' => $group ? BalancerGroupService::unpack($group) : [],
             'selectedPlans' => $group ? $repository->plans($id) : [],
-            'plans' => (new PlanRepository())->choices(),
+            'plans' => $plans->choices(),
             'choices' => [
-                'server' => (new PlanRepository())->serversForForm(),
+                'server' => $plans->serversForForm(),
+                'inbound' => $inbounds,
                 'preset' => (new ServerPresetRepository())->all(),
                 'source' => (new ExternalSourceRepository())->choices(),
             ],

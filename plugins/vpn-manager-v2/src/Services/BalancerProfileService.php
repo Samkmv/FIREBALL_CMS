@@ -27,41 +27,55 @@ final class BalancerProfileService
         $nodes = XrayAutoConfigService::eligibleNodes($nodes, $settings);
         $authorized = $allowExternal ? $dependencies->collectEffectiveSubscriptionIds($subscription) : [];
         $presets = new ServerPresetRepository();
+        $xray = new XrayAutoConfigService();
         $profiles = $presetTargets = [];
         foreach ($groups as $row) {
             $group = BalancerGroupService::unpack($row);
             $members = $group['members'];
             $external = $this->externalSources($authorized, $members);
-            $managedUris = $externalUris = $costs = [];
+            $settingsForGroup = array_replace($settings, $group['options']);
+            $ordered = $preferred = $fallbackIds = [];
             foreach ($members as $member) {
                 $id = (int)$member['id'];
+                $isFallback = ($settingsForGroup['fallback_member'] ?? '') === $member['kind'] . ':' . $id;
                 if ($member['kind'] === 'source') {
-                    $uris = $external['sources'][$id] ?? [];
-                    $externalUris = [...$externalUris, ...$uris];
+                    $externalUris = $external['sources'][$id] ?? [];
+                    $managedUris = [];
                 } else {
-                    $targets = $member['kind'] === 'preset'
-                        ? ($presetTargets[$id] ??= array_fill_keys(array_column($presets->nodes($id), 'inbound_id'), true)) : null;
-                    $filtered = array_filter($nodes, static fn(array $node): bool => $targets === null
-                        ? (int)$node['server_id'] === $id : isset($targets[(int)$node['inbound_id']]));
-                    $uris = $builder->buildFromNodes($subscription, $filtered, skipInvalid: true);
-                    $managedUris = [...$managedUris, ...$uris];
-                    if ($targets !== null) {
-                        $presetUris = $external['presets'][$id] ?? [];
-                        $externalUris = [...$externalUris, ...$presetUris];
-                        $uris = [...$uris, ...$presetUris];
-                    }
+                    $kind = $member['kind'];
+                    $targets = $kind === 'preset'
+                        ? ($presetTargets[$id] ??= array_fill_keys(array_column($presets->nodes($id), 'inbound_id'), true)) : [];
+                    $filtered = array_filter($nodes, static fn(array $node): bool => match ($kind) {
+                        'server' => (int)$node['server_id'] === $id,
+                        'inbound' => (int)$node['inbound_id'] === $id,
+                        'preset' => isset($targets[(int)$node['inbound_id']]),
+                        default => false,
+                    });
+                    $managedUris = $builder->buildFromNodes($subscription, $filtered, skipInvalid: true);
+                    $externalUris = $kind === 'preset' ? ($external['presets'][$id] ?? []) : [];
                 }
-                foreach ($uris as $uri) {
-                    if ($member['cost'] !== null) {
-                        $costs[$uri] ??= $member['cost'];
+                foreach ([$managedUris, $externalUris] as $externalIndex => $uris) {
+                    foreach ($uris as $uri) {
+                        $key = $xray->peerIdentity($uri, $settingsForGroup);
+                        if ($key === null) {
+                            continue;
+                        }
+                        $entry = ['uri' => $uri, 'cost' => $member['cost']];
+                        $ordered[$key] ??= $entry;
+                        if ($externalIndex === 0) {
+                            $preferred[$key] ??= $entry;
+                        }
+                        if ($isFallback) {
+                            $fallbackIds[$key] = true;
+                        }
                     }
                 }
             }
-            $settingsForGroup = array_replace($settings, $group['options']);
+            $ordered = array_replace($ordered, $preferred);
+            $costs = array_column($ordered, 'cost', 'uri');
+            $settingsForGroup['fallback_uris'] = array_column(array_intersect_key($ordered, $fallbackIds), 'uri');
             $name = trim($group['icon'] . ' ' . $group['name']);
-            $profiles[] = (new XrayAutoConfigService())->build(
-                $builder->mergeUris($managedUris, $externalUris), $settingsForGroup, $name, $costs
-            )['profile'];
+            $profiles[] = $xray->build(array_column($ordered, 'uri'), $settingsForGroup, $name, $costs)['profile'];
         }
         return $profiles;
     }
@@ -74,7 +88,7 @@ final class BalancerProfileService
         }
         $requested = ['source' => [], 'preset' => []];
         foreach ($members as $member) {
-            if ($member['kind'] !== 'server') {
+            if (isset($requested[$member['kind']])) {
                 $requested[$member['kind']][] = (int)$member['id'];
             }
         }

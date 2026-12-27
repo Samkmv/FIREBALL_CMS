@@ -67,6 +67,10 @@ $incompatible = $builder->diagnose([
 ], $extendedSettings);
 $check($incompatible['compatible'] === 0 && $incompatible['reasons'] === ['transport' => 3, 'security' => 1],
     'Invalid transports and insecure TLS are skipped individually.');
+$preview = json_encode($builder->redactedProfiles([$extended['profile']]), JSON_THROW_ON_ERROR);
+$check(!str_contains($preview, 'fixture-mask') && !str_contains($preview, 'fixture-auth')
+    && !str_contains($preview, '00000000-0000') && str_contains($preview, '[redacted]'),
+    'Administrative preview masks identity, authentication and transport passwords.');
 if (in_array($argv[1] ?? '', ['leastPing', 'leastLoad', 'blocked'], true)) {
     $fixture = $argv[1] === 'blocked' ? $builder->build([], $settings, 'Unavailable') : $export($argv[1]);
     echo json_encode($fixture['profile'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), PHP_EOL;

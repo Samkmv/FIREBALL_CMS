@@ -133,7 +133,7 @@ final class ServerPresetController
                 default => 'vpn_manager_v2_error_external_missing',
             }));
         } catch (\Throwable $exception) {
-            log_error_details('VPN server preset external source action failed', ['Preset' => $id], $exception);
+            log_error_details('VPN server preset external source action failed', ['Preset' => $id, 'Error Class' => $exception::class]);
             session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_generic'));
         }
         response()->redirect(base_href(self::PATH . '/' . $id . '#external-sources'));

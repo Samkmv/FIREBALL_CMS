@@ -48,7 +48,7 @@ final class ExternalSourceRepository
         return $this->ownedQuery(
             'SELECT id, parent_subscription_id, source_type, name, source_preview, source_hash,
                     config_count, is_enabled, sort_order, sync_status, last_sync_at, last_error,
-                    created_at, updated_at
+                    created_at, updated_at, diagnostics_json
              FROM vpn_v2_external_sources
              WHERE parent_subscription_id = ? AND deleted_at IS NULL
              ORDER BY sort_order ASC, id ASC',
@@ -77,9 +77,11 @@ final class ExternalSourceRepository
         string $encryptedSnapshot,
         string $snapshotHash,
         int $configCount,
-        ?int $adminId
+        ?int $adminId,
+        ?array $diagnostics = null,
     ): int {
         $database = db();
+        $report = $diagnostics === null ? null : json_encode($diagnostics, JSON_THROW_ON_ERROR);
         $ownTransaction = !$database->inTransaction();
         if ($ownTransaction) {
             $database->beginTransaction();
@@ -108,9 +110,9 @@ final class ExternalSourceRepository
                     'UPDATE vpn_v2_external_sources
                      SET encrypted_source = ?, encrypted_snapshot = ?, snapshot_hash = ?, config_count = ?,
                          sync_status = IF(is_enabled = 1, \'synced\', \'disabled\'),
-                         last_sync_at = ?, last_error = NULL, updated_at = ?
+                         last_sync_at = ?, last_error = NULL, updated_at = ?, diagnostics_json = ?
                      WHERE id = ? AND parent_subscription_id = ? AND deleted_at IS NULL',
-                    [$encryptedSource, $encryptedSnapshot, $snapshotHash, $configCount, $now, $now, $id, $parentId]
+                    [$encryptedSource, $encryptedSnapshot, $snapshotHash, $configCount, $now, $now, $report, $id, $parentId]
                 );
                 if ($ownTransaction) {
                     $database->commit();
@@ -128,8 +130,8 @@ final class ExternalSourceRepository
                 'INSERT INTO vpn_v2_external_sources
                     (parent_subscription_id, source_type, name, encrypted_source, source_hash,
                      source_preview, encrypted_snapshot, snapshot_hash, config_count, is_enabled,
-                     sort_order, sync_status, last_sync_at, relation_key, created_by, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, \'synced\', ?, ?, ?, ?, ?)',
+                     sort_order, sync_status, last_sync_at, relation_key, created_by, created_at, updated_at, diagnostics_json)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, \'synced\', ?, ?, ?, ?, ?, ?)',
                 [
                     $parentId,
                     $type,
@@ -146,6 +148,7 @@ final class ExternalSourceRepository
                     $adminId !== null && $adminId > 0 ? $adminId : null,
                     $now,
                     $now,
+                    $report,
                 ]
             );
             $id = (int)$database->getInsertId();
@@ -167,16 +170,17 @@ final class ExternalSourceRepository
         return SecretCipher::decrypt((string)($item['encrypted_source'] ?? ''));
     }
 
-    public function updateSnapshot(int $id, array $uris): void
+    public function updateSnapshot(int $id, array $uris, ?array $diagnostics = null): void
     {
         $json = json_encode(array_values($uris), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $now = date('Y-m-d H:i:s');
         $this->ownedQuery(
             'UPDATE vpn_v2_external_sources
              SET encrypted_snapshot = ?, snapshot_hash = ?, config_count = ?, sync_status = \'synced\',
-                 last_sync_at = ?, last_error = NULL, updated_at = ?
+                 last_sync_at = ?, last_error = NULL, updated_at = ?, diagnostics_json = ?
              WHERE id = ? AND deleted_at IS NULL',
-            [SecretCipher::encrypt($json), hash('sha256', $json), count($uris), $now, $now, $id]
+            [SecretCipher::encrypt($json), hash('sha256', $json), count($uris), $now, $now,
+                $diagnostics === null ? null : json_encode($diagnostics, JSON_THROW_ON_ERROR), $id]
         );
     }
 
@@ -306,7 +310,12 @@ final class ExternalSourceRepository
 
     public function snapshotUris(array $row): array
     {
-        $snapshot = json_decode(SecretCipher::decrypt((string)($row['encrypted_snapshot'] ?? '')), true);
+        try {
+            $snapshot = json_decode(SecretCipher::decrypt((string)($row['encrypted_snapshot'] ?? '')), true);
+        } catch (\Fireball\VpnManagerV2\Exceptions\SecretException) {
+            // A damaged source snapshot must not suppress healthy sources or managed peers.
+            return [];
+        }
         return is_array($snapshot) ? array_values(array_filter($snapshot, 'is_string')) : [];
     }
 

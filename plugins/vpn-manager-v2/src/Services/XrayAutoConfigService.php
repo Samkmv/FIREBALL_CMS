@@ -65,6 +65,28 @@ final class XrayAutoConfigService
             && ($settings['servers'] === [] || in_array((int)$node['server_id'], $settings['servers'], true)));
     }
 
+    public function redactedProfiles(array $profiles): array
+    {
+        array_walk_recursive($profiles, static function (mixed &$value, string|int $key): void {
+            if (in_array($key, ['id', 'auth', 'password', 'publicKey', 'shortId', 'mldsa65Verify',
+                'spiderX', 'probeUrl', 'destination', 'path', 'serviceName'], true)) {
+                $value = '[redacted]';
+            }
+        });
+        return $profiles;
+    }
+
+    public function peerIdentity(string $uri, array $settings): ?string
+    {
+        $outbound = $this->outbound($uri, '', ($settings['routing'] ?? '') === 'roscomvpn', !empty($settings['extended_transports']));
+        return is_array($outbound) ? $this->outboundKey($outbound) : null;
+    }
+
+    private function outboundKey(array $outbound): string
+    {
+        return hash('sha256', serialize(array_diff_key($outbound, ['tag' => true])));
+    }
+
     /** Return compatibility counts without returning addresses or credentials. */
     public function diagnose(array $uris, array $settings): array
     {
@@ -92,6 +114,7 @@ final class XrayAutoConfigService
         $requiresIp = ($settings['routing'] ?? 'none') === 'roscomvpn';
         $seen = [];
         $costs = [];
+        $fallback = self::BLOCK;
         foreach ($uris as $uri) {
             $outbound = $this->uniqueOutbound(
                 $uri, self::NODE_PREFIX . ($count + 1), $requiresIp, $seen, !empty($settings['extended_transports'])
@@ -102,6 +125,9 @@ final class XrayAutoConfigService
                     $costs[] = ['match' => '^' . $outbound['tag'] . '$', 'value' => $weights[$uri], 'regexp' => true];
                 }
                 $count++;
+                if ($fallback === self::BLOCK && in_array($uri, $settings['fallback_uris'] ?? [], true)) {
+                    $fallback = $outbound['tag'];
+                }
             }
         }
         $profile = [
@@ -146,7 +172,7 @@ final class XrayAutoConfigService
         $profile['routing']['balancers'] = [[
             'tag' => self::BALANCER,
             'selector' => $selector,
-            'fallbackTag' => $settings['fallback'] === 'first' ? self::NODE_PREFIX . '1' : self::BLOCK,
+            'fallbackTag' => $settings['fallback'] === 'first' ? self::NODE_PREFIX . '1' : $fallback,
             'strategy' => $strategy,
         ]];
         if ($leastLoad) {
@@ -181,7 +207,7 @@ final class XrayAutoConfigService
         if (is_string($outbound)) {
             return $outbound;
         }
-        $key = hash('sha256', serialize(array_diff_key($outbound, ['tag' => true])));
+        $key = $this->outboundKey($outbound);
         if (isset($seen[$key])) {
             return 'duplicate';
         }

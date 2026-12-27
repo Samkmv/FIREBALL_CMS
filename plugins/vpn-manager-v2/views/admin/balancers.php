@@ -56,6 +56,11 @@ $memberLines = array_map(static fn(array $member): string => $member['kind'] . '
                         <?php endforeach; ?>
                     </select>
                 </label>
+                <label class="col-12 col-md-6"><?= $t('balancer_fallback_member') ?>
+                    <input class="form-control" name="fallback_member" maxlength="24" placeholder="server:12"
+                           value="<?= htmlSC($options['fallback_member'] ?? '') ?>">
+                    <span class="form-text"><?= $t('balancer_fallback_help') ?></span>
+                </label>
                 <label class="col-12"><?= $t('xray_probe_url') ?>
                     <input class="form-control" name="probe_url" type="url" required maxlength="512" value="<?= htmlSC($options['probe_url']) ?>">
                 </label>

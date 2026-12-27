@@ -43,9 +43,10 @@ final class ExternalVpnSourceService
     ): int {
         $this->assertParent($parentId);
         $url = $this->subscriptionUrl($url);
-        $uris = $this->extractUrisFromPayload($this->fetch($url));
+        $diagnostics = null;
+        $uris = $this->extractUrisFromPayload($this->fetch($url), $diagnostics);
 
-        return $this->store($parentId, 'subscription_url', $url, $uris, $name, $adminId);
+        return $this->store($parentId, 'subscription_url', $url, $uris, $name, $adminId, diagnostics: $diagnostics);
     }
 
     public function attachConnection(
@@ -136,16 +137,15 @@ final class ExternalVpnSourceService
             return sprintf($t('disabled'), $sourceId);
         }
         $settings = (new SettingsService())->current()['xray_auto'];
-        if (!$settings['enabled'] || !$settings['export'] || !$settings['include_external']) {
-            return $t('export_disabled');
-        }
-
         $uris = $sources->snapshotUris($source);
         if ($uris === []) {
             return sprintf($t('empty'), $sourceId);
         }
         $result = (new XrayAutoConfigService())->diagnose($uris, $settings);
         $messages = [sprintf($t('summary'), $sourceId, $result['compatible'], $result['total'])];
+        if (!$settings['enabled'] || !$settings['export'] || !$settings['include_external']) {
+            $messages[] = $t('export_disabled');
+        }
         foreach ($result['reasons'] as $reason => $count) {
             $messages[] = sprintf($t('skip_' . $reason), $count);
         }
@@ -266,8 +266,9 @@ final class ExternalVpnSourceService
         }
         try {
             $source = $this->sources()->source($item);
+            $diagnostics = null;
             $uris = (string)$item['source_type'] === 'subscription_url'
-                ? $this->extractUrisFromPayload($this->fetch($this->subscriptionUrl($source)))
+                ? $this->extractUrisFromPayload($this->fetch($this->subscriptionUrl($source)), $diagnostics)
                 : [$source];
             foreach ($uris as $uri) {
                 $this->validateUri($uri);
@@ -279,7 +280,7 @@ final class ExternalVpnSourceService
                 if (!$current) {
                     throw new \InvalidArgumentException('external_source_missing');
                 }
-                $this->sources()->updateSnapshot($id, $uris);
+                $this->sources()->updateSnapshot($id, $uris, $diagnostics);
                 $hash = hash('sha256', json_encode(array_values($uris), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
                 if ((string)$current['encrypted_snapshot'] === '' || $hash !== (string)$current['snapshot_hash']) {
                     $this->touch($parentId);
@@ -418,8 +419,9 @@ final class ExternalVpnSourceService
         return $result;
     }
 
-    public function extractUrisFromPayload(string $payload): array
+    public function extractUrisFromPayload(string $payload, ?array &$diagnostics = null): array
     {
+        $diagnostics = ['received' => 0, 'parsed' => 0, 'duplicates' => 0, 'excluded' => 0, 'protocols' => []];
         if (str_starts_with($payload, "\xEF\xBB\xBF")) {
             $payload = substr($payload, 3);
         }
@@ -438,18 +440,30 @@ final class ExternalVpnSourceService
         $unique = [];
         $lines = is_array($json) ? $this->jsonCandidates($json) : (preg_split('/\R+/', $payload) ?: []);
         foreach ($lines as $line) {
-            $uri = trim($line);
-            if ($uri === '' || !$this->isSupportedUri($uri)) {
+            $uri = trim($line ?? '');
+            if ($line !== null && $uri === '') {
+                continue;
+            }
+            $diagnostics['received']++;
+            $scheme = strtolower((string)parse_url($uri, PHP_URL_SCHEME));
+            $protocol = in_array($scheme, self::URI_SCHEMES, true) ? $scheme : 'other';
+            $diagnostics['protocols'][$protocol] = ($diagnostics['protocols'][$protocol] ?? 0) + 1;
+            if (!in_array($scheme, self::URI_SCHEMES, true) || count($unique) >= self::MAX_CONFIGS) {
+                $diagnostics['excluded']++;
                 continue;
             }
             try {
                 $this->validateUri($uri);
             } catch (\Throwable) {
+                $diagnostics['excluded']++;
                 continue;
             }
-            $unique[$this->technicalKey($uri)] ??= $uri;
-            if (count($unique) >= self::MAX_CONFIGS) {
-                break;
+            $diagnostics['parsed']++;
+            $key = $this->technicalKey($uri);
+            if (isset($unique[$key])) {
+                $diagnostics['duplicates']++;
+            } else {
+                $unique[$key] = $uri;
             }
         }
         if ($unique === []) {
@@ -465,7 +479,7 @@ final class ExternalVpnSourceService
         if (array_key_exists('outbounds', $json)) {
             $settings = (new SettingsService())->current()['xray_auto'];
             if (!empty($settings['import_profiles'])) {
-                yield from $import->uris($json, !empty($settings['extended_transports']));
+                yield from $this->profileCandidates($import, $json, !empty($settings['extended_transports']));
             }
             return;
         }
@@ -480,8 +494,26 @@ final class ExternalVpnSourceService
             } elseif (is_array($entry)) {
                 $settings ??= (new SettingsService())->current()['xray_auto'];
                 if (!empty($settings['import_profiles'])) {
-                    yield from $import->uris($entry, !empty($settings['extended_transports']));
+                    yield from $this->profileCandidates($import, $entry, !empty($settings['extended_transports']));
                 }
+            }
+        }
+    }
+
+    private function profileCandidates(XrayProfileImport $import, array $profile, bool $extended): iterable
+    {
+        if (!is_array($profile['outbounds'] ?? null)) {
+            yield null;
+            return;
+        }
+        foreach ($profile['outbounds'] as $outbound) {
+            $parsed = false;
+            foreach ($import->uris(['outbounds' => [$outbound], 'remarks' => $profile['remarks'] ?? ''], $extended) as $uri) {
+                $parsed = true;
+                yield $uri;
+            }
+            if (!$parsed) {
+                yield null;
             }
         }
     }
@@ -529,7 +561,8 @@ final class ExternalVpnSourceService
         array $uris,
         ?string $name,
         ?int $adminId,
-        bool $touch = true
+        bool $touch = true,
+        ?array $diagnostics = null,
     ): int {
         $name = trim((string)$name);
         if ($name === '') {
@@ -552,7 +585,8 @@ final class ExternalVpnSourceService
             SecretCipher::encrypt($json),
             hash('sha256', $json),
             count($uris),
-            $adminId
+            $adminId,
+            $diagnostics,
         );
         if ($touch) {
             $this->touch($parentId);

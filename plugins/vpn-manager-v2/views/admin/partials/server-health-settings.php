@@ -30,6 +30,7 @@ $healthT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::
                             <div class="small text-body-secondary text-break mt-1">
                                 <?= $healthT('port') ?> <?= (int)($port['port'] ?? 0) ?> · <?= htmlSC((string)($port['transport'] ?? '')) ?> ·
                                 TCP: <?= $healthT('tcp_' . (in_array($port['tcp'] ?? '', ['open', 'closed'], true) ? $port['tcp'] : 'unknown')) ?>
+                                <?php if (isset($port['latency_ms'])): ?> · <?= (int)$port['latency_ms'] ?> ms<?php endif; ?>
                             </div>
                         <?php endforeach; ?>
                         <dl class="small mb-0 mt-2">
@@ -37,6 +38,27 @@ $healthT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::
                             <dt><?= $healthT('last_success') ?></dt><dd><?= htmlSC((string)($healthRow['last_success_at'] ?? '—')) ?></dd>
                             <dt><?= $healthT('failures') ?></dt><dd class="mb-0"><?= (int)$healthRow['consecutive_failures'] ?></dd>
                         </dl>
+                        <?php $tunnelState = $snapshot['tunnel']['state'] ?? 'unverified'; ?>
+                        <div class="small mt-2">
+                            <?= $healthT('tunnel_' . (in_array($tunnelState, ['verified', 'failed'], true) ? $tunnelState : 'unverified')) ?>
+                            <?php if (isset($snapshot['tunnel']['latency_ms'])): ?>
+                                · <?= (int)$snapshot['tunnel']['latency_ms'] ?> ms
+                            <?php endif; ?>
+                        </div>
+                        <?php if (!empty($healthRow['history'])): ?>
+                            <details class="small mt-2">
+                                <summary><?= $healthT('history') ?></summary>
+                                <p><?= htmlSC(sprintf(FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_totals'),
+                                    (int)$healthRow['checks']['healthy'], (int)$healthRow['checks']['failed'],
+                                    (int)$healthRow['checks']['tunnel_verified'], (int)$healthRow['checks']['tunnel_failed'])) ?></p>
+                                <ul class="mb-0">
+                                    <?php foreach (array_slice($healthRow['history'], 0, 10) as $entry): ?>
+                                        <li><?= htmlSC($entry['checked_at']) ?> · <?= $healthT('health_' . $entry['state']) ?>
+                                            · <?= $healthT('tunnel_' . $entry['tunnel']) ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </details>
+                        <?php endif; ?>
                     </div>
                 </div>
             <?php endforeach; ?>
