@@ -9,6 +9,10 @@ use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
+use Fireball\VpnManagerV2\Services\BalancerGroupService;
+use Fireball\VpnManagerV2\Services\BalancerProfileService;
+use Fireball\VpnManagerV2\Services\VpnV2SubscriptionDependencyService;
+use Fireball\VpnManagerV2\Repositories\BalancerGroupRepository;
 use Fireball\VpnManagerV2\Services\PlanManagerService;
 use Fireball\VpnManagerV2\Services\ServerPresetService;
 use Fireball\VpnManagerV2\Services\VpnSubscriptionBuilder;
@@ -371,6 +375,47 @@ $check(count($profileUris) === 1 && count($provider->extractUrisFromPayload(base
 $largePayload = array_map(static fn(int $port): string => str_replace(':443?', ':' . $port . '?', $providerUri), range(1000, 1309));
 $check(count($provider->extractUrisFromPayload(base64_encode(implode("\n", [...$largePayload, 'unsupported://peer', $largePayload[0]])))) === 310,
     'Hundreds of mixed entries import without losing valid nodes or duplicating entries.');
+
+$db->sqlite->exec('CREATE TABLE vpn_v2_balancer_groups (
+    id INTEGER PRIMARY KEY, name TEXT, icon TEXT, sort_order INTEGER, is_enabled INTEGER, options_json TEXT, members_json TEXT);
+CREATE TABLE vpn_v2_balancer_group_plans (
+    group_id INTEGER REFERENCES vpn_v2_balancer_groups(id) ON DELETE CASCADE,
+    plan_id INTEGER REFERENCES vpn_v2_plans(id) ON DELETE CASCADE, PRIMARY KEY (group_id, plan_id));
+ALTER TABLE vpn_v2_subscription_nodes ADD COLUMN desired_enabled INTEGER;
+ALTER TABLE vpn_v2_subscription_nodes ADD COLUMN protocol TEXT;
+ALTER TABLE vpn_v2_subscription_items ADD COLUMN sort_order INTEGER;');
+$localSource = $personal->attachConnection($a, str_replace(':443?', ':8443?', $providerUri));
+$groupService = new BalancerGroupService();
+$groupRepo = new BalancerGroupRepository();
+$groupInput = [
+    'name' => 'Europe Auto', 'icon' => '●', 'is_enabled' => '1', 'plans' => [$a], 'strategy' => 'leastLoad',
+    'members' => 'source:' . $providerSource . "\nsource:" . $localSource . ':2',
+    'sampling' => '4', 'max_rtt' => '500', 'tolerance_percent' => '25',
+];
+$groupA = $groupService->change(0, 'save', $groupInput + ['sort_order' => 20]);
+$groupB = $groupService->change(0, 'save', array_replace($groupInput, ['name' => 'Backup', 'sort_order' => 10]));
+$groupCopy = $groupService->change($groupA, 'copy', []);
+$check((int)$groupRepo->find($groupCopy)['is_enabled'] === 0 && $groupRepo->plans($groupCopy) === []
+    && array_map('intval', array_column($groupRepo->forPlan($a), 'id')) === [$groupB, $groupA],
+    'Groups are ordered and copied groups start disabled and unassigned.');
+$sub = $db->query('SELECT * FROM vpn_v2_subscriptions WHERE id = ?', [$a])->getOne();
+$sub['plan_id'] = $a;
+$xrayOptions = array_replace(XrayAutoSettings::defaults(), ['groups_enabled' => true]);
+$profileService = new BalancerProfileService();
+$dependencies = new VpnV2SubscriptionDependencyService();
+$result = $profileService->profiles($sub, [], $xrayOptions, true, $dependencies, $builder);
+$check(count($result) === 2 && $result[0]['remarks'] === '● Backup'
+    && array_column($result[0]['outbounds'], 'protocol') === ['blackhole', 'vless', 'dns']
+    && $result[0]['outbounds'][1]['settings']['vnext'][0]['port'] === 8443
+    && $result[0]['routing']['balancers'][0]['strategy']['settings']['costs'][0]['match'] === '^vpn-node-1$'
+    && $result[0]['burstObservatory']['pingConfig']['sampling'] === 4,
+    'Two independent groups contain only authorized sources and emit native leastLoad options.');
+$blocked = $profileService->profiles($sub, [], $xrayOptions, false, $dependencies, $builder);
+$check(array_column($blocked[0]['outbounds'], 'protocol') === ['blackhole']
+    && $profileService->profiles($sub, [], XrayAutoSettings::defaults(), true, $dependencies, $builder) === [],
+    'An HWID result excluding external sources leaves the group blocked and the master switch removes new profiles.');
+$groupService->change($groupA, 'delete', []);
+$check($groupRepo->find($groupA) === null && $groupRepo->plans($groupA) === [], 'Group deletion removes its assignments only.');
 
 if (getenv('VPN_PRESET_FIXTURE_DIR')) {
     $directory = realpath((string)getenv('VPN_PRESET_FIXTURE_DIR'));

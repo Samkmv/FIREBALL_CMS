@@ -19,9 +19,15 @@ use Fireball\VpnManagerV2\Controllers\Admin\SubscriptionController;
 use Fireball\VpnManagerV2\Controllers\Admin\SubscriptionDeviceController;
 use Fireball\VpnManagerV2\Controllers\Admin\ConnectionController;
 use Fireball\VpnManagerV2\Controllers\Admin\SettingsController;
+use Fireball\VpnManagerV2\Controllers\Admin\BalancerGroupController;
 use Fireball\VpnManagerV2\Controllers\Admin\SyncController;
 
 /** @var \FBL\Router $router */
+
+$router->get('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [BalancerGroupController::class, 'index'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [BalancerGroupController::class, 'change'])
+    ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/online', [OnlineController::class, 'index'])
     ->middleware(['auth', 'admin']);

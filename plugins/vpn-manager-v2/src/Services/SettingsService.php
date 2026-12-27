@@ -28,6 +28,7 @@ final class SettingsService
         'smart_connect_happ_sort_ping', 'smart_connect_happ_autoconnect', 'smart_connect_happ_ping_type',
         'smart_connect_singbox_enabled', 'smart_connect_test_url',
         'smart_connect_interval_seconds', 'smart_connect_tolerance_ms', 'smart_connect_server_priorities',
+        'xray_auto',
     ];
     private const SECRET_MARKERS = ['password', 'secret', 'token', 'cookie', 'authorization', 'provider_id'];
 

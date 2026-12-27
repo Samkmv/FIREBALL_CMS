@@ -278,6 +278,32 @@ final class ExternalSourceRepository
         return $uris;
     }
 
+    public function activeByIds(int $parentId, array $ids, bool $all = false): array
+    {
+        if (!$all && $ids === []) {
+            return [];
+        }
+        $rows = $this->ownedQuery(
+            'SELECT id, encrypted_snapshot FROM vpn_v2_external_sources
+             WHERE parent_subscription_id = ? AND is_enabled = 1 AND deleted_at IS NULL
+               AND encrypted_snapshot IS NOT NULL AND encrypted_snapshot <> \'\''
+                . ($all ? '' : ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')')
+                . ' ORDER BY sort_order, id',
+            $all ? [$parentId] : [$parentId, ...$ids]
+        )->get() ?: [];
+        $uris = [];
+        foreach ($rows as $row) {
+            $uris[(int)$row['id']] = $this->snapshotUris($row);
+        }
+        return $uris;
+    }
+
+    public function choices(): array
+    {
+        return db()->query('SELECT id, name, source_type FROM vpn_v2_external_sources
+            WHERE deleted_at IS NULL ORDER BY id')->get() ?: [];
+    }
+
     public function snapshotUris(array $row): array
     {
         $snapshot = json_decode(SecretCipher::decrypt((string)($row['encrypted_snapshot'] ?? '')), true);

@@ -128,22 +128,33 @@ final class VpnSubscriptionEndpointService
 
         if ($format === 'xray') {
             $manualUris = [];
+            $groupProfiles = [];
+            $builder = $this->builder ?? new VpnSubscriptionBuilder(repository: $repository, dependencies: $dependencies);
             try {
                 $uris = (new XrayAutoConfigService())->subscriptionUris(
                     $subscription, $effectiveNodes, $settings['xray_auto'],
-                    $this->builder ?? new VpnSubscriptionBuilder(repository: $repository, dependencies: $dependencies),
-                    $includeExternal
+                    $builder, $includeExternal
                 );
                 if (!empty($settings['xray_auto']['manual_servers'])) {
-                    $manualUris = ($this->builder ?? new VpnSubscriptionBuilder())->buildFromNodes(
-                        $subscription, $effectiveNodes, skipInvalid: true);
+                    $manualUris = $builder->buildFromNodes($subscription, $effectiveNodes, skipInvalid: true);
                 }
             } catch (VpnManagerV2Exception) {
                 $uris = [];
             }
+            if (!empty($settings['xray_auto']['groups_enabled'])) {
+                try {
+                    $groupProfiles = (new BalancerProfileService())->profiles(
+                        $subscription, $effectiveNodes, $settings['xray_auto'], $includeExternal, $dependencies, $builder
+                    );
+                } catch (\Throwable $exception) {
+                    error_log('VPN Manager balancer profiles: ' . $exception::class);
+                }
+            }
             $incy = strcasecmp(trim((string)($requestHeaders['X-Client'] ?? '')), 'INCY') === 0
                 || preg_match('~^INCY/~i', (string)($requestHeaders['User-Agent'] ?? '')) === 1;
-            return $this->xrayResponse($subscription, $settings, $headers, $uris, incy: $incy, manualUris: $manualUris);
+            return $this->xrayResponse(
+                $subscription, $settings, $headers, $uris, incy: $incy, manualUris: $manualUris, groupProfiles: $groupProfiles
+            );
         }
 
         $incy = $format !== 'singbox' && (
@@ -331,7 +342,10 @@ final class VpnSubscriptionEndpointService
         );
     }
 
-    private function xrayResponse(array $subscription, array $settings, array $headers, array $uris, string $state = 'active', bool $incy = false, array $manualUris = []): SubscriptionEndpointResponse
+    private function xrayResponse(
+        array $subscription, array $settings, array $headers, array $uris, string $state = 'active',
+        bool $incy = false, array $manualUris = [], array $groupProfiles = [],
+    ): SubscriptionEndpointResponse
     {
         $name = \FireballPluginVpnManagerV2::t('vpn_manager_v2_xray_name');
         $result = (new XrayAutoConfigService())->buildProfiles($uris, $settings['xray_auto'], $name, $manualUris);
@@ -369,6 +383,19 @@ final class VpnSubscriptionEndpointService
         $headers['X-Fireball-Xray-Skipped'] = (string)$result['skipped'];
         $headers['X-Fireball-Xray-Manual'] = (string)$result['manual_count'];
         $headers['X-Fireball-Xray-Manual-Skipped'] = (string)$result['manual_skipped'];
+        if ($groupProfiles !== []) {
+            $names = array_fill_keys(array_column($result['profiles'], 'remarks'), true);
+            $profiles = [];
+            foreach ($groupProfiles as $profile) {
+                $base = $profile['remarks'];
+                for ($suffix = 2; isset($names[$profile['remarks']]); $suffix++) {
+                    $profile['remarks'] = $base . ' · ' . $suffix;
+                }
+                $names[$profile['remarks']] = true;
+                $profiles[] = $profile;
+            }
+            array_splice($result['profiles'], 1, 0, $profiles);
+        }
         $body = json_encode(
             $result['profiles'],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR

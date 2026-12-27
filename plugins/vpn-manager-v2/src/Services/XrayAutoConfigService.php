@@ -54,9 +54,14 @@ final class XrayAutoConfigService
 
     public function subscriptionUris(array $subscription, array $nodes, array $settings, VpnSubscriptionBuilder $builder, bool $allowExternal): array
     {
-        $nodes = array_filter($nodes, static fn(array $node): bool => empty($node['maintenance_mode'])
-            && ($settings['servers'] === [] || in_array((int)$node['server_id'], $settings['servers'], true)));
+        $nodes = self::eligibleNodes($nodes, $settings);
         return $builder->build($subscription, $nodes, includeExternal: $allowExternal && $settings['include_external']);
+    }
+
+    public static function eligibleNodes(array $nodes, array $settings): array
+    {
+        return array_filter($nodes, static fn(array $node): bool => empty($node['maintenance_mode'])
+            && ($settings['servers'] === [] || in_array((int)$node['server_id'], $settings['servers'], true)));
     }
 
     /** Return compatibility counts without returning addresses or credentials. */
@@ -79,16 +84,20 @@ final class XrayAutoConfigService
     }
 
     /** @param list<string> $uris Already authorized and filtered subscription entries. */
-    public function build(array $uris, array $settings, string $name): array
+    public function build(array $uris, array $settings, string $name, array $weights = []): array
     {
         $outbounds = [['tag' => self::BLOCK, 'protocol' => 'blackhole']];
         $count = 0;
         $requiresIp = ($settings['routing'] ?? 'none') === 'roscomvpn';
         $seen = [];
+        $costs = [];
         foreach ($uris as $uri) {
             $outbound = $this->uniqueOutbound($uri, self::NODE_PREFIX . ($count + 1), $requiresIp, $seen);
             if (is_array($outbound)) {
                 $outbounds[] = $outbound;
+                if (isset($weights[$uri])) {
+                    $costs[] = ['match' => '^' . $outbound['tag'] . '$', 'value' => $weights[$uri], 'regexp' => true];
+                }
                 $count++;
             }
         }
@@ -111,6 +120,19 @@ final class XrayAutoConfigService
 
         $selector = [self::NODE_PREFIX];
         $leastLoad = $settings['strategy'] === 'leastLoad';
+        $strategy = ['type' => $settings['strategy']];
+        if ($leastLoad) {
+            $strategy['settings'] = [
+                'expected' => min($settings['expected'] ?? 1, $count),
+                'tolerance' => ($settings['tolerance_percent'] ?? 34) / 100,
+            ];
+            if (!empty($settings['max_rtt'])) {
+                $strategy['settings']['maxRTT'] = $settings['max_rtt'] . 'ms';
+            }
+            if ($costs !== []) {
+                $strategy['settings']['costs'] = $costs;
+            }
+        }
         $profile['dns'] = ['tag' => self::DNS, 'servers' => ['https://1.1.1.1/dns-query']];
         $profile['outbounds'][] = ['tag' => 'vpn-dns-out', 'protocol' => 'dns'];
         $profile['routing']['rules'] = [
@@ -122,9 +144,7 @@ final class XrayAutoConfigService
             'tag' => self::BALANCER,
             'selector' => $selector,
             'fallbackTag' => $settings['fallback'] === 'first' ? self::NODE_PREFIX . '1' : self::BLOCK,
-            'strategy' => $leastLoad
-                ? ['type' => 'leastLoad', 'settings' => ['expected' => 1, 'tolerance' => 0.34]]
-                : ['type' => 'leastPing'],
+            'strategy' => $strategy,
         ]];
         if ($leastLoad) {
             $profile['burstObservatory'] = [
@@ -134,7 +154,7 @@ final class XrayAutoConfigService
                     'connectivity' => '',
                     'interval' => $settings['interval'] . 's',
                     'timeout' => $settings['timeout'] . 's',
-                    'sampling' => 3,
+                    'sampling' => $settings['sampling'] ?? 3,
                     'httpMethod' => 'GET',
                 ],
             ];
