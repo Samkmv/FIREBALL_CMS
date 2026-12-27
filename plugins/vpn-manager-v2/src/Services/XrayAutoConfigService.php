@@ -3,6 +3,7 @@
 namespace Fireball\VpnManagerV2\Services;
 
 use Fireball\VpnManagerV2\Exceptions\VpnConfigValidationException;
+use Fireball\VpnManagerV2\Support\XrayExtendedTransport;
 
 final class XrayAutoConfigService
 {
@@ -42,7 +43,7 @@ final class XrayAutoConfigService
             $names[$profile['remarks']] = true;
             // The primary outbound is the selected server, not a placeholder.
             // One-node selector/observatory can never switch to another server.
-            $primary = array_values(array_filter($profile['outbounds'], static fn(array $o): bool => $o['protocol'] === 'vless'))[0];
+            $primary = $profile['outbounds'][1];
             $profile['outbounds'] = array_merge([$primary], array_values(array_filter(
                 $profile['outbounds'], static fn(array $o): bool => $o['tag'] !== $primary['tag']
             )));
@@ -72,7 +73,7 @@ final class XrayAutoConfigService
         $reasons = [];
         $seen = [];
         foreach ($uris as $uri) {
-            $result = $this->uniqueOutbound($uri, '', $requiresIp, $seen);
+            $result = $this->uniqueOutbound($uri, '', $requiresIp, $seen, !empty($settings['extended_transports']));
             if (is_array($result)) {
                 $compatible++;
             } else {
@@ -92,7 +93,9 @@ final class XrayAutoConfigService
         $seen = [];
         $costs = [];
         foreach ($uris as $uri) {
-            $outbound = $this->uniqueOutbound($uri, self::NODE_PREFIX . ($count + 1), $requiresIp, $seen);
+            $outbound = $this->uniqueOutbound(
+                $uri, self::NODE_PREFIX . ($count + 1), $requiresIp, $seen, !empty($settings['extended_transports'])
+            );
             if (is_array($outbound)) {
                 $outbounds[] = $outbound;
                 if (isset($weights[$uri])) {
@@ -172,9 +175,9 @@ final class XrayAutoConfigService
         return ['profile' => $profile, 'count' => $count, 'skipped' => count($uris) - $count];
     }
 
-    private function uniqueOutbound(string $uri, string $tag, bool $requiresIp, array &$seen): array|string
+    private function uniqueOutbound(string $uri, string $tag, bool $requiresIp, array &$seen, bool $extended): array|string
     {
-        $outbound = $this->outbound($uri, $tag, $requiresIp);
+        $outbound = $this->outbound($uri, $tag, $requiresIp, $extended);
         if (is_string($outbound)) {
             return $outbound;
         }
@@ -187,8 +190,11 @@ final class XrayAutoConfigService
     }
 
     /** @return array|string A usable outbound, or a credential-free rejection reason. */
-    private function outbound(string $uri, string $tag, bool $requiresIp): array|string
+    private function outbound(string $uri, string $tag, bool $requiresIp, bool $extended): array|string
     {
+        if ($extended && in_array(strtolower((string)parse_url($uri, PHP_URL_SCHEME)), ['hysteria2', 'hy2'], true)) {
+            return XrayExtendedTransport::hysteria($uri, $tag, $requiresIp);
+        }
         if (!str_starts_with(strtolower($uri), 'vless://')) {
             return 'protocol';
         }
@@ -201,16 +207,25 @@ final class XrayAutoConfigService
             return 'options';
         }
         parse_str($query, $params);
-        $supported = ['security', 'type', 'encryption', 'flow', 'sni', 'fp', 'pbk', 'sid', 'spx', 'pqv', 'headerType',
-            self::REALITY_LINK_CAPABILITY];
         if (array_filter($params, 'is_array') !== []) {
             return 'invalid';
         }
-        if (($params['security'] ?? '') !== 'reality') {
+        $network = $params['type'] ?? 'tcp';
+        $network = $network === 'splithttp' ? 'xhttp' : $network;
+        $transport = $extended ? (XrayExtendedTransport::VLESS_FIELDS[$network] ?? null) : null;
+        $security = $params['security'] ?? '';
+        if ($security !== 'reality' && !($transport !== null && $security === 'tls')) {
             return 'security';
         }
-        if (!in_array($params['type'] ?? 'tcp', ['tcp', 'raw'], true) || ($params['headerType'] ?? 'none') !== 'none') {
+        if (($transport === null && !in_array($network, ['tcp', 'raw'], true)) || ($params['headerType'] ?? 'none') !== 'none') {
             return 'transport';
+        }
+        $supported = ['security', 'type', 'encryption', 'flow', 'sni', 'fp', 'headerType', ...($transport ?? [])];
+        if ($security === 'reality') {
+            $supported = [...$supported, 'pbk', 'sid', 'spx', 'pqv', self::REALITY_LINK_CAPABILITY];
+            if (isset($params['alpn']) || isset($params['allowInsecure'])) {
+                return 'options';
+            }
         }
         // 3x-ui advertises this capability in share links. Native Xray negotiates it
         // through its REALITY fingerprint, without a separate JSON toggle.
@@ -221,12 +236,60 @@ final class XrayAutoConfigService
         if (($params['encryption'] ?? 'none') !== 'none') {
             return 'encryption';
         }
-        if (!in_array($params['flow'] ?? '', ['', 'xtls-rprx-vision'], true)) {
+        if (!in_array($params['flow'] ?? '', $transport === null ? ['', 'xtls-rprx-vision'] : [''], true)) {
             return 'flow';
         }
         if (array_diff(array_keys($params), $supported) !== []) {
             return 'options';
         }
+        try {
+            (new VpnConfigValidator())->validateUri($uri);
+        } catch (VpnConfigValidationException) {
+            return 'invalid';
+        }
+        $address = trim($parts['host'], '[]');
+        $stream = ['network' => $transport === null ? 'tcp' : $network, 'security' => $security];
+        if ($transport !== null) {
+            $specific = $network === 'grpc' ? XrayExtendedTransport::grpc($params) : XrayExtendedTransport::xhttp($params);
+            if ($specific === null) {
+                return 'transport';
+            }
+            $stream[$network . 'Settings'] = $specific;
+        }
+        if ($security === 'reality') {
+            $reality = $this->realitySettings($params);
+            if ($reality === null) {
+                return 'reality';
+            }
+            $stream['realitySettings'] = $reality;
+        } else {
+            $tls = XrayExtendedTransport::tls($params, $address, $network === 'grpc' ? ['h2'] : ['h2', 'h3', 'http/1.1']);
+            if ($tls === null) {
+                return 'security';
+            }
+            $stream['tlsSettings'] = $tls;
+        }
+        if ($requiresIp && filter_var($address, FILTER_VALIDATE_IP) === false) {
+            return 'domain'; // Avoid DNS bootstrap before the VPN becomes available.
+        }
+        $user = ['id' => rawurldecode($parts['user']), 'encryption' => 'none'];
+        if (!empty($params['flow'])) {
+            $user['flow'] = $params['flow'];
+        }
+        return [
+            'tag' => $tag,
+            'protocol' => 'vless',
+            'settings' => ['vnext' => [[
+                'address' => $address,
+                'port' => $parts['port'],
+                'users' => [$user],
+            ]]],
+            'streamSettings' => $stream,
+        ];
+    }
+
+    private function realitySettings(array $params): ?array
+    {
         if (preg_match('/\A[A-Za-z0-9_-]{43}\z/D', $params['pbk'] ?? '') !== 1
             || preg_match('/\A(?:[0-9a-fA-F]{2}){0,8}\z/D', $params['sid'] ?? '') !== 1
             || (($params['pqv'] ?? '') !== '' && preg_match('/\A[A-Za-z0-9_-]{2603}\z/D', $params['pqv']) !== 1)
@@ -235,20 +298,7 @@ final class XrayAutoConfigService
             || filter_var($params['sni'] ?? '', FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false
             || !in_array($params['fp'] ?? 'chrome', ['chrome', 'firefox', 'safari', 'ios', 'android',
                 'edge', '360', 'qq', 'random', 'randomized'], true)) {
-            return 'reality';
-        }
-        try {
-            (new VpnConfigValidator())->validateUri($uri);
-        } catch (VpnConfigValidationException) {
-            return 'invalid';
-        }
-        $address = trim($parts['host'], '[]');
-        if ($requiresIp && filter_var($address, FILTER_VALIDATE_IP) === false) {
-            return 'domain'; // Avoid DNS bootstrap before the VPN becomes available.
-        }
-        $user = ['id' => rawurldecode($parts['user']), 'encryption' => 'none'];
-        if (!empty($params['flow'])) {
-            $user['flow'] = $params['flow'];
+            return null;
         }
         $reality = [
             'serverName' => $params['sni'],
@@ -261,15 +311,6 @@ final class XrayAutoConfigService
                 $reality[$configKey] = $params[$uriKey];
             }
         }
-        return [
-            'tag' => $tag,
-            'protocol' => 'vless',
-            'settings' => ['vnext' => [[
-                'address' => $address,
-                'port' => $parts['port'],
-                'users' => [$user],
-            ]]],
-            'streamSettings' => ['network' => 'tcp', 'security' => 'reality', 'realitySettings' => $reality],
-        ];
+        return $reality;
     }
 }

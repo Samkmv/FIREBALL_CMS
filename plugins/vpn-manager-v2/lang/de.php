@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'vpn_manager_v2_xray_extended_transports' => 'Erweiterte Xray-Transporte (gRPC, XHTTP, Hysteria2)',
     'vpn_manager_v2_tab_balancers' => 'Lastverteiler',
     'vpn_manager_v2_xray_groups_enabled' => 'Zusätzliche Profile exportieren',
     'vpn_manager_v2_balancer_export_off' => 'Der Export zusätzlicher Profile ist deaktiviert.',

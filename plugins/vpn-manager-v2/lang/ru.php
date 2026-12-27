@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'vpn_manager_v2_xray_extended_transports' => 'Расширенные транспорты Xray (gRPC, XHTTP, Hysteria2)',
     'vpn_manager_v2_tab_balancers' => 'Балансировщики',
     'vpn_manager_v2_xray_groups_enabled' => 'Выдавать дополнительные профили балансировки',
     'vpn_manager_v2_balancer_export_off' => 'Выдача дополнительных профилей выключена.',

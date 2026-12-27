@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'vpn_manager_v2_xray_extended_transports' => '扩展 Xray 传输（gRPC、XHTTP、Hysteria2）',
     'vpn_manager_v2_tab_balancers' => '负载均衡组',
     'vpn_manager_v2_xray_groups_enabled' => '导出附加负载均衡配置',
     'vpn_manager_v2_balancer_export_off' => '附加配置导出已关闭。',

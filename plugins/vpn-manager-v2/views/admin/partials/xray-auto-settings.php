@@ -16,7 +16,8 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
     <h2 class="h5" id="vpnXrayTitle"><?= $xrayT('settings') ?></h2>
     <p class="text-body-secondary"><?= $xrayT('settings_help') ?></p>
     <div class="row g-3">
-        <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles', 'groups_enabled'] as $key): ?>
+        <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles',
+            'groups_enabled', 'extended_transports'] as $key): ?>
             <div class="col-12 col-lg-6">
                 <div class="vpn-xray-switch-card border rounded-4 p-3 d-flex align-items-start justify-content-between gap-3">
                     <div class="flex-grow-1">

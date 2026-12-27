@@ -7,7 +7,7 @@ use Fireball\VpnManagerV2\Services\XrayAutoConfigService;
 final class XrayProfileImport
 {
     /** Project only supported outbound fields into the existing encrypted URI snapshot format. */
-    public function uris(array $profile): iterable
+    public function uris(array $profile, bool $extended = false): iterable
     {
         $outbounds = $profile['outbounds'] ?? null;
         if (!is_array($outbounds) || !array_is_list($outbounds)) {
@@ -15,21 +15,31 @@ final class XrayProfileImport
         }
         $xray = new XrayAutoConfigService();
         foreach ($outbounds as $outbound) {
-            if (!is_array($outbound) || ($outbound['protocol'] ?? null) !== 'vless') {
-                continue;
-            }
-            $stream = $outbound['streamSettings'] ?? null;
-            $network = $stream['network'] ?? 'tcp';
-            $reality = $stream['realitySettings'] ?? null;
-            $raw = $stream['rawSettings'] ?? $stream['tcpSettings'] ?? [];
-            if (!is_array($stream) || !in_array($network, ['tcp', 'raw'], true) || !is_array($reality)
-                || !is_array($raw) || ($raw['header']['type'] ?? 'none') !== 'none'
-                || ($stream['security'] ?? null) !== 'reality'
-                || isset($stream['sockopt']) || isset($stream['finalmask']) || isset($outbound['proxySettings'])
+            if (!is_array($outbound) || isset($outbound['proxySettings']) || isset($outbound['sendThrough'])
                 || !empty($outbound['mux']['enabled'])) {
                 continue;
             }
+            $stream = $outbound['streamSettings'] ?? null;
+            if (!is_array($stream) || isset($stream['sockopt']) || isset($stream['address']) || isset($stream['port'])) {
+                continue;
+            }
             $settings = $outbound['settings'] ?? [];
+            $tag = $outbound['tag'] ?? $profile['remarks'] ?? '';
+            $label = is_string($tag) ? mb_substr($tag, 0, 160) : '';
+            if ($extended && ($outbound['protocol'] ?? null) === 'hysteria') {
+                $uri = $this->hysteria($settings, $stream, $label);
+                if ($uri !== null) {
+                    yield $uri;
+                }
+                continue;
+            }
+            if (($outbound['protocol'] ?? null) !== 'vless' || isset($stream['finalmask'])) {
+                continue;
+            }
+            $params = $this->vlessParameters($stream, $extended);
+            if ($params === null || !is_array($settings)) {
+                continue;
+            }
             if (isset($settings['address'])) {
                 $peers = [[
                     'address' => $settings['address'],
@@ -61,35 +71,110 @@ final class XrayProfileImport
                     if (!is_array($user) || !is_string($user['id'] ?? null)) {
                         continue;
                     }
-                    $params = [
-                        'type' => $network,
-                        'security' => 'reality',
-                        'encryption' => $user['encryption'] ?? 'none',
-                        'sni' => $reality['serverName'] ?? '',
-                        'fp' => $reality['fingerprint'] ?? 'chrome',
-                        'pbk' => $reality['password'] ?? $reality['publicKey'] ?? '',
-                        'sid' => $reality['shortId'] ?? '',
-                    ];
+                    $query = $params + ['encryption' => $user['encryption'] ?? 'none'];
                     if (isset($user['flow']) && $user['flow'] !== '') {
-                        $params['flow'] = $user['flow'];
+                        $query['flow'] = $user['flow'];
                     }
-                    foreach (['spiderX' => 'spx', 'mldsa65Verify' => 'pqv'] as $field => $param) {
-                        if (array_key_exists($field, $reality)) {
-                            $params[$param] = $reality[$field];
-                        }
-                    }
-                    if (count(array_filter($params, 'is_string')) !== count($params)) {
+                    if (count(array_filter($query, 'is_string')) !== count($query)) {
                         continue;
                     }
-                    $tag = $outbound['tag'] ?? $profile['remarks'] ?? '';
-                    $label = is_string($tag) ? mb_substr($tag, 0, 160) : '';
                     $uri = 'vless://' . rawurlencode($user['id']) . '@' . $address . ':' . $port . '?'
-                        . http_build_query($params, '', '&', PHP_QUERY_RFC3986) . '#' . rawurlencode($label);
-                    if ($xray->diagnose([$uri], [])['compatible'] === 1) {
+                        . http_build_query($query, '', '&', PHP_QUERY_RFC3986) . '#' . rawurlencode($label);
+                    if ($xray->diagnose([$uri], ['extended_transports' => $extended])['compatible'] === 1) {
                         yield $uri;
                     }
                 }
             }
         }
+    }
+
+    private function vlessParameters(array $stream, bool $extended): ?array
+    {
+        $type = $stream['method'] ?? $stream['network'] ?? 'tcp';
+        $security = $stream['security'] ?? '';
+        $params = ['type' => $type, 'security' => $security];
+        if (in_array($type, ['raw', 'tcp'], true)) {
+            $raw = $stream['rawSettings'] ?? $stream['tcpSettings'] ?? [];
+            if (($raw['header']['type'] ?? 'none') !== 'none' || $security !== 'reality') {
+                return null;
+            }
+        } elseif ($extended && $type === 'grpc') {
+            $grpc = $stream['grpcSettings'] ?? [];
+            $params += ['serviceName' => $grpc['serviceName'] ?? '', 'authority' => $grpc['authority'] ?? '',
+                'mode' => !empty($grpc['multiMode']) ? 'multi' : 'gun'];
+        } elseif ($extended && in_array($type, ['xhttp', 'splithttp'], true)) {
+            $xhttp = $stream['xhttpSettings'] ?? $stream['splithttpSettings'] ?? [];
+            if (isset($xhttp['extra']) || isset($xhttp['downloadSettings']) || !empty($xhttp['headers'])) {
+                return null;
+            }
+            $params += ['path' => $xhttp['path'] ?? '/', 'host' => $xhttp['host'] ?? '', 'mode' => $xhttp['mode'] ?? 'auto'];
+            if (isset($xhttp['xPaddingBytes'])) {
+                $params['x_padding_bytes'] = $xhttp['xPaddingBytes'];
+            }
+        } else {
+            return null;
+        }
+        if ($security === 'reality' && is_array($reality = $stream['realitySettings'] ?? null)) {
+            $params += [
+                'sni' => $reality['serverName'] ?? '', 'fp' => $reality['fingerprint'] ?? 'chrome',
+                'pbk' => $reality['password'] ?? $reality['publicKey'] ?? '', 'sid' => $reality['shortId'] ?? '',
+            ];
+            foreach (['spiderX' => 'spx', 'mldsa65Verify' => 'pqv'] as $field => $param) {
+                if (array_key_exists($field, $reality)) {
+                    $params[$param] = $reality[$field];
+                }
+            }
+            return $params;
+        }
+        $tls = $stream['tlsSettings'] ?? [];
+        if (!$extended || $security !== 'tls' || !$this->simpleTls($tls)) {
+            return null;
+        }
+        foreach (['serverName' => 'sni', 'fingerprint' => 'fp'] as $field => $param) {
+            if (!empty($tls[$field])) {
+                $params[$param] = $tls[$field];
+            }
+        }
+        if (!empty($tls['alpn'])) {
+            $params['alpn'] = implode(',', $tls['alpn']);
+        }
+        return $params;
+    }
+
+    private function hysteria(mixed $settings, array $stream, string $label): ?string
+    {
+        $hysteria = $stream['hysteriaSettings'] ?? [];
+        $tls = $stream['tlsSettings'] ?? [];
+        $address = $settings['address'] ?? null;
+        $port = filter_var($settings['port'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        if (($settings['version'] ?? null) !== 2 || ($hysteria['version'] ?? null) !== 2
+            || ($stream['method'] ?? $stream['network'] ?? '') !== 'hysteria' || ($stream['security'] ?? '') !== 'tls'
+            || !is_string($address) || !filter_var($address, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+            || $port === false || !is_string($hysteria['auth'] ?? null) || !$this->simpleTls($tls)
+            || !in_array($tls['alpn'] ?? ['h3'], [['h3'], []], true) || !empty($tls['fingerprint'])) {
+            return null;
+        }
+        $params = ['sni' => $tls['serverName'] ?? $address];
+        if (isset($stream['finalmask'])) {
+            $mask = $stream['finalmask'];
+            $udp = $mask['udp'] ?? [];
+            if (!is_array($mask) || array_keys($mask) !== ['udp'] || !is_array($udp) || count($udp) !== 1
+                || ($udp[0]['type'] ?? null) !== 'salamander' || !is_array($udp[0]['settings'] ?? null)
+                || array_keys($udp[0]['settings']) !== ['password'] || !is_string($udp[0]['settings']['password'])) {
+                return null;
+            }
+            $params += ['obfs' => 'salamander', 'obfs-password' => $udp[0]['settings']['password']];
+        }
+        $uri = 'hysteria2://' . rawurlencode($hysteria['auth']) . '@' . $address . ':' . $port . '?'
+            . http_build_query($params, '', '&', PHP_QUERY_RFC3986) . '#' . rawurlencode($label);
+        return is_array(XrayExtendedTransport::hysteria($uri, '', false)) ? $uri : null;
+    }
+
+    private function simpleTls(mixed $tls): bool
+    {
+        return is_array($tls) && empty($tls['allowInsecure'])
+            && array_diff(array_keys($tls), ['serverName', 'fingerprint', 'allowInsecure', 'alpn']) === []
+            && (!isset($tls['serverName']) || is_string($tls['serverName']))
+            && (!isset($tls['alpn']) || (is_array($tls['alpn']) && array_filter($tls['alpn'], 'is_string') === $tls['alpn']));
     }
 }

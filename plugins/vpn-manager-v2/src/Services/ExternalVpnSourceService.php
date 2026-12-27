@@ -12,6 +12,7 @@ use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Support\SecretCipher;
 use Fireball\VpnManagerV2\Support\VpnReconciliationLock;
 use Fireball\VpnManagerV2\Support\XrayProfileImport;
+use Fireball\VpnManagerV2\Support\XrayExtendedTransport;
 
 final class ExternalVpnSourceService
 {
@@ -19,7 +20,7 @@ final class ExternalVpnSourceService
     private const MAX_CONFIGS = 500;
     private const MAX_CONNECTIONS_PER_IMPORT = 50;
     public const MAX_CONNECTION_IMPORT_BYTES = 65_536;
-    private const URI_SCHEMES = ['vless', 'vmess', 'trojan', 'ss'];
+    private const URI_SCHEMES = ['vless', 'vmess', 'trojan', 'ss', 'hysteria2', 'hy2'];
 
     public function __construct(
         private readonly ?ExternalSourceRepository $repository = null,
@@ -462,8 +463,9 @@ final class ExternalVpnSourceService
     {
         $import = new XrayProfileImport();
         if (array_key_exists('outbounds', $json)) {
-            if ($this->importProfilesEnabled()) {
-                yield from $import->uris($json);
+            $settings = (new SettingsService())->current()['xray_auto'];
+            if (!empty($settings['import_profiles'])) {
+                yield from $import->uris($json, !empty($settings['extended_transports']));
             }
             return;
         }
@@ -471,19 +473,17 @@ final class ExternalVpnSourceService
         if (!is_array($entries)) {
             return;
         }
-        $allowProfiles = null;
+        $settings = null;
         foreach ($entries as $entry) {
             if (is_string($entry)) {
                 yield from preg_split('/\R+/', $entry) ?: [];
-            } elseif (is_array($entry) && ($allowProfiles ??= $this->importProfilesEnabled())) {
-                yield from $import->uris($entry);
+            } elseif (is_array($entry)) {
+                $settings ??= (new SettingsService())->current()['xray_auto'];
+                if (!empty($settings['import_profiles'])) {
+                    yield from $import->uris($entry, !empty($settings['extended_transports']));
+                }
             }
         }
-    }
-
-    private function importProfilesEnabled(): bool
-    {
-        return (new SettingsService())->current()['xray_auto']['import_profiles'];
     }
 
     public function technicalKey(string $uri): string
@@ -604,6 +604,14 @@ final class ExternalVpnSourceService
         if (!$this->isSupportedUri($uri) || strlen($uri) > 16_384
             || str_contains($uri, "\n") || str_contains($uri, "\r")) {
             $this->invalidPayload();
+        }
+        $scheme = strtolower((string)parse_url($uri, PHP_URL_SCHEME));
+        if (in_array($scheme, ['hysteria2', 'hy2'], true)) {
+            if (empty((new SettingsService())->current()['xray_auto']['extended_transports'])
+                || !is_array(XrayExtendedTransport::hysteria($uri, '', false))) {
+                $this->invalidPayload();
+            }
+            return;
         }
         if (str_starts_with(strtolower($uri), 'ss://')) {
             $payload = explode('#', substr($uri, 5), 2)[0];
