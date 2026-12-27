@@ -11,6 +11,7 @@ final class ExternalSubscriptionHttpClient
 {
     private const MAX_REDIRECTS = 3;
     private const REDIRECT_STATUSES = [301, 302, 303, 307, 308];
+    private const CONNECT_TIMEOUT_MS = 15_000;
 
     /** The optional transport is for trusted offline tests. Address checks still run on every hop. */
     public function __construct(private readonly ?\Closure $request = null)
@@ -77,7 +78,7 @@ final class ExternalSubscriptionHttpClient
             CURLOPT_WRITEFUNCTION => $body->append(...),
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROXY => '',
-            CURLOPT_CONNECTTIMEOUT_MS => min(5000, $remainingMs),
+            CURLOPT_CONNECTTIMEOUT_MS => min(self::CONNECT_TIMEOUT_MS, $remainingMs),
             CURLOPT_TIMEOUT_MS => $remainingMs,
             CURLOPT_ENCODING => '',
             CURLOPT_SSL_VERIFYPEER => true,
