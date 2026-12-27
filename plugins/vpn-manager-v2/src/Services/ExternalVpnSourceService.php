@@ -121,6 +121,39 @@ final class ExternalVpnSourceService
         return $this->sources()->itemsForParent($parentId);
     }
 
+    public function describeAutoSelectCompatibility(int $parentId, int $sourceId): string
+    {
+        $sources = $this->sources();
+        $source = $sources->find($parentId, $sourceId);
+        if ($source === null) {
+            throw new \InvalidArgumentException('external_source_missing');
+        }
+
+        $t = static fn(string $key): string => \FireballPluginVpnManagerV2::t('vpn_manager_v2_xray_source_' . $key);
+        if (empty($source['is_enabled'])) {
+            return sprintf($t('disabled'), $sourceId);
+        }
+        $settings = (new SettingsService())->current()['xray_auto'];
+        if (!$settings['enabled'] || !$settings['export'] || !$settings['include_external']) {
+            return $t('export_disabled');
+        }
+
+        $uris = $sources->snapshotUris($source);
+        if ($uris === []) {
+            return sprintf($t('empty'), $sourceId);
+        }
+        $result = (new XrayAutoConfigService())->diagnose($uris, $settings);
+        $messages = [sprintf($t('summary'), $sourceId, $result['compatible'], $result['total'])];
+        foreach ($result['reasons'] as $reason => $count) {
+            $messages[] = sprintf($t('skip_' . $reason), $count);
+        }
+        if (($source['sync_status'] ?? '') === 'sync_error') {
+            $messages[] = $t('old_snapshot');
+        }
+
+        return implode(' ', $messages);
+    }
+
     /** Plan-owned sources shown read-only on the client's subscription. */
     public function planItemsForParent(int $parentId): array
     {

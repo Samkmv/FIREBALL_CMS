@@ -66,6 +66,21 @@ $mixed = $builder->build([$uris[0], str_replace('type=raw', 'type=xhttp', $uris[
     str_replace('fp=chrome', 'fp[]=chrome', $uris[2])], array_replace($settings, ['fallback' => 'first']), 'fixture');
 $check($mixed['count'] === 1 && $mixed['skipped'] === 3
     && $mixed['profile']['routing']['balancers'][0]['fallbackTag'] === 'vpn-node-1', 'One node and unsupported transports');
+$diagnosticUris = [
+    str_replace('node1.example', '192.0.2.20', $uris[0]),
+    $uris[0],
+    str_replace('type=raw', 'type=xhttp', $uris[1]),
+    str_replace('security=reality', 'security=tls', $uris[1]),
+    str_replace('type=raw', 'type=tcp&provider_option=fixture', $uris[2]),
+    str_replace('sid=03', 'sid=wrong', $uris[2]),
+    'ss://fixture',
+];
+$roscom = array_replace($settings, ['routing' => 'roscomvpn']);
+$diagnostic = $builder->diagnose($diagnosticUris, $roscom);
+$check($diagnostic['compatible'] === $builder->build($diagnosticUris, $roscom, 'fixture')['count']
+    && $diagnostic === ['compatible' => 1, 'total' => 7, 'reasons' => [
+        'domain' => 1, 'transport' => 1, 'security' => 1, 'options' => 1, 'reality' => 1, 'protocol' => 1,
+    ]], 'The source diagnostics explain the same exclusions as the export.');
 $empty = $builder->build([], $settings, 'Unavailable');
 $check($empty['count'] === 0 && array_column($empty['profile']['outbounds'], 'protocol') === ['blackhole'], 'Empty profile has no credentials');
 $more = array_merge($uris, [str_replace(':444?', ':1444?', $uris[0]), str_replace(':445?', ':1445?', $uris[1])]);

@@ -353,10 +353,10 @@ namespace {
     };
     require dirname(__DIR__) . '/routes/admin.php';
     $routes = array_values(array_filter($router->routes, static fn($route) => str_contains($route['path'], '/plans/') && str_contains($route['path'], '/external/')));
-    $check(count($routes) === 6, 'All plan external actions registered');
+    $check(count($routes) === 7, 'All plan external actions registered');
     foreach ($routes as $route) $check($route['method'] === 'POST' && $route['middleware'] === ['auth', 'admin'], 'Mutations remain admin/auth protected POSTs');
     $GLOBALS['fixtureRole'] = 'user';
-    foreach (['attachExternalSubscription', 'attachExternalConnection', 'syncExternalSource', 'toggleExternalSource', 'detachExternalSource', 'updateExternalSourceOrder'] as $method) {
+    foreach (['attachExternalSubscription', 'attachExternalConnection', 'syncExternalSource', 'toggleExternalSource', 'detachExternalSource', 'updateExternalSourceOrder', 'checkExternalSourceAutoSelect'] as $method) {
         try { (new \Fireball\VpnManagerV2\Controllers\Admin\PlanController())->$method(); throw new \LogicException('Access granted'); }
         catch (\RuntimeException $error) { $check($error->getMessage() === 'HTTP 403', 'Unauthorized plan action blocked before side effects'); }
     }

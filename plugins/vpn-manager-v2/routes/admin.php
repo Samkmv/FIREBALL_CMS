@@ -58,6 +58,8 @@ $router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/externa
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/(?P<source>\d+)/sync/?', [ServerPresetController::class, 'syncExternalSource'])
     ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/servers/presets/(?P<id>\d+)/external/(?P<source>\d+)/auto-select/?', [ServerPresetController::class, 'checkExternalSourceAutoSelect'])
+    ->middleware(['auth', 'admin']);
 $router->get('/admin/plugins/vpn-manager-v2/discrepancies', [ServerRecoveryController::class, 'discrepancies'])
     ->middleware(['auth', 'admin']);
 $router->get('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/recovery/?', [ServerRecoveryController::class, 'index'])
@@ -141,6 +143,8 @@ $router->post('/admin/plugins/vpn-manager-v2/plans/(?P<id>\d+)/external/(?P<sour
 $router->post('/admin/plugins/vpn-manager-v2/plans/(?P<id>\d+)/external/(?P<source>\d+)/detach/?', [PlanController::class, 'detachExternalSource'])
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/plans/(?P<id>\d+)/external/(?P<source>\d+)/sync/?', [PlanController::class, 'syncExternalSource'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/plans/(?P<id>\d+)/external/(?P<source>\d+)/auto-select/?', [PlanController::class, 'checkExternalSourceAutoSelect'])
     ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/subscriptions', [SubscriptionController::class, 'index'])

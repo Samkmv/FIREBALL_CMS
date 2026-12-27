@@ -272,14 +272,16 @@ final class ExternalSourceRepository
         )->get() ?: [];
         $uris = [];
         foreach ($rows as $row) {
-            $json = SecretCipher::decrypt((string)($row['encrypted_snapshot'] ?? ''));
-            $snapshot = json_decode($json, true);
-            if (is_array($snapshot)) {
-                array_push($uris, ...array_values(array_filter($snapshot, 'is_string')));
-            }
+            array_push($uris, ...$this->snapshotUris($row));
         }
 
         return $uris;
+    }
+
+    public function snapshotUris(array $row): array
+    {
+        $snapshot = json_decode(SecretCipher::decrypt((string)($row['encrypted_snapshot'] ?? '')), true);
+        return is_array($snapshot) ? array_values(array_filter($snapshot, 'is_string')) : [];
     }
 
     public function activeConfigCount(int $parentId): int

@@ -86,6 +86,7 @@ final class ServerPresetController
     public function toggleExternalSource(): void { $this->externalAction('toggle', 'vpn_manager_v2_flash_external_updated'); }
     public function detachExternalSource(): void { $this->externalAction('detach', 'vpn_manager_v2_flash_external_detached'); }
     public function syncExternalSource(): void { $this->externalAction('sync', 'vpn_manager_v2_flash_external_synced'); }
+    public function checkExternalSourceAutoSelect(): void { $this->externalAction('auto-select', ''); }
     public function updateExternalSourceOrder(): void { $this->externalAction('order', 'vpn_manager_v2_flash_external_order_saved'); }
 
     private function externalAction(string $action, string $successKey): never
@@ -105,6 +106,7 @@ final class ServerPresetController
                 'toggle' => $service->toggle($id, $sourceId, !empty($data['is_enabled']), $this->adminId()),
                 'detach' => $service->detach($id, $sourceId, $this->adminId()),
                 'sync' => $service->sync($id, $sourceId, $this->adminId()),
+                'auto-select' => $service->describeAutoSelectCompatibility($id, $sourceId),
                 'order' => $service->reorder($id, is_array($data['external_source_order'] ?? null) ? $data['external_source_order'] : [], $this->adminId()),
             };
             if (in_array($action, ['toggle', 'detach'], true) && !$result) {
@@ -115,6 +117,8 @@ final class ServerPresetController
                     \FireballPluginVpnManagerV2::t($successKey),
                     $result['saved'], $result['duplicates']
                 ));
+            } elseif ($action === 'auto-select') {
+                session()->setFlash('info', $result);
             } else {
                 session()->setFlash($action === 'order' && !$result ? 'info' : 'success', \FireballPluginVpnManagerV2::t(
                     $action === 'order' && !$result ? 'vpn_manager_v2_flash_no_changes' : $successKey

@@ -58,18 +58,33 @@ final class XrayAutoConfigService
         return $builder->build($subscription, $nodes, includeExternal: $allowExternal && $settings['include_external']);
     }
 
+    /** Return compatibility counts without returning addresses or credentials. */
+    public function diagnose(array $uris, array $settings): array
+    {
+        $requiresIp = ($settings['routing'] ?? 'none') === 'roscomvpn';
+        $compatible = 0;
+        $reasons = [];
+        foreach ($uris as $uri) {
+            $result = $this->outbound($uri, '', $requiresIp);
+            if (is_array($result)) {
+                $compatible++;
+            } else {
+                $reasons[$result] = ($reasons[$result] ?? 0) + 1;
+            }
+        }
+
+        return ['compatible' => $compatible, 'total' => count($uris), 'reasons' => $reasons];
+    }
+
     /** @param list<string> $uris Already authorized and filtered subscription entries. */
     public function build(array $uris, array $settings, string $name): array
     {
         $outbounds = [['tag' => self::BLOCK, 'protocol' => 'blackhole']];
         $count = 0;
+        $requiresIp = ($settings['routing'] ?? 'none') === 'roscomvpn';
         foreach ($uris as $uri) {
-            $outbound = $this->outbound($uri, self::NODE_PREFIX . ($count + 1));
-            if ($outbound !== null && ($settings['routing'] ?? 'none') === 'roscomvpn'
-                && filter_var($outbound['settings']['vnext'][0]['address'], FILTER_VALIDATE_IP) === false) {
-                $outbound = null; // A domain endpoint would require DNS before VPN bootstrap.
-            }
-            if ($outbound !== null) {
+            $outbound = $this->outbound($uri, self::NODE_PREFIX . ($count + 1), $requiresIp);
+            if (is_array($outbound)) {
                 $outbounds[] = $outbound;
                 $count++;
             }
@@ -134,28 +149,36 @@ final class XrayAutoConfigService
         return ['profile' => $profile, 'count' => $count, 'skipped' => count($uris) - $count];
     }
 
-    private function outbound(string $uri, string $tag): ?array
+    /** @return array|string A usable outbound, or a credential-free rejection reason. */
+    private function outbound(string $uri, string $tag, bool $requiresIp): array|string
     {
         if (!str_starts_with(strtolower($uri), 'vless://')) {
-            return null;
+            return 'protocol';
         }
         $parts = parse_url($uri);
         if ($parts === false || isset($parts['pass'])) {
-            return null;
+            return 'invalid';
         }
         $query = (string)($parts['query'] ?? '');
         if (substr_count($query, '&') > 20) {
-            return null;
+            return 'options';
         }
         parse_str($query, $params);
         $supported = ['security', 'type', 'encryption', 'flow', 'sni', 'fp', 'pbk', 'sid', 'spx', 'pqv', 'headerType'];
-        if (array_diff(array_keys($params), $supported) !== [] || array_filter($params, 'is_array') !== []
-            || ($params['security'] ?? '') !== 'reality'
-            || !in_array($params['type'] ?? 'tcp', ['tcp', 'raw'], true)
-            || ($params['encryption'] ?? 'none') !== 'none'
-            || ($params['headerType'] ?? 'none') !== 'none'
-            || !in_array($params['flow'] ?? '', ['', 'xtls-rprx-vision'], true)
-            || preg_match('/\A[A-Za-z0-9_-]{43}\z/D', $params['pbk'] ?? '') !== 1
+        if (array_filter($params, 'is_array') !== []) {
+            return 'invalid';
+        }
+        if (($params['security'] ?? '') !== 'reality') {
+            return 'security';
+        }
+        if (!in_array($params['type'] ?? 'tcp', ['tcp', 'raw'], true) || ($params['headerType'] ?? 'none') !== 'none') {
+            return 'transport';
+        }
+        if (array_diff(array_keys($params), $supported) !== [] || ($params['encryption'] ?? 'none') !== 'none'
+            || !in_array($params['flow'] ?? '', ['', 'xtls-rprx-vision'], true)) {
+            return 'options';
+        }
+        if (preg_match('/\A[A-Za-z0-9_-]{43}\z/D', $params['pbk'] ?? '') !== 1
             || preg_match('/\A(?:[0-9a-fA-F]{2}){0,8}\z/D', $params['sid'] ?? '') !== 1
             || (($params['pqv'] ?? '') !== '' && preg_match('/\A[A-Za-z0-9_-]{2603}\z/D', $params['pqv']) !== 1)
             || (($params['spx'] ?? '') !== '' && (preg_match('~\A/(?!/)[^\x00-\x20\x7f]*\z~D', $params['spx']) !== 1
@@ -163,12 +186,16 @@ final class XrayAutoConfigService
             || filter_var($params['sni'] ?? '', FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false
             || !in_array($params['fp'] ?? 'chrome', ['chrome', 'firefox', 'safari', 'ios', 'android',
                 'edge', '360', 'qq', 'random', 'randomized'], true)) {
-            return null;
+            return 'reality';
         }
         try {
             (new VpnConfigValidator())->validateUri($uri);
         } catch (VpnConfigValidationException) {
-            return null;
+            return 'invalid';
+        }
+        $address = trim($parts['host'], '[]');
+        if ($requiresIp && filter_var($address, FILTER_VALIDATE_IP) === false) {
+            return 'domain'; // Avoid DNS bootstrap before the VPN becomes available.
         }
         $user = ['id' => rawurldecode($parts['user']), 'encryption' => 'none'];
         if (!empty($params['flow'])) {
@@ -189,7 +216,7 @@ final class XrayAutoConfigService
             'tag' => $tag,
             'protocol' => 'vless',
             'settings' => ['vnext' => [[
-                'address' => trim($parts['host'], '[]'),
+                'address' => $address,
                 'port' => $parts['port'],
                 'users' => [$user],
             ]]],

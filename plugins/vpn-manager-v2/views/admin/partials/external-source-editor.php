@@ -17,6 +17,8 @@ foreach ($externalSourceItems as $sourceItem) {
     $sourceActions = $externalCanManage ? [
         ['label' => $externalT('vpn_manager_v2_dependency_sync'), 'type' => 'form',
             'action' => base_href($externalActionBase . '/' . $sourceId . '/sync'), 'icon' => 'ci-refresh-cw'],
+        ['label' => $externalT('vpn_manager_v2_xray_source_check'), 'type' => 'form',
+            'action' => base_href($externalActionBase . '/' . $sourceId . '/auto-select'), 'icon' => 'ci-search'],
         ['label' => $externalT(!empty($sourceItem['is_enabled']) ? 'vpn_manager_v2_action_disable' : 'vpn_manager_v2_action_enable'),
             'type' => 'form', 'action' => base_href($externalActionBase . '/' . $sourceId . '/toggle'),
             'hidden' => ['is_enabled' => !empty($sourceItem['is_enabled']) ? '0' : '1'],

@@ -30,7 +30,10 @@ function htmlSC(mixed $value): string { return htmlspecialchars((string)$value, 
 function base_href(string $path): string { return $path; }
 function get_csrf_field(): string { return '<input type="hidden" name="needCSRFToken" value="fixture">'; }
 function cache(): object {
-    return new class { public function remove(string $key): void {} };
+    return new class {
+        public function get(string $key, mixed $default = null): mixed { return $GLOBALS['fixtureCache'][$key] ?? $default; }
+        public function remove(string $key): void {}
+    };
 }
 function view(): object {
     return new class {
@@ -232,6 +235,8 @@ $check(substr_count($forms[$presetAction] ?? '', 'name="name"') === 1
 $check(str_contains($forms[$presetAction . '/external/subscription'] ?? '', 'name="source_url"')
     && str_contains($forms[$presetAction . '/external/connection'] ?? '', 'name="connection_uri"')
     && str_contains($forms[$presetAction . '/external/order'] ?? '', 'name="external_source_order[]"'), 'External sources post to their own routes.');
+$check(isset($forms[$presetAction . '/external/' . (int)$sources[0]['id'] . '/auto-select']),
+    'The preset source menu can check Auto Select compatibility.');
 $orderForm = $forms[$presetAction . '/external/order'];
 $check(substr_count($orderForm, 'data-vpn-v2-order-move="up"') === 2
     && substr_count($orderForm, 'data-vpn-v2-order-move="down"') === 2, 'The same arrow controls can move both source types.');
@@ -288,6 +293,18 @@ $check($inheritedStart !== false && $planSourcesStart !== false && $inheritedSta
 $check($external->detach($presetId, $presetSubscription, 1)
     && $builder->mergeUris([], $personal->urisForParent($a)) === [$presetUri, $planDuplicate, $planUri, $personalUri],
     'The otherwise duplicate plan entry becomes available when the preset entry is removed.');
+
+$GLOBALS['fixtureCache']['vpn-v2:settings:v1'] = ['xray_auto' => ['enabled' => true, 'routing' => 'roscomvpn']];
+$diagnostics = $external->describeAutoSelectCompatibility($presetId, $presetConnection);
+$check(str_contains($diagnostics, '0 из 1') && str_contains($diagnostics, 'Защита отличается от REALITY')
+    && !str_contains($diagnostics, 'preset.example.com') && !str_contains($diagnostics, '555555555555'),
+    'A preset source has credential-free Auto Select diagnostics.');
+try {
+    $planExternal->describeAutoSelectCompatibility($a, $presetConnection);
+    throw new RuntimeException('An unrelated plan could inspect the preset source.');
+} catch (InvalidArgumentException $exception) {
+    $check($exception->getMessage() === 'external_source_missing', 'Diagnostics respect source ownership.');
+}
 
 foreach ([[$external, $presetId], [$planExternal, $a]] as $scope => [$editor, $ownerId]) {
     $previousIds = array_column($editor->itemsForParent($ownerId), 'id');
