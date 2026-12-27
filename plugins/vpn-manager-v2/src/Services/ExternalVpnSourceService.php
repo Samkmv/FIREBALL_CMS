@@ -3,6 +3,7 @@
 namespace Fireball\VpnManagerV2\Services;
 
 use Fireball\VpnManagerV2\Exceptions\ValidationException;
+use Fireball\VpnManagerV2\Exceptions\VpnManagerV2Exception;
 use Fireball\VpnManagerV2\Repositories\ExternalSourceRepository;
 use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionItemRepository;
@@ -15,6 +16,8 @@ final class ExternalVpnSourceService
 {
     private const MAX_SOURCE_BYTES = 2_097_152;
     private const MAX_CONFIGS = 500;
+    private const MAX_CONNECTIONS_PER_IMPORT = 50;
+    public const MAX_CONNECTION_IMPORT_BYTES = 65_536;
     private const URI_SCHEMES = ['vless', 'vmess', 'trojan', 'ss'];
 
     public function __construct(
@@ -54,6 +57,63 @@ final class ExternalVpnSourceService
         $this->validateUri($uri);
 
         return $this->store($parentId, 'connection_uri', $uri, [$uri], $name, $adminId);
+    }
+
+    /** @return array{saved: int, duplicates: int} */
+    public function attachConnections(int $parentId, string $input, ?string $name = null, ?int $adminId = null): array
+    {
+        $this->assertParent($parentId);
+        if (strlen($input) > self::MAX_CONNECTION_IMPORT_BYTES) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_import_limit'));
+        }
+        $uris = array_filter(
+            array_map('trim', preg_split('/\R/u', $input) ?: []),
+            static fn(string $uri): bool => $uri !== ''
+        );
+        if ($uris === []) {
+            $this->invalidPayload();
+        }
+        if (count($uris) > self::MAX_CONNECTIONS_PER_IMPORT) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_import_limit'));
+        }
+        foreach ($uris as $index => $uri) {
+            try {
+                $this->validateUri($uri);
+            } catch (VpnManagerV2Exception) {
+                throw new ValidationException(sprintf(
+                    \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_import_line'),
+                    $index + 1
+                ));
+            }
+        }
+
+        $database = db();
+        $database->beginTransaction();
+        $saved = $duplicates = 0;
+        try {
+            foreach ($uris as $uri) {
+                try {
+                    $this->store($parentId, 'connection_uri', $uri, [$uri], $name, $adminId, touch: false);
+                    $saved++;
+                } catch (\InvalidArgumentException $exception) {
+                    if ($exception->getMessage() !== 'external_source_duplicate') {
+                        throw $exception;
+                    }
+                    $duplicates++;
+                }
+            }
+            if ($saved > 0) {
+                $this->touch($parentId);
+            }
+            $database->commit();
+        } catch (\Throwable $exception) {
+            if ($database->inTransaction()) {
+                $database->rollBack();
+            }
+            throw $exception;
+        }
+
+        return ['saved' => $saved, 'duplicates' => $duplicates];
     }
 
     public function itemsForParent(int $parentId): array
@@ -410,7 +470,8 @@ final class ExternalVpnSourceService
         string $source,
         array $uris,
         ?string $name,
-        ?int $adminId
+        ?int $adminId,
+        bool $touch = true
     ): int {
         $name = trim((string)$name);
         if ($name === '') {
@@ -435,7 +496,9 @@ final class ExternalVpnSourceService
             count($uris),
             $adminId
         );
-        $this->touch($parentId);
+        if ($touch) {
+            $this->touch($parentId);
+        }
         $this->log('subscription.external_source_attached', $parentId, $id, $adminId, [
             'source_type' => $type,
             'config_count' => count($uris),

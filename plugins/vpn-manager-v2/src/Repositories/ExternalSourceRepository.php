@@ -80,7 +80,10 @@ final class ExternalSourceRepository
         ?int $adminId
     ): int {
         $database = db();
-        $database->beginTransaction();
+        $ownTransaction = !$database->inTransaction();
+        if ($ownTransaction) {
+            $database->beginTransaction();
+        }
         try {
             if ($this->forPreset) {
                 // Serialize attachment with preset deletion after the external link has been fetched.
@@ -109,7 +112,9 @@ final class ExternalSourceRepository
                      WHERE id = ? AND parent_subscription_id = ? AND deleted_at IS NULL',
                     [$encryptedSource, $encryptedSnapshot, $snapshotHash, $configCount, $now, $now, $id, $parentId]
                 );
-                $database->commit();
+                if ($ownTransaction) {
+                    $database->commit();
+                }
 
                 return $id;
             }
@@ -144,11 +149,13 @@ final class ExternalSourceRepository
                 ]
             );
             $id = (int)$database->getInsertId();
-            $database->commit();
+            if ($ownTransaction) {
+                $database->commit();
+            }
 
             return $id;
         } catch (\Throwable $exception) {
-            if ($database->inTransaction()) {
+            if ($ownTransaction && $database->inTransaction()) {
                 $database->rollBack();
             }
             throw $exception;

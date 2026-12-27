@@ -1,5 +1,6 @@
 <?php
 
+use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
 use Fireball\VpnManagerV2\Support\AdminActionDropdown;
 use Fireball\VpnManagerV2\Support\LocalizedValue;
 
@@ -9,6 +10,7 @@ $externalSourceCards = [];
 $externalT = static fn(string $key): string => FireballPluginVpnManagerV2::t($key);
 foreach ($externalSourceItems as $sourceItem) {
     $sourceId = (int)$sourceItem['id'];
+    $sourceTypeLabel = '#' . $sourceId . ' · ' . LocalizedValue::externalSourceType($sourceItem['source_type']);
     $sourceActive = !empty($sourceItem['is_enabled']) && (string)$sourceItem['sync_status'] === 'synced';
     $sourceBadge = '<span class="badge rounded-pill text-bg-' . ($sourceActive ? 'success' : (!empty($sourceItem['is_enabled']) ? 'warning' : 'secondary')) . '">'
         . htmlSC(LocalizedValue::syncStatus($sourceItem['sync_status'])) . '</span>';
@@ -26,12 +28,13 @@ foreach ($externalSourceItems as $sourceItem) {
     $sourceLastSync = (string)(($sourceItem['last_sync_at'] ?? '') ?: '—');
     $sourceError = !empty($sourceItem['last_error']) ? '<div class="small text-danger mt-1 text-break">' . htmlSC((string)$sourceItem['last_error']) . '</div>' : '';
     $externalSourceRows[] = ['cells' => [
-        ['html' => '<div class="fw-medium text-break">' . htmlSC((string)$sourceItem['name']) . '</div><div class="small text-body-secondary">' . htmlSC(LocalizedValue::externalSourceType($sourceItem['source_type'])) . '</div>'],
+        ['html' => '<div class="fw-medium text-break">' . htmlSC((string)$sourceItem['name']) . '</div><div class="small text-body-secondary">' . htmlSC($sourceTypeLabel) . '</div>'],
         ['html' => '<code class="small text-break">' . htmlSC((string)$sourceItem['source_preview']) . '</code>'],
         ['html' => $sourceBadge . $sourceError], ['value' => (string)(int)$sourceItem['config_count']],
         ['value' => $sourceLastSync], ['html' => AdminActionDropdown::render($sourceActions), 'class' => 'text-end'],
     ]];
     $externalSourceCards[] = [
+        'id' => '#' . $sourceId,
         'title' => (string)$sourceItem['name'],
         'actions' => $sourceActions,
         'extra_fields' => [
@@ -45,7 +48,10 @@ foreach ($externalSourceItems as $sourceItem) {
 }
 ?>
 <section class="border rounded-5 p-3 p-md-4 mt-4 mb-4" id="<?= htmlSC($externalSectionId ?? 'external-sources') ?>" data-vpn-v2-plan-external>
-    <h2 class="h6 mb-1"><?= htmlSC($externalHeading) ?></h2>
+    <div class="d-flex flex-wrap align-items-baseline gap-2 mb-1">
+        <h2 class="h6 mb-0"><?= htmlSC($externalHeading) ?></h2>
+        <span class="badge rounded-pill text-bg-secondary"><?= htmlSC(sprintf($externalT('vpn_manager_v2_external_sources_count'), count($externalSourceItems))) ?></span>
+    </div>
     <p class="small text-body-secondary mb-4"><?= htmlSC($externalHelp) ?></p>
     <?php if ($externalCanManage): ?>
         <div class="row g-3 mb-4">
@@ -60,9 +66,9 @@ foreach ($externalSourceItems as $sourceItem) {
                         <?php if ($isExternalSubscription): ?>
                             <input class="form-control font-monospace" id="<?= $externalInputId ?>" name="source_url" type="url" inputmode="url" maxlength="2048" required placeholder="https://example.com/subscription/token">
                         <?php else: ?>
-                            <textarea class="form-control font-monospace" id="<?= $externalInputId ?>" name="connection_uri" rows="3" maxlength="16384" required placeholder="vless://…  vmess://…  trojan://…  ss://…"></textarea>
+                            <textarea class="form-control font-monospace" id="<?= $externalInputId ?>" name="connection_uri" rows="4" maxlength="<?= ExternalVpnSourceService::MAX_CONNECTION_IMPORT_BYTES ?>" required placeholder="vless://…&#10;vmess://…&#10;trojan://…&#10;ss://…"></textarea>
                         <?php endif; ?>
-                        <div class="form-text mb-3"><?= htmlSC($externalT($isExternalSubscription ? 'vpn_manager_v2_external_subscription_help' : 'vpn_manager_v2_external_connection_help')) ?></div>
+                        <div class="form-text mb-3"><?= htmlSC($externalT($isExternalSubscription ? 'vpn_manager_v2_external_subscription_help' : 'vpn_manager_v2_external_connection_import_help')) ?></div>
                         <button class="btn btn-dark rounded-pill d-inline-flex align-items-center gap-2" type="submit"><i class="<?= $isExternalSubscription ? 'ci-link' : 'ci-plus' ?>" aria-hidden="true"></i><?= htmlSC($externalT('vpn_manager_v2_add')) ?></button>
                     </form>
                 </div>
@@ -83,7 +89,7 @@ foreach ($externalSourceItems as $sourceItem) {
                             <i class="ci-menu text-body-tertiary" aria-hidden="true"></i>
                             <div class="flex-grow-1 text-break" style="min-width:0">
                                 <?= htmlSC((string)$sourceItem['name']) ?>
-                                <div class="small text-body-secondary"><?= htmlSC(LocalizedValue::externalSourceType($sourceItem['source_type'])) ?></div>
+                                <div class="small text-body-secondary">#<?= (int)$sourceItem['id'] ?> · <?= htmlSC(LocalizedValue::externalSourceType($sourceItem['source_type'])) ?></div>
                             </div>
                             <div class="btn-group flex-shrink-0" role="group" aria-label="<?= htmlSC($externalT('vpn_manager_v2_external_order_actions')) ?>">
                                 <?php foreach (['up', 'down'] as $direction): ?>

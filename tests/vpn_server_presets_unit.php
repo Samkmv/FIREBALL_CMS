@@ -289,6 +289,34 @@ $check($external->detach($presetId, $presetSubscription, 1)
     && $builder->mergeUris([], $personal->urisForParent($a)) === [$presetUri, $planDuplicate, $planUri, $personalUri],
     'The otherwise duplicate plan entry becomes available when the preset entry is removed.');
 
+foreach ([[$external, $presetId], [$planExternal, $a]] as $scope => [$editor, $ownerId]) {
+    $previousIds = array_column($editor->itemsForParent($ownerId), 'id');
+    $links = [];
+    for ($index = 1; $index <= 4; $index++) {
+        $uuidSuffix = sprintf('%012d', 100 * ($scope + 1) + $index);
+        $links[] = str_replace('555555555555', $uuidSuffix, $fixtureUri);
+    }
+
+    $report = $editor->attachConnections($ownerId, implode("\r\n", [...$links, $links[0]]), 'Одинаковое название', 1);
+    $allIds = array_column($editor->itemsForParent($ownerId), 'id');
+    $check($report === ['saved' => 4, 'duplicates' => 1]
+        && count($allIds) === count($previousIds) + 4
+        && array_slice($allIds, 0, count($previousIds)) === $previousIds
+        && array_slice($editor->urisForParent($ownerId), -4) === $links,
+        'Same-name connections on one host append in input order without replacing existing sources.');
+    $check($editor->attachConnections($ownerId, implode("\n", $links)) === ['saved' => 0, 'duplicates' => 4]
+        && array_column($editor->itemsForParent($ownerId), 'id') === $allIds,
+        'Retrying a batch with the same links leaves existing records in place.');
+    try {
+        $editor->attachConnections($ownerId, str_replace('555555555555', '333333333333', $fixtureUri) . "\ninvalid");
+        throw new RuntimeException('An invalid connection list was accepted.');
+    } catch (ValidationException $exception) {
+        $check(str_contains($exception->getMessage(), '2')
+            && array_column($editor->itemsForParent($ownerId), 'id') === $allIds,
+            'An invalid line is identified and the batch leaves all records intact.');
+    }
+}
+
 if (getenv('VPN_PRESET_FIXTURE_DIR')) {
     $directory = realpath((string)getenv('VPN_PRESET_FIXTURE_DIR'));
     $allowed = realpath(__DIR__ . '/.tmp');

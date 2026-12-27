@@ -82,7 +82,7 @@ final class ServerPresetController
     }
 
     public function attachExternalSubscription(): void { $this->externalAction('subscription', 'vpn_manager_v2_flash_external_attached'); }
-    public function attachExternalConnection(): void { $this->externalAction('connection', 'vpn_manager_v2_flash_external_attached'); }
+    public function attachExternalConnection(): void { $this->externalAction('connection', 'vpn_manager_v2_flash_external_import'); }
     public function toggleExternalSource(): void { $this->externalAction('toggle', 'vpn_manager_v2_flash_external_updated'); }
     public function detachExternalSource(): void { $this->externalAction('detach', 'vpn_manager_v2_flash_external_detached'); }
     public function syncExternalSource(): void { $this->externalAction('sync', 'vpn_manager_v2_flash_external_synced'); }
@@ -101,7 +101,7 @@ final class ServerPresetController
             $service = new ExternalVpnSourceService(forPreset: true);
             $result = match ($action) {
                 'subscription' => $service->attachSubscription($id, (string)($data['source_url'] ?? ''), (string)($data['name'] ?? ''), $this->adminId()),
-                'connection' => $service->attachConnection($id, (string)($data['connection_uri'] ?? ''), (string)($data['name'] ?? ''), $this->adminId()),
+                'connection' => $service->attachConnections($id, (string)($data['connection_uri'] ?? ''), (string)($data['name'] ?? ''), $this->adminId()),
                 'toggle' => $service->toggle($id, $sourceId, !empty($data['is_enabled']), $this->adminId()),
                 'detach' => $service->detach($id, $sourceId, $this->adminId()),
                 'sync' => $service->sync($id, $sourceId, $this->adminId()),
@@ -110,9 +110,16 @@ final class ServerPresetController
             if (in_array($action, ['toggle', 'detach'], true) && !$result) {
                 throw new \InvalidArgumentException('external_source_missing');
             }
-            session()->setFlash($action === 'order' && !$result ? 'info' : 'success', \FireballPluginVpnManagerV2::t(
-                $action === 'order' && !$result ? 'vpn_manager_v2_flash_no_changes' : $successKey
-            ));
+            if ($action === 'connection') {
+                session()->setFlash($result['saved'] > 0 ? 'success' : 'info', sprintf(
+                    \FireballPluginVpnManagerV2::t($successKey),
+                    $result['saved'], $result['duplicates']
+                ));
+            } else {
+                session()->setFlash($action === 'order' && !$result ? 'info' : 'success', \FireballPluginVpnManagerV2::t(
+                    $action === 'order' && !$result ? 'vpn_manager_v2_flash_no_changes' : $successKey
+                ));
+            }
         } catch (VpnManagerV2Exception $exception) {
             session()->setFlash('error', $exception->getMessage());
         } catch (\InvalidArgumentException $exception) {

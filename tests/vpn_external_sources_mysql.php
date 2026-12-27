@@ -117,10 +117,22 @@ try {
         } catch (InvalidArgumentException $exception) {
             $check($exception->getMessage() === 'external_source_duplicate', 'Unexpected duplicate result.');
         }
+
+        $extraLinks = [];
+        for ($index = 1; $index <= 4; $index++) {
+            $extraLinks[] = str_replace('555555555555', sprintf('%012d', $index), $uri);
+        }
+        $beforeImport = $revision();
+        $check($service->attachConnections(9, implode("\n", [$uri, ...$extraLinks]), 'Same name', 1)
+            === ['saved' => 4, 'duplicates' => 1], 'A mixed batch must append only the new links.');
+        $afterImportIds = array_map('intval', array_column($service->itemsForParent(9), 'id'));
+        $check(count($afterImportIds) === 6 && array_slice($afterImportIds, 0, 2) === [$connection, $subscription]
+            && $service->urisForParent(9) === [$uri, ...$extraLinks] && $revision() === $beforeImport + 1,
+            'Existing rows remain in place and the complete batch publishes one new revision.');
     }
     $check(!SecretCipher::shouldReplace('xxxxxx') && !SecretCipher::shouldReplace('prefix••••suffix'),
         'The server settings form still recognizes masked credentials.');
-    echo "PASS: MySQL migrations, VPN source attachment, re-add repair and refresh for plans and presets.\n";
+    echo "PASS: MySQL migrations, VPN source attachment, re-add repair, refresh and batch append for plans and presets.\n";
 } finally {
     $pdo->exec('DROP DATABASE ' . $fixture);
 }

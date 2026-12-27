@@ -39,7 +39,7 @@ const php = process.env.VPN_TEST_PHP || '/Applications/MAMP/bin/php/php8.2.0/bin
             assert.equal(await section.locator('form[action$="/external/connection"]').count(), 1);
             assert.equal(await section.locator('form[action$="/external/order"]').count(), 1);
             assert.equal(await section.locator('input[name=source_url]').getAttribute('type'), 'url');
-            assert.equal(await section.locator('textarea[name=connection_uri]').getAttribute('maxlength'), '16384');
+            assert.equal(await section.locator('textarea[name=connection_uri]').getAttribute('maxlength'), '65536');
             assert.equal(await page.locator('form form').count(), 0, 'Independent forms, not nested in tariff form');
             assert.equal(await page.locator('form:not(:has(input[name=needCSRFToken]))').count(), 0, 'Every action has CSRF protection');
             assert.equal(await section.locator('img').count(), 0, 'Source names escaped');
