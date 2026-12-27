@@ -857,6 +857,13 @@ foreach ([
                         'hidden' => ['return_query' => $returnQuery],
                         'icon' => 'ci-refresh-cw',
                     ], [
+                        'label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_xray_source_check'),
+                        'type' => 'form',
+                        'action' => base_href('/admin/plugins/vpn-manager-v2/subscriptions/' . $subscriptionId
+                            . '/external/' . $sourceId . '/auto-select'),
+                        'hidden' => ['return_query' => $returnQuery],
+                        'icon' => 'ci-search',
+                    ], [
                         'label' => FireballPluginVpnManagerV2::t(!empty($source['is_enabled'])
                             ? 'vpn_manager_v2_action_disable' : 'vpn_manager_v2_action_enable'),
                         'type' => 'form',
@@ -890,6 +897,7 @@ foreach ([
                             <?php if (!empty($source['last_error'])): ?>
                                 <div class="small text-danger mt-1"><?= htmlSC((string)$source['last_error']) ?></div>
                             <?php endif; ?>
+                            <?php $reportItem = $source; require __DIR__ . '/partials/external-source-report.php'; ?>
                         </td>
                         <td><?= (int)$source['config_count'] ?></td>
                         <td class="text-nowrap"><?= htmlSC((string)($source['last_sync_at'] ?: '—')) ?></td>

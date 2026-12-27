@@ -29,6 +29,10 @@ foreach ($externalSourceItems as $sourceItem) {
     ] : [];
     $sourceLastSync = (string)(($sourceItem['last_sync_at'] ?? '') ?: '—');
     $sourceError = !empty($sourceItem['last_error']) ? '<div class="small text-danger mt-1 text-break">' . htmlSC((string)$sourceItem['last_error']) . '</div>' : '';
+    $reportItem = $sourceItem;
+    ob_start();
+    require __DIR__ . '/external-source-report.php';
+    $sourceError .= (string)ob_get_clean();
     $externalSourceRows[] = ['cells' => [
         ['html' => '<div class="fw-medium text-break">' . htmlSC((string)$sourceItem['name']) . '</div><div class="small text-body-secondary">' . htmlSC($sourceTypeLabel) . '</div>'],
         ['html' => '<code class="small text-break">' . htmlSC((string)$sourceItem['source_preview']) . '</code>'],

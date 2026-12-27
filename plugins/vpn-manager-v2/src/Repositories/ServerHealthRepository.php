@@ -43,7 +43,26 @@ final class ServerHealthRepository
 
     public function all(): array
     {
-        return db()->query('SELECT h.*, s.name AS server_name FROM vpn_v2_server_health h
+        $rows = db()->query('SELECT h.*, s.name AS server_name FROM vpn_v2_server_health h
             INNER JOIN vpn_v2_servers s ON s.id = h.server_id AND s.status <> \'archived\' ORDER BY s.id')->get() ?: [];
+        foreach ($rows as &$row) {
+            $checks = db()->query('SELECT state, checked_at, snapshot_json FROM vpn_v2_server_health_checks
+                WHERE server_id = ? ORDER BY id DESC LIMIT 50', [(int)$row['server_id']])->get() ?: [];
+            $counts = ['healthy' => 0, 'failed' => 0, 'tunnel_verified' => 0, 'tunnel_failed' => 0];
+            $history = [];
+            foreach ($checks as $check) {
+                $snapshot = json_decode((string)($check['snapshot_json'] ?? ''), true);
+                $tunnel = $snapshot['tunnel']['state'] ?? 'unverified';
+                $counts[$check['state'] === 'healthy' ? 'healthy' : 'failed']++;
+                if (in_array($tunnel, ['verified', 'failed'], true)) {
+                    $counts['tunnel_' . $tunnel]++;
+                }
+                $history[] = ['checked_at' => $check['checked_at'], 'state' => $check['state'], 'tunnel' => $tunnel];
+            }
+            $row['checks'] = $counts;
+            $row['history'] = $history;
+        }
+        unset($row);
+        return $rows;
     }
 }

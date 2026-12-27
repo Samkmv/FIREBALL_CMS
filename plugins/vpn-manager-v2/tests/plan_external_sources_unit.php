@@ -83,7 +83,7 @@ namespace {
                     'encrypted_snapshot' => $params[6], 'snapshot_hash' => $params[7], 'config_count' => $params[8],
                     'is_enabled' => 1, 'sort_order' => $params[9], 'sync_status' => 'synced', 'last_sync_at' => $params[10],
                     'relation_key' => $params[11], 'created_by' => $params[12], 'created_at' => $params[13],
-                    'updated_at' => $params[14], 'deleted_at' => null, 'last_error' => null];
+                    'updated_at' => $params[14], 'deleted_at' => null, 'last_error' => null, 'diagnostics_json' => $params[15]];
                 $this->affected = 1;
             } elseif (str_starts_with($sql, 'SELECT') && str_contains($sql, 'FROM vpn_v2_external_sources')) {
                 $rows = array_values($this->sources);
@@ -115,7 +115,7 @@ namespace {
                 else $this->result = array_map(static fn($row) => array_diff_key($row, array_flip(['encrypted_source', 'encrypted_snapshot'])), $rows);
             } elseif (str_starts_with($sql, 'UPDATE vpn_v2_external_sources')) {
                 if (str_contains($sql, 'SET encrypted_snapshot')) {
-                    $id = (int)$params[5]; if (isset($this->sources[$id])) $this->sources[$id] = array_replace($this->sources[$id], ['encrypted_snapshot' => $params[0], 'snapshot_hash' => $params[1], 'config_count' => $params[2], 'sync_status' => 'synced', 'last_sync_at' => $params[3], 'last_error' => null, 'updated_at' => $params[4]]);
+                    $id = (int)$params[6]; if (isset($this->sources[$id])) $this->sources[$id] = array_replace($this->sources[$id], ['encrypted_snapshot' => $params[0], 'snapshot_hash' => $params[1], 'config_count' => $params[2], 'sync_status' => 'synced', 'last_sync_at' => $params[3], 'last_error' => null, 'updated_at' => $params[4], 'diagnostics_json' => $params[5]]);
                 } elseif (str_contains($sql, "SET sync_status = 'sync_error'")) {
                     $id = (int)$params[2]; if (isset($this->sources[$id])) $this->sources[$id] = array_replace($this->sources[$id], ['sync_status' => 'sync_error', 'last_error' => $params[0], 'updated_at' => $params[1]]);
                 } else {

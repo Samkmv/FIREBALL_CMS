@@ -19,9 +19,15 @@ use Fireball\VpnManagerV2\Controllers\Admin\SubscriptionController;
 use Fireball\VpnManagerV2\Controllers\Admin\SubscriptionDeviceController;
 use Fireball\VpnManagerV2\Controllers\Admin\ConnectionController;
 use Fireball\VpnManagerV2\Controllers\Admin\SettingsController;
+use Fireball\VpnManagerV2\Controllers\Admin\BalancerGroupController;
 use Fireball\VpnManagerV2\Controllers\Admin\SyncController;
 
 /** @var \FBL\Router $router */
+
+$router->get('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [BalancerGroupController::class, 'index'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [BalancerGroupController::class, 'change'])
+    ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/online', [OnlineController::class, 'index'])
     ->middleware(['auth', 'admin']);
@@ -31,6 +37,8 @@ $router->get('/admin/plugins/vpn-manager-v2/online/data', [OnlineController::cla
 $router->get('/admin/plugins/vpn-manager-v2', static function (): string {
     return (new OverviewController())->index();
 })->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/schema/apply', [OverviewController::class, 'applyMigrations'])
+    ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/servers', [ServerController::class, 'index'])
     ->middleware(['auth', 'admin']);
@@ -195,6 +203,8 @@ $router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/
 $router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/(?P<source>\d+)/toggle/?', [SubscriptionController::class, 'toggleExternalSource'])
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/(?P<source>\d+)/sync/?', [SubscriptionController::class, 'syncExternalSource'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/(?P<source>\d+)/auto-select/?', [SubscriptionController::class, 'checkExternalSourceAutoSelect'])
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/subscriptions/(?P<id>\d+)/external/(?P<source>\d+)/detach/?', [SubscriptionController::class, 'detachExternalSource'])
     ->middleware(['auth', 'admin']);

@@ -35,6 +35,42 @@ for ($i = 1; $i <= 3; $i++) {
 $export = static function (string $strategy) use ($builder, $settings, $uris): array {
     return $builder->build($uris, array_replace($settings, ['strategy' => $strategy]), '⚡ Автовыбор');
 };
+$extendedUris = [
+    str_replace('type=raw&encryption=none&flow=xtls-rprx-vision', 'type=grpc&serviceName=fixture', $uris[0]),
+    'vless://00000000-0000-4000-8000-000000000011@node.example:443?security=tls&type=xhttp&path=%2Fedge&mode=stream-up&sni=cover.example',
+    'hysteria2://fixture-user%3Afixture-pass@node.example:443?sni=cover.example',
+    'hy2://fixture-auth@node.example:8443?sni=cover.example&obfs=salamander&obfs-password=fixture-mask',
+];
+$extendedSettings = array_replace($settings, ['extended_transports' => true, 'strategy' => 'leastLoad',
+    'max_rtt' => 500, 'expected' => 2, 'sampling' => 4]);
+$extended = $builder->build($extendedUris, $extendedSettings, 'Extended transports', [$extendedUris[0] => 4]);
+if (($argv[1] ?? '') === 'extended') {
+    echo json_encode($extended['profile'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), PHP_EOL;
+    return;
+}
+$check($builder->diagnose($extendedUris, $settings)['compatible'] === 0 && $extended['count'] === 4,
+    'New transports are opt-in.');
+$extendedOutbounds = $extended['profile']['outbounds'];
+$check($extendedOutbounds[1]['streamSettings']['grpcSettings']['serviceName'] === 'fixture'
+    && $extendedOutbounds[2]['streamSettings']['xhttpSettings']['mode'] === 'stream-up'
+    && $extendedOutbounds[3]['streamSettings']['hysteriaSettings']['auth'] === 'fixture-user:fixture-pass'
+    && $extendedOutbounds[4]['streamSettings']['finalmask']['udp'][0]['type'] === 'salamander',
+    'Extended protocols produce distinct native Xray transport settings.');
+$projected = iterator_to_array((new \Fireball\VpnManagerV2\Support\XrayProfileImport())->uris($extended['profile'], true));
+$check(count($projected) === 4 && $builder->build($projected, $extendedSettings, 'Round trip')['count'] === 4,
+    'Checked native Xray transports round-trip through the encrypted URI representation.');
+$incompatible = $builder->diagnose([
+    str_replace('serviceName=fixture', 'serviceName=%0A', $extendedUris[0]),
+    str_replace('mode=stream-up', 'mode=invalid', $extendedUris[1]),
+    $extendedUris[2] . '&insecure=1',
+    str_replace('obfs=salamander', 'obfs=unknown', $extendedUris[3]),
+], $extendedSettings);
+$check($incompatible['compatible'] === 0 && $incompatible['reasons'] === ['transport' => 3, 'security' => 1],
+    'Invalid transports and insecure TLS are skipped individually.');
+$preview = json_encode($builder->redactedProfiles([$extended['profile']]), JSON_THROW_ON_ERROR);
+$check(!str_contains($preview, 'fixture-mask') && !str_contains($preview, 'fixture-auth')
+    && !str_contains($preview, '00000000-0000') && str_contains($preview, '[redacted]'),
+    'Administrative preview masks identity, authentication and transport passwords.');
 if (in_array($argv[1] ?? '', ['leastPing', 'leastLoad', 'blocked'], true)) {
     $fixture = $argv[1] === 'blocked' ? $builder->build([], $settings, 'Unavailable') : $export($argv[1]);
     echo json_encode($fixture['profile'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), PHP_EOL;

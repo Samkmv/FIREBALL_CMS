@@ -1,0 +1,12 @@
+{
+  "xray_version": "Xray 26.10.31 (Xray, Penetrates Everything.) a4a3dff (go1.27.3 darwin/amd64)",
+  "ordinary_subscriptions_changed": false,
+  "ios_device_tested": false,
+  "routing": "PASS: Proxy, Block, Direct, overlap priority, default VPN, IPIfNonMatch second pass",
+  "static_dns": "PASS: both original nalog.ru IPs",
+  "manual_profiles": "PASS: three independent full JSON profiles pin nodes 1, 2 and 3 despite node 1 having the lowest latency",
+  "public_doh": "NOT RUN",
+  "autoselect": "PASS: REALITY traffic, node failure and latency change 1 -> 2 -> 3",
+  "all_down": "PASS: Proxy/default blocked, blackhole fallback observed; deliberate Direct exclusions remain reachable",
+  "raw_dns": "Only built-in DoH resolvers configured; non-A/AAAA queries drop; port 53 intercepted"
+}

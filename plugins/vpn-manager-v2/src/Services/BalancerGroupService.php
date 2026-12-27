@@ -1,0 +1,168 @@
+<?php
+
+namespace Fireball\VpnManagerV2\Services;
+
+use Fireball\VpnManagerV2\Exceptions\ValidationException;
+use Fireball\VpnManagerV2\Repositories\BalancerGroupRepository;
+use Fireball\VpnManagerV2\Repositories\PlanRepository;
+use Fireball\VpnManagerV2\Support\XrayAutoSettings;
+
+final class BalancerGroupService
+{
+    public const OPTIONS = ['strategy', 'fallback', 'probe_url', 'interval', 'timeout'];
+
+    public function __construct(private readonly BalancerGroupRepository $groups = new BalancerGroupRepository())
+    {
+    }
+
+    public function change(int $id, string $action, array $input): int
+    {
+        $database = db();
+        $database->beginTransaction();
+        try {
+            $stored = $id > 0 ? $this->groups->find($id, true) : null;
+            if ($id > 0 && !$stored) {
+                $this->invalid();
+            }
+            $previousPlans = $stored ? $this->groups->plans($id) : [];
+            $plans = [];
+            if ($action === 'delete' && $stored) {
+                $this->groups->delete($id);
+            } elseif ($action === 'copy' && $stored) {
+                $group = self::unpack($stored);
+                $suffix = ' ' . \FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_copy_suffix');
+                $group['name'] = mb_substr($group['name'], 0, 120 - mb_strlen($suffix)) . $suffix;
+                $group['is_enabled'] = false;
+                $id = $this->groups->save(0, $group, []);
+            } elseif ($action === 'save') {
+                $group = $this->normalize($input);
+                $plans = $this->planIds($input['plans'] ?? []);
+                $id = $this->groups->save($id, $group, $plans);
+            } else {
+                $this->invalid();
+            }
+            if ($action !== 'copy' && (!empty($stored['is_enabled']) || !empty($group['is_enabled']))) {
+                $revisions = new VpnSubscriptionRevisionService();
+                foreach (array_unique([...$previousPlans, ...$plans]) as $plan) {
+                    $revisions->touchByPlan($plan);
+                }
+            }
+            $database->commit();
+            return $id;
+        } catch (\Throwable $error) {
+            $database->rollBack();
+            throw $error;
+        }
+    }
+
+    public static function unpack(array $group): array
+    {
+        $group['options'] = json_decode((string)($group['options_json'] ?? ''), true, 16) ?: [];
+        $group['members'] = json_decode((string)($group['members_json'] ?? ''), true, 16) ?: [];
+        return $group;
+    }
+
+    public function normalize(array $input): array
+    {
+        $name = $this->label($input['name'] ?? '', 120);
+        $icon = $this->label($input['icon'] ?? '', 16);
+        if ($name === '') {
+            $this->invalid();
+        }
+        $explicitFallback = ($input['fallback'] ?? '') === 'specified';
+        $rawOptions = array_intersect_key($input, array_flip(self::OPTIONS));
+        if ($explicitFallback) {
+            $rawOptions['fallback'] = 'block';
+        }
+        $checked = XrayAutoSettings::normalize($rawOptions, true);
+        $options = array_intersect_key($checked, array_flip(self::OPTIONS));
+        if ($options['strategy'] === 'leastLoad') {
+            $options += [
+                'expected' => $this->integer($input['expected'] ?? 1, 1, 50),
+                'max_rtt' => $this->integer($input['max_rtt'] ?? 0, 0, 30000),
+                'tolerance_percent' => $this->integer($input['tolerance_percent'] ?? 34, 0, 100),
+                'sampling' => $this->integer($input['sampling'] ?? 3, 1, 10),
+            ];
+        }
+        $members = $this->members($input['members'] ?? '');
+        $fallback = $input['fallback_member'] ?? '';
+        if ($explicitFallback) {
+            $keys = array_map(static fn(array $member): string => $member['kind'] . ':' . $member['id'], $members);
+            if (!in_array($fallback, $keys, true)) {
+                $this->invalid();
+            }
+            $options['fallback_member'] = $fallback;
+        }
+        return [
+            'name' => $name, 'icon' => $icon, 'options' => $options,
+            'sort_order' => $this->integer($input['sort_order'] ?? 0, 0, 10000),
+            'is_enabled' => filter_var($input['is_enabled'] ?? false, FILTER_VALIDATE_BOOL),
+            'members' => $members,
+        ];
+    }
+
+    /** The input order is the administrator's connection order. */
+    private function members(mixed $input): array
+    {
+        if (!is_string($input) || strlen($input) > 16000) {
+            $this->invalid();
+        }
+        $members = [];
+        foreach (preg_split('/\R/u', $input) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            if (!preg_match('/\A(server|inbound|preset|source):([1-9][0-9]{0,9})(?::([0-9]{1,3}(?:\.[0-9]{1,2})?))?\z/D', $line, $match)
+                || count($members) >= 100) {
+                $this->invalid();
+            }
+            $id = $this->integer($match[2], 1, 4294967295);
+            $members[$match[1] . ':' . $id] ??= [
+                'kind' => $match[1], 'id' => $id,
+                'cost' => isset($match[3]) ? (float)$match[3] : null,
+            ];
+        }
+        return array_values($members);
+    }
+
+    private function planIds(mixed $input): array
+    {
+        if (!is_array($input) || count($input) > 500) {
+            $this->invalid();
+        }
+        $available = array_fill_keys(array_column((new PlanRepository())->choices(), 'id'), true);
+        $ids = [];
+        foreach ($input as $id) {
+            $id = $this->integer($id, 1, 4294967295);
+            if (!isset($available[$id])) {
+                $this->invalid();
+            }
+            $ids[$id] = $id;
+        }
+        return array_values($ids);
+    }
+
+    private function label(mixed $value, int $length): string
+    {
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')
+            || preg_match('/[\x00-\x1f\x7f]/', $value) || mb_strlen(trim($value)) > $length) {
+            $this->invalid();
+        }
+        return trim($value);
+    }
+
+    private function integer(mixed $value, int $min, int $max): int
+    {
+        $number = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+        if ($number === false) {
+            $this->invalid();
+        }
+        return $number;
+    }
+
+    private function invalid(): never
+    {
+        throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_invalid'));
+    }
+}

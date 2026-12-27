@@ -1453,7 +1453,49 @@
         refresh();
     }
 
+    function setupBalancerMembers(editor) {
+        var field = editor.querySelector('textarea');
+        var choice = editor.querySelector('[data-vpn-member-choice]');
+        editor.querySelector('[data-vpn-member-add]').addEventListener('click', function () {
+            if (!choice.value) return;
+            var lines = field.value.trim().split('\n').filter(Boolean);
+            if (lines.some(function (line) {
+                return line.trim().split(':').slice(0, 2).join(':') === choice.value;
+            })) return;
+            field.value = lines.concat(choice.value).join('\n');
+            field.focus();
+            field.setSelectionRange(field.value.length, field.value.length);
+        });
+        editor.querySelectorAll('[data-vpn-member-move]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var lines = field.value.split('\n');
+                var index = field.value.slice(0, field.selectionStart).split('\n').length - 1;
+                var target = index + Number(button.dataset.vpnMemberMove);
+                if (target < 0 || target >= lines.length) return;
+                var selected = lines[index];
+                lines[index] = lines[target];
+                lines[target] = selected;
+                field.value = lines.join('\n');
+                var start = lines.slice(0, target).reduce(function (offset, line) { return offset + line.length + 1; }, 0);
+                field.focus();
+                field.setSelectionRange(start, start + selected.length);
+            });
+        });
+    }
+
+    function setupBalancerFallback(select) {
+        var editor = select.form.querySelector('[data-vpn-fallback-member]');
+        function refresh() {
+            editor.hidden = select.value !== 'specified';
+            editor.querySelector('input').required = !editor.hidden;
+        }
+        select.addEventListener('change', refresh);
+        refresh();
+    }
+
     ready(function () {
+        document.querySelectorAll('[data-vpn-balancer-members]').forEach(setupBalancerMembers);
+        document.querySelectorAll('[data-vpn-fallback-mode]').forEach(setupBalancerFallback);
         document.querySelectorAll('[data-vpn-v2-plan-nodes]').forEach(setupPlanNodes);
         document.querySelectorAll('[data-vpn-v2-connection-order]').forEach(setupConnectionOrder);
         setupProfileCopy();

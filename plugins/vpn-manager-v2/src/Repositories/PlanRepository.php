@@ -9,6 +9,11 @@ use Fireball\VpnManagerV2\Services\VpnSubscriptionRevisionService;
 
 final class PlanRepository
 {
+    public function choices(): array
+    {
+        return db()->query('SELECT id, name FROM vpn_v2_plans WHERE deleted_at IS NULL ORDER BY name, id')->get() ?: [];
+    }
+
     public function all(): array
     {
         $rows = db()->query(

@@ -9,6 +9,10 @@ use Fireball\VpnManagerV2\Repositories\PlanRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
+use Fireball\VpnManagerV2\Services\BalancerGroupService;
+use Fireball\VpnManagerV2\Services\BalancerProfileService;
+use Fireball\VpnManagerV2\Services\VpnV2SubscriptionDependencyService;
+use Fireball\VpnManagerV2\Repositories\BalancerGroupRepository;
 use Fireball\VpnManagerV2\Services\PlanManagerService;
 use Fireball\VpnManagerV2\Services\ServerPresetService;
 use Fireball\VpnManagerV2\Services\VpnSubscriptionBuilder;
@@ -120,7 +124,7 @@ CREATE TABLE vpn_v2_events (id INTEGER PRIMARY KEY, event_type TEXT, subscriptio
 CREATE TABLE vpn_v2_external_sources (id INTEGER PRIMARY KEY, preset_id INTEGER, plan_id INTEGER, parent_subscription_id INTEGER, source_type TEXT, name TEXT,
  encrypted_source TEXT, source_hash TEXT, source_preview TEXT, encrypted_snapshot TEXT, snapshot_hash TEXT, config_count INTEGER,
  is_enabled INTEGER, sort_order INTEGER, sync_status TEXT, last_sync_at TEXT, last_error TEXT, relation_key TEXT, created_by INTEGER,
- created_at TEXT, updated_at TEXT, deleted_at TEXT, UNIQUE(preset_id, relation_key));
+ created_at TEXT, updated_at TEXT, deleted_at TEXT, diagnostics_json TEXT, UNIQUE(preset_id, relation_key));
 CREATE TABLE vpn_v2_reconcile_operations (id INTEGER PRIMARY KEY, operation_id TEXT, plan_id INTEGER, status TEXT,
  initiated_by INTEGER, last_subscription_id INTEGER, batch_size INTEGER, options_json TEXT, total_count INTEGER,
  processed_count INTEGER, success_count INTEGER, failure_count INTEGER, skipped_count INTEGER,
@@ -351,6 +355,74 @@ $check(str_contains($provider->describeAutoSelectCompatibility($providerPreset, 
     && (new XrayAutoConfigService())->build($provider->urisForParent($providerPreset), $xraySettings, 'Fixture')['count'] === 1,
     'A 3x-ui REALITY URI with its capability marker enters Auto Select from a saved preset subscription.');
 
+$auto = new XrayAutoConfigService();
+$profile = $auto->build([$providerUri], $xraySettings, 'External profile')['profile'];
+$profile['routing'] = ['rules' => [['outboundTag' => 'foreign-direct']]];
+$profile['outbounds'][] = ['tag' => 'foreign-direct', 'protocol' => 'freedom'];
+$profile['outbounds'][] = ['protocol' => 'vless', 'streamSettings' => ['security' => 'reality', 'network' => 'raw']];
+$profileJson = json_encode([$profile, $profile], JSON_THROW_ON_ERROR);
+try {
+    $provider->extractUrisFromPayload($profileJson);
+    throw new RuntimeException('JSON profile import was enabled by default.');
+} catch (ValidationException) {
+    $GLOBALS['fixtureCache']['vpn-v2:settings:v1']['xray_auto']['import_profiles'] = true;
+}
+$profileUris = $provider->extractUrisFromPayload($profileJson);
+$check(count($profileUris) === 1 && count($provider->extractUrisFromPayload(base64_encode($profileJson))) === 1
+    && $auto->diagnose([$providerUri, ...$profileUris], $xraySettings)['reasons'] === ['duplicate' => 1]
+    && !str_contains(json_encode($auto->build($profileUris, $xraySettings, 'Local')), 'foreign-direct'),
+    'JSON imports only validated peer data and semantic duplicates keep the first local connection.');
+$largePayload = array_map(static fn(int $port): string => str_replace(':443?', ':' . $port . '?', $providerUri), range(1000, 1309));
+$report = null;
+$check(count($provider->extractUrisFromPayload(base64_encode(implode("\n", [...$largePayload, 'unsupported://peer', $largePayload[0]])), $report)) === 310
+    && $report === ['received' => 312, 'parsed' => 311, 'duplicates' => 1, 'excluded' => 1, 'protocols' => ['vless' => 311, 'other' => 1]],
+    'Hundreds of mixed entries import without losing valid nodes or duplicating entries.');
+
+$db->sqlite->exec('CREATE TABLE vpn_v2_balancer_groups (
+    id INTEGER PRIMARY KEY, name TEXT, icon TEXT, sort_order INTEGER, is_enabled INTEGER, options_json TEXT, members_json TEXT);
+CREATE TABLE vpn_v2_balancer_group_plans (
+    group_id INTEGER REFERENCES vpn_v2_balancer_groups(id) ON DELETE CASCADE,
+    plan_id INTEGER REFERENCES vpn_v2_plans(id) ON DELETE CASCADE, PRIMARY KEY (group_id, plan_id));
+ALTER TABLE vpn_v2_subscription_nodes ADD COLUMN desired_enabled INTEGER;
+ALTER TABLE vpn_v2_subscription_nodes ADD COLUMN protocol TEXT;
+ALTER TABLE vpn_v2_subscription_items ADD COLUMN sort_order INTEGER;');
+$localSource = $personal->attachConnection($a, str_replace(':443?', ':8443?', $providerUri));
+$groupService = new BalancerGroupService();
+$groupRepo = new BalancerGroupRepository();
+$groupInput = [
+    'name' => 'Europe Auto', 'icon' => '●', 'is_enabled' => '1', 'plans' => [$a], 'strategy' => 'leastLoad',
+    'members' => 'source:' . $providerSource . "\nsource:" . $localSource . ':2',
+    'sampling' => '4', 'max_rtt' => '500', 'tolerance_percent' => '25',
+];
+$groupA = $groupService->change(0, 'save', $groupInput + [
+    'sort_order' => 20, 'fallback' => 'specified', 'fallback_member' => 'source:' . $localSource,
+]);
+$groupB = $groupService->change(0, 'save', array_replace($groupInput, ['name' => 'Backup', 'sort_order' => 10]));
+$groupCopy = $groupService->change($groupA, 'copy', []);
+$check((int)$groupRepo->find($groupCopy)['is_enabled'] === 0 && $groupRepo->plans($groupCopy) === []
+    && array_map('intval', array_column($groupRepo->forPlan($a), 'id')) === [$groupB, $groupA],
+    'Groups are ordered and copied groups start disabled and unassigned.');
+$sub = $db->query('SELECT * FROM vpn_v2_subscriptions WHERE id = ?', [$a])->getOne();
+$sub['plan_id'] = $a;
+$xrayOptions = array_replace(XrayAutoSettings::defaults(), ['groups_enabled' => true]);
+$profileService = new BalancerProfileService();
+$dependencies = new VpnV2SubscriptionDependencyService();
+$result = $profileService->profiles($sub, [], $xrayOptions, true, $dependencies, $builder);
+$check(count($result) === 2 && $result[0]['remarks'] === '● Backup'
+    && array_column($result[0]['outbounds'], 'protocol') === ['blackhole', 'vless', 'dns']
+    && $result[0]['outbounds'][1]['settings']['vnext'][0]['port'] === 8443
+    && $result[0]['routing']['balancers'][0]['strategy']['settings']['costs'][0]['match'] === '^vpn-node-1$'
+    && $result[1]['routing']['balancers'][0]['fallbackTag'] === 'vpn-reserve'
+    && $result[1]['routing']['balancers'][0]['selector'] === ['vpn-node-']
+    && $result[0]['burstObservatory']['pingConfig']['sampling'] === 4,
+    'Two independent groups contain only authorized sources and emit native leastLoad options.');
+$blocked = $profileService->profiles($sub, [], $xrayOptions, false, $dependencies, $builder);
+$check(array_column($blocked[0]['outbounds'], 'protocol') === ['blackhole']
+    && $profileService->profiles($sub, [], XrayAutoSettings::defaults(), true, $dependencies, $builder) === [],
+    'An HWID result excluding external sources leaves the group blocked and the master switch removes new profiles.');
+$groupService->change($groupA, 'delete', []);
+$check($groupRepo->find($groupA) === null && $groupRepo->plans($groupA) === [], 'Group deletion removes its assignments only.');
+
 if (getenv('VPN_PRESET_FIXTURE_DIR')) {
     $directory = realpath((string)getenv('VPN_PRESET_FIXTURE_DIR'));
     $allowed = realpath(__DIR__ . '/.tmp');
@@ -367,6 +439,18 @@ if (getenv('VPN_PRESET_FIXTURE_DIR')) {
         ]);
         file_put_contents($directory . '/' . $screen . '.html', $render($screen, $viewData));
     }
+    $balancerHtml = $render('balancers', FireballPluginVpnManagerV2::viewData('balancers', [
+        'title' => 'Балансировщики', 'groups' => $groupRepo->all(), 'selectedPlans' => [$a],
+        'group' => BalancerGroupService::unpack($groupRepo->find($groupB)),
+        'plans' => $plans->choices(), 'groupExportEnabled' => true,
+        'choices' => ['server' => $plans->serversForForm(), 'inbound' => $plans->inboundsForForm(),
+            'preset' => $presets->all(), 'source' => (new \Fireball\VpnManagerV2\Repositories\ExternalSourceRepository())->choices()],
+    ]));
+    file_put_contents($directory . '/balancers.html', '<!doctype html><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<link rel="stylesheet" href="file://' . htmlSC($root . '/public/assets/default/bootstrap/css/bootstrap.min.css') . '">'
+        . '<div class="container py-4">' . $balancerHtml . '</div><script src="file://'
+        . htmlSC($root . '/plugins/vpn-manager-v2/assets/vpn-manager-v2.js') . '"></script>');
 }
 $manager->update($a, ['name' => 'Start 30', 'server_preset_id' => '', 'nodes' => [$single(3, 1)], 'is_active' => 1]);
 $check($plans->find($a)['server_preset_id'] === null && $targetOrders($a) === [3], 'Switching to manual applies only the chosen nodes.');
