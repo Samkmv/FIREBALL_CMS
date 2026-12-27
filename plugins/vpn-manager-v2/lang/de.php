@@ -1,6 +1,21 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_name_example' => 'Zum Beispiel Europa',
+    'vpn_manager_v2_balancer_groups' => 'Gruppen',
+    'vpn_manager_v2_balancer_empty_groups' => 'Es gibt noch keine Lastverteilergruppen.',
+    'vpn_manager_v2_balancer_group_position' => 'Gruppenposition',
+    'vpn_manager_v2_balancer_position_help' => 'Eine kleinere Zahl verschiebt die Gruppe in der Liste nach oben.',
+    'vpn_manager_v2_balancer_enable_group' => 'Gruppe aktivieren',
+    'vpn_manager_v2_balancer_choose_member' => 'Verbindung auswählen',
+    'vpn_manager_v2_balancer_empty_members' => 'Diese Gruppe hat noch keine Verbindungen.',
+    'vpn_manager_v2_balancer_missing_member' => 'Quelle nicht verfügbar',
+    'vpn_manager_v2_balancer_member_cost' => 'Kosten',
+    'vpn_manager_v2_balancer_cost_help' => 'Niedrigere Kosten haben eine höhere Priorität.',
+    'vpn_manager_v2_balancer_member_actions' => 'Verbindungsaktionen',
+    'vpn_manager_v2_balancer_remove_member' => 'Aus der Gruppe entfernen',
+    'vpn_manager_v2_balancer_policy' => 'Lastverteilung und Prüfungen',
+    'vpn_manager_v2_balancer_empty_plans' => 'Keine Tarife zur Auswahl.',
     'vpn_manager_v2_overview_migration_apply' => 'VPN-Migrationen 027–029 anwenden',
     'vpn_manager_v2_overview_migration_help' => 'Ergänzt Felder und Tabellen für Vorlagen, Lastverteiler und die Diagnose externer Abonnements.',
     'vpn_manager_v2_overview_migration_applied' => 'VPN-Migrationen 027–029 wurden angewendet. Das Schema ist bereit.',

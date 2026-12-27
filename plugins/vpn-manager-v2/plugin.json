@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.12",
+  "version": "4.0.0-dev.13",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Redesign the balancer editor with a sortable connection list, inline costs and a named fallback selector.",
     "Manage optional plan-scoped Xray balancers, import validated Xray profiles and inspect external sources without exposing credentials.",
     "Allow more time to establish HTTPS connections when importing or syncing external VPN subscriptions, within the caller's timeout.",
     "Accept the 3x-ui REALITY capability marker in Auto Select links while preserving native Xray settings.",
@@ -79,6 +80,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Redesign the balancer editor with a sortable connection list, inline costs and a named fallback selector.",
       "Manage optional plan-scoped Xray balancers, import validated Xray profiles and inspect external sources without exposing credentials.",
       "Allow more time to establish HTTPS connections when importing or syncing external VPN subscriptions, within the caller's timeout.",
       "Accept the 3x-ui REALITY capability marker in Auto Select links while preserving native Xray settings.",
@@ -134,6 +136,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Обновлён редактор балансировщиков. Подключения можно переставлять стрелками, задавать стоимость в строке и выбирать резерв по названию.",
       "Настраивайте группы автовыбора Xray для тарифов, импортируйте проверенные подключения из JSON и диагностируйте внешние источники.",
       "Увеличено время на установление HTTPS-соединения при загрузке внешних VPN-подписок в пределах общего тайм-аута.",
       "Автовыбор принимает ссылки REALITY с маркером совместимости 3x-ui и сохраняет исходные настройки Xray.",
@@ -189,6 +192,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Überarbeiteter Lastverteiler-Editor mit sortierbaren Verbindungen, Kosten pro Zeile und namentlicher Ersatzauswahl.",
       "Optionale Xray-Lastverteiler je Tarif verwalten, geprüfte Xray-Profile importieren und externe Quellen diagnostizieren.",
       "Beim Abrufen externer VPN-Abonnements steht innerhalb des Gesamtzeitlimits mehr Zeit für den HTTPS-Verbindungsaufbau zur Verfügung.",
       "Die automatische Auswahl akzeptiert die REALITY-Kennzeichnung von 3x-ui und behält die nativen Xray-Einstellungen bei.",
@@ -244,6 +248,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "重新设计负载均衡编辑器，支持连接排序、行内成本设置和按名称选择备用连接。",
       "管理按套餐启用的 Xray 负载均衡组，导入经过验证的 Xray 配置并诊断外部来源。",
       "在总超时限制内，延长获取外部 VPN 订阅时建立 HTTPS 连接的等待时间。",
       "自动选服支持 3x-ui 的 REALITY 能力标记，并保留原生 Xray 设置。",

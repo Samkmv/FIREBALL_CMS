@@ -1,6 +1,21 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_name_example' => 'Например, Европа',
+    'vpn_manager_v2_balancer_groups' => 'Группы',
+    'vpn_manager_v2_balancer_empty_groups' => 'Пока нет групп балансировки.',
+    'vpn_manager_v2_balancer_group_position' => 'Позиция группы',
+    'vpn_manager_v2_balancer_position_help' => 'Меньшее число поднимает группу выше в списке.',
+    'vpn_manager_v2_balancer_enable_group' => 'Включить группу',
+    'vpn_manager_v2_balancer_choose_member' => 'Выберите подключение',
+    'vpn_manager_v2_balancer_empty_members' => 'В группе пока нет подключений.',
+    'vpn_manager_v2_balancer_missing_member' => 'Источник недоступен',
+    'vpn_manager_v2_balancer_member_cost' => 'Стоимость',
+    'vpn_manager_v2_balancer_cost_help' => 'Меньшая стоимость повышает приоритет.',
+    'vpn_manager_v2_balancer_member_actions' => 'Действия с подключением',
+    'vpn_manager_v2_balancer_remove_member' => 'Убрать из группы',
+    'vpn_manager_v2_balancer_policy' => 'Балансировка и проверка',
+    'vpn_manager_v2_balancer_empty_plans' => 'Нет тарифов для назначения.',
     'vpn_manager_v2_overview_migration_apply' => 'Применить миграции VPN 027–029',
     'vpn_manager_v2_overview_migration_help' => 'Действие добавляет поля и таблицы для пресетов, балансировщиков и диагностики внешних подписок.',
     'vpn_manager_v2_overview_migration_applied' => 'Миграции VPN 027–029 применены. Схема готова.',

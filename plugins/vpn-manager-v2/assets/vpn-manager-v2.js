@@ -1453,49 +1453,129 @@
         refresh();
     }
 
-    function setupBalancerMembers(editor) {
-        var field = editor.querySelector('textarea');
+    function setupBalancerForm(form) {
+        var editor = form.querySelector('[data-vpn-balancer-members]');
+        var raw = editor.querySelector('[data-vpn-member-raw]');
+        var field = raw.querySelector('textarea');
         var choice = editor.querySelector('[data-vpn-member-choice]');
-        editor.querySelector('[data-vpn-member-add]').addEventListener('click', function () {
-            if (!choice.value) return;
-            var lines = field.value.trim().split('\n').filter(Boolean);
-            if (lines.some(function (line) {
-                return line.trim().split(':').slice(0, 2).join(':') === choice.value;
-            })) return;
-            field.value = lines.concat(choice.value).join('\n');
-            field.focus();
-            field.setSelectionRange(field.value.length, field.value.length);
-        });
-        editor.querySelectorAll('[data-vpn-member-move]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                var lines = field.value.split('\n');
-                var index = field.value.slice(0, field.selectionStart).split('\n').length - 1;
-                var target = index + Number(button.dataset.vpnMemberMove);
-                if (target < 0 || target >= lines.length) return;
-                var selected = lines[index];
-                lines[index] = lines[target];
-                lines[target] = selected;
-                field.value = lines.join('\n');
-                var start = lines.slice(0, target).reduce(function (offset, line) { return offset + line.length + 1; }, 0);
-                field.focus();
-                field.setSelectionRange(start, start + selected.length);
-            });
-        });
-    }
+        var add = editor.querySelector('[data-vpn-member-add]');
+        var list = editor.querySelector('[data-vpn-member-list]');
+        var empty = editor.querySelector('[data-vpn-member-empty]');
+        var count = editor.querySelector('[data-vpn-member-count]');
+        var template = editor.querySelector('[data-vpn-member-template]');
+        var strategy = form.querySelector('[data-vpn-balancer-strategy]');
+        var advanced = form.querySelector('[data-vpn-balancer-advanced]');
+        var fallbackMode = form.querySelector('[data-vpn-fallback-mode]');
+        var fallbackWrap = form.querySelector('[data-vpn-fallback-wrap]');
+        var fallbackRaw = form.querySelector('[data-vpn-fallback-raw]');
+        var fallback = form.querySelector('[data-vpn-fallback-choice]');
+        var fallbackPlaceholder = fallback.options[0].cloneNode(true);
+        var fallbackKey = fallback.dataset.current;
 
-    function setupBalancerFallback(select) {
-        var editor = select.form.querySelector('[data-vpn-fallback-member]');
-        function refresh() {
-            editor.hidden = select.value !== 'specified';
-            editor.querySelector('input').required = !editor.hidden;
+        function serialize() {
+            field.value = Array.from(list.children, function (row) {
+                var cost = row.querySelector('[data-vpn-member-cost]').value;
+                return row.dataset.vpnMemberKey + (cost === '' ? '' : ':' + Number(cost));
+            }).join('\n');
         }
-        select.addEventListener('change', refresh);
-        refresh();
+
+        function updateAdd() {
+            add.disabled = !choice.value || list.children.length >= 100;
+        }
+
+        function updateFallback() {
+            fallbackWrap.hidden = fallbackMode.value !== 'specified';
+            fallback.disabled = fallbackWrap.hidden;
+            fallback.required = !fallbackWrap.hidden;
+        }
+
+        function updateStrategy() {
+            var showCosts = strategy.value === 'leastLoad';
+            advanced.hidden = !showCosts;
+            advanced.querySelectorAll('input').forEach(function (input) { input.disabled = !showCosts; });
+            list.querySelectorAll('[data-vpn-member-weight]').forEach(function (label) {
+                label.hidden = !showCosts;
+                label.querySelector('input').disabled = !showCosts;
+            });
+        }
+
+        function refreshRows() {
+            var rows = Array.from(list.children);
+            var keys = new Set();
+            list.hidden = rows.length === 0;
+            empty.hidden = rows.length > 0;
+            count.textContent = rows.length;
+            fallback.replaceChildren(fallbackPlaceholder.cloneNode(true));
+            rows.forEach(function (row, index) {
+                var key = row.dataset.vpnMemberKey;
+                var name = row.querySelector('[data-vpn-member-name]').textContent;
+                keys.add(key);
+                fallback.add(new Option(name + ' · ' + row.querySelector('[data-vpn-member-kind]').textContent, key));
+                row.querySelector('[data-vpn-member-position]').textContent = index + 1;
+                row.querySelector('[data-vpn-member-move="-1"]').disabled = index === 0;
+                row.querySelector('[data-vpn-member-move="1"]').disabled = index === rows.length - 1;
+                row.querySelectorAll('[data-vpn-member-actions] button').forEach(function (button) {
+                    button.setAttribute('aria-label', button.title + ' · ' + name);
+                });
+            });
+            fallbackKey = keys.has(fallbackKey) ? fallbackKey : '';
+            fallback.value = fallbackKey;
+            Array.from(choice.options).forEach(function (option) { option.disabled = keys.has(option.value); });
+            if (keys.has(choice.value)) choice.value = '';
+            updateAdd();
+            updateStrategy();
+            serialize();
+        }
+
+        add.addEventListener('click', function () {
+            var option = choice.selectedOptions[0];
+            if (add.disabled || !option || option.disabled || !option.value) return;
+            var row = template.content.firstElementChild.cloneNode(true);
+            row.dataset.vpnMemberKey = option.value;
+            row.querySelector('[data-vpn-member-name]').textContent = option.dataset.name;
+            row.querySelector('[data-vpn-member-kind]').textContent = option.dataset.kind || option.parentElement.label;
+            list.append(row);
+            refreshRows();
+            choice.focus();
+        });
+        list.addEventListener('click', function (event) {
+            var button = event.target.closest('button');
+            var row = button && button.closest('[data-vpn-member-key]');
+            if (!row) return;
+            if (button.hasAttribute('data-vpn-member-remove')) {
+                var adjacent = row.nextElementSibling || row.previousElementSibling;
+                row.remove();
+                refreshRows();
+                (adjacent ? adjacent.querySelector('[data-vpn-member-remove]') : choice).focus();
+                return;
+            }
+            if (button.dataset.vpnMemberMove === '-1' && row.previousElementSibling) {
+                row.previousElementSibling.before(row);
+            } else if (button.dataset.vpnMemberMove === '1' && row.nextElementSibling) {
+                row.nextElementSibling.after(row);
+            }
+            refreshRows();
+            (button.disabled ? row.querySelector('[data-vpn-member-move]:not(:disabled)') || choice : button).focus();
+        });
+        list.addEventListener('input', serialize);
+        choice.addEventListener('change', updateAdd);
+        strategy.addEventListener('change', updateStrategy);
+        fallbackMode.addEventListener('change', updateFallback);
+        fallback.addEventListener('change', function () { fallbackKey = fallback.value; });
+        form.addEventListener('submit', serialize);
+        raw.hidden = true;
+        fallbackRaw.hidden = true;
+        fallbackRaw.disabled = true;
+        fallback.name = fallbackRaw.name;
+        fallback.hidden = false;
+        editor.querySelector('[data-vpn-member-tools]').hidden = false;
+        count.hidden = false;
+        refreshRows();
+        updateFallback();
     }
 
     ready(function () {
-        document.querySelectorAll('[data-vpn-balancer-members]').forEach(setupBalancerMembers);
-        document.querySelectorAll('[data-vpn-fallback-mode]').forEach(setupBalancerFallback);
+        document.querySelectorAll('[data-vpn-balancer-form]').forEach(setupBalancerForm);
         document.querySelectorAll('[data-vpn-v2-plan-nodes]').forEach(setupPlanNodes);
         document.querySelectorAll('[data-vpn-v2-connection-order]').forEach(setupConnectionOrder);
         setupProfileCopy();

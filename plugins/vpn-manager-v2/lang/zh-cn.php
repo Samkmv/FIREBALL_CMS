@@ -1,6 +1,21 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_name_example' => '例如：欧洲',
+    'vpn_manager_v2_balancer_groups' => '组',
+    'vpn_manager_v2_balancer_empty_groups' => '暂无负载均衡组。',
+    'vpn_manager_v2_balancer_group_position' => '组的位置',
+    'vpn_manager_v2_balancer_position_help' => '数值越小，组在列表中的位置越靠前。',
+    'vpn_manager_v2_balancer_enable_group' => '启用组',
+    'vpn_manager_v2_balancer_choose_member' => '选择连接',
+    'vpn_manager_v2_balancer_empty_members' => '组内暂无连接。',
+    'vpn_manager_v2_balancer_missing_member' => '来源不可用',
+    'vpn_manager_v2_balancer_member_cost' => '成本',
+    'vpn_manager_v2_balancer_cost_help' => '成本越低，优先级越高。',
+    'vpn_manager_v2_balancer_member_actions' => '连接操作',
+    'vpn_manager_v2_balancer_remove_member' => '从组中移除',
+    'vpn_manager_v2_balancer_policy' => '负载均衡与检查',
+    'vpn_manager_v2_balancer_empty_plans' => '没有可分配的套餐。',
     'vpn_manager_v2_overview_migration_apply' => '应用 VPN 迁移 027–029',
     'vpn_manager_v2_overview_migration_help' => '新增预设、负载均衡组和外部订阅诊断所需的字段与表。',
     'vpn_manager_v2_overview_migration_applied' => 'VPN 迁移 027–029 已应用，架构可用。',

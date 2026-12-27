@@ -439,18 +439,24 @@ if (getenv('VPN_PRESET_FIXTURE_DIR')) {
         ]);
         file_put_contents($directory . '/' . $screen . '.html', $render($screen, $viewData));
     }
-    $balancerHtml = $render('balancers', FireballPluginVpnManagerV2::viewData('balancers', [
-        'title' => 'Балансировщики', 'groups' => $groupRepo->all(), 'selectedPlans' => [$a],
-        'group' => BalancerGroupService::unpack($groupRepo->find($groupB)),
+    $balancerData = [
+        'title' => 'Балансировщики', 'groups' => $groupRepo->all(),
         'plans' => $plans->choices(), 'groupExportEnabled' => true,
         'choices' => ['server' => $plans->serversForForm(), 'inbound' => $plans->inboundsForForm(),
             'preset' => $presets->all(), 'source' => (new \Fireball\VpnManagerV2\Repositories\ExternalSourceRepository())->choices()],
-    ]));
-    file_put_contents($directory . '/balancers.html', '<!doctype html><meta charset="utf-8">'
-        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<link rel="stylesheet" href="file://' . htmlSC($root . '/public/assets/default/bootstrap/css/bootstrap.min.css') . '">'
-        . '<div class="container py-4">' . $balancerHtml . '</div><script src="file://'
-        . htmlSC($root . '/plugins/vpn-manager-v2/assets/vpn-manager-v2.js') . '"></script>');
+    ];
+    foreach (['balancers' => BalancerGroupService::unpack($groupRepo->find($groupB)), 'balancers-new' => []] as $screen => $group) {
+        $balancerHtml = $render('balancers', FireballPluginVpnManagerV2::viewData('balancers', $balancerData
+            + ['group' => $group, 'selectedPlans' => $group ? [$a] : []]));
+        file_put_contents($directory . '/' . $screen . '.html', '<!doctype html><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<link rel="stylesheet" href="file://' . htmlSC($root . '/public/assets/default/css/theme.min.css') . '">'
+            . '<link rel="stylesheet" href="file://' . htmlSC($root . '/public/assets/default/icons/cartzilla-icons.min.css') . '">'
+            . '<link rel="stylesheet" href="file://' . htmlSC($root . '/public/assets/default/css/admin-ui.css') . '">'
+            . '<link rel="stylesheet" href="file://' . htmlSC($root . '/plugins/vpn-manager-v2/assets/admin-vpn.css') . '">'
+            . '<body class="fb-admin-body"><div class="container py-4">' . $balancerHtml . '</div><script src="file://'
+            . htmlSC($root . '/plugins/vpn-manager-v2/assets/vpn-manager-v2.js') . '"></script>');
+    }
 }
 $manager->update($a, ['name' => 'Start 30', 'server_preset_id' => '', 'nodes' => [$single(3, 1)], 'is_active' => 1]);
 $check($plans->find($a)['server_preset_id'] === null && $targetOrders($a) === [3], 'Switching to manual applies only the chosen nodes.');

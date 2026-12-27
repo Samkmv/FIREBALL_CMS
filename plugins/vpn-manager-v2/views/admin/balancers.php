@@ -4,129 +4,264 @@ $base = base_href('/admin/plugins/vpn-manager-v2/balancers');
 $id = (int)($group['id'] ?? 0);
 $url = $base . ($id ? '/' . $id : '');
 $options = array_replace(\Fireball\VpnManagerV2\Support\XrayAutoSettings::defaults(), $group['options'] ?? []);
-$memberLines = array_map(static fn(array $member): string => $member['kind'] . ':' . $member['id']
-    . ($member['cost'] === null ? '' : ':' . $member['cost']), $group['members'] ?? []);
-?>
+$fallbackMember = $options['fallback_member'] ?? '';
+$fallbackMode = $fallbackMember !== '' ? 'specified' : $options['fallback'];
+$catalog = [];
+foreach ($choices as $kind => $rows) {
+    foreach ($rows as $item) {
+        $catalog[$kind . ':' . (int)$item['id']] = $item;
+    }
+}
+$members = [];
+$memberLines = [];
+foreach ($group['members'] ?? [] as $member) {
+    $key = $member['kind'] . ':' . $member['id'];
+    $item = $catalog[$key] ?? null;
+    $cost = $member['cost'] === null ? '' : (string)$member['cost'];
+    $memberLines[] = $key . ($cost === '' ? '' : ':' . $cost);
+    $members[] = [
+        'key' => $key, 'cost' => $cost, 'kind' => isset($item['source_type'])
+            ? htmlSC(\Fireball\VpnManagerV2\Support\LocalizedValue::externalSourceType($item['source_type'])) . ' · #' . (int)$member['id']
+            : $t('balancer_kind_' . $member['kind']),
+        'name' => $item ? htmlSC($item['name']) : $t('balancer_missing_member') . ' #' . (int)$member['id'],
+    ];
+}
+$renderMember = static function (array $member, int $position = 0) use ($t): void { ?>
+    <li class="fb-balancer-member" data-vpn-member-key="<?= htmlSC($member['key']) ?>">
+        <span class="fb-balancer-member-position" data-vpn-member-position><?= $position ?: '' ?></span>
+        <div class="fb-balancer-member-identity">
+            <span class="fb-balancer-member-name" data-vpn-member-name><?= $member['name'] ?></span>
+            <span class="fb-balancer-member-kind" data-vpn-member-kind><?= $member['kind'] ?></span>
+        </div>
+        <label class="fb-balancer-member-cost" data-vpn-member-weight>
+            <span><?= $t('balancer_member_cost') ?></span>
+            <input class="form-control form-control-sm" type="number" min="0" max="999.99" step="0.01"
+                   value="<?= htmlSC($member['cost']) ?>" placeholder="2"
+                   title="<?= $t('balancer_cost_help') ?>" data-vpn-member-cost>
+        </label>
+        <div class="fb-balancer-member-actions" role="group" aria-label="<?= $t('balancer_member_actions') ?>">
+            <button type="button" class="btn btn-outline-secondary" data-vpn-member-move="-1" aria-label="<?= $t('balancer_up') ?>" title="<?= $t('balancer_up') ?>">
+                <i class="ci-chevron-up" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="btn btn-outline-secondary" data-vpn-member-move="1" aria-label="<?= $t('balancer_down') ?>" title="<?= $t('balancer_down') ?>">
+                <i class="ci-chevron-down" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="btn btn-outline-secondary fb-balancer-remove" data-vpn-member-remove
+                    aria-label="<?= $t('balancer_remove_member') ?>" title="<?= $t('balancer_remove_member') ?>">
+                <i class="ci-x" aria-hidden="true"></i>
+            </button>
+        </div>
+    </li>
+<?php }; ?>
 <?= view()->renderPartial('admin/shell_open', ['title' => $title]) ?>
 <?php require __DIR__ . '/partials/tabs.php'; ?>
 <?php if (!$groupExportEnabled): ?>
-    <p class="alert alert-info"><?= $t('balancer_export_off') ?>
+    <div class="fb-balancer-notice">
+        <span><i class="ci-info" aria-hidden="true"></i><?= $t('balancer_export_off') ?></span>
         <a href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/settings#vpnXrayTitle')) ?>"><?= $t('tab_settings') ?></a>
-    </p>
+    </div>
 <?php endif; ?>
-<div class="row g-4">
-    <aside class="col-12 col-xl-4">
-        <a class="btn btn-primary mb-3" href="<?= htmlSC($base) ?>"><?= $t('balancer_add') ?></a>
-        <div class="list-group">
-            <?php foreach ($groups as $item): ?>
-                <a class="list-group-item list-group-item-action<?= (int)$item['id'] === $id ? ' active' : '' ?>"
-                   href="<?= htmlSC($base . '/' . (int)$item['id']) ?>">
-                    <span class="text-break"><?= htmlSC(trim($item['icon'] . ' ' . $item['name'])) ?></span>
-                    <span class="badge text-bg-secondary"><?= $t(empty($item['is_enabled']) ? 'balancer_disabled' : 'balancer_enabled') ?></span>
-                </a>
-            <?php endforeach; ?>
+<div class="fb-balancer-shell">
+<div class="fb-balancer-layout">
+    <aside class="fb-card fb-balancer-sidebar" aria-labelledby="vpn-balancer-groups-title">
+        <div class="fb-balancer-sidebar-header">
+            <h2 class="h6 mb-0" id="vpn-balancer-groups-title"><?= $t('balancer_groups') ?></h2>
+            <a class="btn btn-outline-primary btn-sm fb-balancer-button" href="<?= htmlSC($base) ?>">
+                <i class="ci-plus" aria-hidden="true"></i><?= $t('balancer_add') ?>
+            </a>
         </div>
-    </aside>
-    <section class="col-12 col-xl-8">
-        <form method="post" action="<?= htmlSC($url) ?>" class="border rounded-4 p-3 p-md-4">
-            <?= get_csrf_field() ?>
-            <div class="row g-3">
-                <label class="col-12 col-md-8"><?= $t('balancer_name') ?>
-                    <input class="form-control" name="name" maxlength="120" required value="<?= htmlSC($group['name'] ?? '') ?>">
-                </label>
-                <label class="col-6 col-md-2"><?= $t('balancer_icon') ?>
-                    <input class="form-control" name="icon" maxlength="16" value="<?= htmlSC($group['icon'] ?? '') ?>">
-                </label>
-                <label class="col-6 col-md-2"><?= $t('balancer_order') ?>
-                    <input class="form-control" name="sort_order" type="number" min="0" max="10000" value="<?= (int)($group['sort_order'] ?? 0) ?>">
-                </label>
-                <label class="col-12"><input type="checkbox" class="form-check-input" name="is_enabled" value="1"
-                    <?= !empty($group['is_enabled']) ? 'checked' : '' ?>> <?= $t('balancer_enabled') ?></label>
-                <label class="col-12 col-md-6"><?= $t('xray_strategy') ?>
-                    <select class="form-select" name="strategy">
-                        <?php foreach (['leastPing', 'leastLoad'] as $strategy): ?>
-                            <option <?= $options['strategy'] === $strategy ? 'selected' : '' ?>><?= $strategy ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
-                <label class="col-12 col-md-6"><?= $t('xray_fallback') ?>
-                    <?php $fallbackMode = empty($options['fallback_member']) ? $options['fallback'] : 'specified'; ?>
-                    <select class="form-select" name="fallback" data-vpn-fallback-mode>
-                        <?php foreach (['block', 'first'] as $fallback): ?>
-                            <option value="<?= $fallback ?>" <?= $fallbackMode === $fallback ? 'selected' : '' ?>><?= $t('xray_' . $fallback) ?></option>
-                        <?php endforeach; ?>
-                        <option value="specified" <?= $fallbackMode === 'specified' ? 'selected' : '' ?>><?= $t('balancer_fallback_member') ?></option>
-                    </select>
-                </label>
-                <label class="col-12 col-md-6" data-vpn-fallback-member><?= $t('balancer_fallback_member') ?>
-                    <input class="form-control" name="fallback_member" maxlength="24" placeholder="server:12"
-                           value="<?= htmlSC($options['fallback_member'] ?? '') ?>">
-                    <span class="form-text"><?= $t('balancer_fallback_help') ?></span>
-                </label>
-                <label class="col-12"><?= $t('xray_probe_url') ?>
-                    <input class="form-control" name="probe_url" type="url" required maxlength="512" value="<?= htmlSC($options['probe_url']) ?>">
-                </label>
-                <p class="form-text mb-0"><?= $t('balancer_strategy_help') ?></p>
-                <?php foreach (['interval' => [10, 300, 30], 'timeout' => [1, 15, 5], 'sampling' => [1, 10, 3],
-                    'expected' => [1, 50, 1], 'max_rtt' => [0, 30000, 0], 'tolerance_percent' => [0, 100, 34]] as $key => [$min, $max, $default]): ?>
-                    <label class="col-6 col-md-4"><?= $t(in_array($key, ['interval', 'timeout'], true) ? 'xray_' . $key : 'balancer_' . $key) ?>
-                        <input class="form-control" name="<?= $key ?>" type="number" min="<?= $min ?>" max="<?= $max ?>" required
-                               value="<?= (int)($options[$key] ?? $default) ?>">
-                    </label>
+        <?php if ($groups === []): ?>
+            <p class="fb-balancer-empty small"><?= $t('balancer_empty_groups') ?></p>
+        <?php else: ?>
+            <div class="fb-balancer-group-list">
+                <?php foreach ($groups as $item):
+                    $current = (int)$item['id'] === $id;
+                    $enabled = !empty($item['is_enabled']);
+                ?>
+                    <a class="fb-balancer-group<?= $current ? ' is-current' : '' ?>" href="<?= htmlSC($base . '/' . (int)$item['id']) ?>"
+                        <?= $current ? 'aria-current="page"' : '' ?>>
+                        <span class="fb-balancer-group-icon" aria-hidden="true">
+                            <?php if ($item['icon'] !== ''): ?><?= htmlSC($item['icon']) ?><?php else: ?><i class="ci-sliders" aria-hidden="true"></i><?php endif; ?>
+                        </span>
+                        <span class="fw-semibold fb-balancer-wrap"><?= htmlSC($item['name']) ?></span>
+                        <span class="fb-balancer-status<?= $enabled ? ' is-enabled' : '' ?>">
+                            <?= $t($enabled ? 'balancer_enabled' : 'balancer_disabled') ?>
+                        </span>
+                    </a>
                 <?php endforeach; ?>
-                <fieldset class="col-12" data-vpn-balancer-members>
-                    <legend class="fs-6"><?= $t('balancer_members') ?></legend>
-                    <div class="input-group">
-                        <select class="form-select" data-vpn-member-choice aria-label="<?= $t('balancer_members') ?>">
-                            <?php foreach ($choices as $kind => $rows): ?>
-                                <optgroup label="<?= $t('balancer_kind_' . $kind) ?>">
-                                    <?php foreach ($rows as $item): ?>
-                                        <option value="<?= $kind . ':' . (int)$item['id'] ?>"><?= htmlSC($item['name'] . ' #' . $item['id']) ?></option>
-                                    <?php endforeach; ?>
-                                </optgroup>
-                            <?php endforeach; ?>
-                        </select>
-                        <button class="btn btn-outline-secondary" type="button" data-vpn-member-add><?= $t('balancer_add_member') ?></button>
-                    </div>
-                    <label class="d-block mt-2"><?= $t('balancer_order') ?>
-                        <textarea class="form-control font-monospace" name="members" maxlength="16000" rows="5"
-                                  aria-describedby="vpn-balancer-order-help"><?= htmlSC(implode("\n", $memberLines)) ?></textarea>
-                    </label>
-                    <div class="btn-group mt-2">
-                        <button class="btn btn-outline-secondary" type="button" data-vpn-member-move="-1" aria-label="<?= $t('balancer_up') ?>">↑</button>
-                        <button class="btn btn-outline-secondary" type="button" data-vpn-member-move="1" aria-label="<?= $t('balancer_down') ?>">↓</button>
-                    </div>
-                    <p class="form-text" id="vpn-balancer-order-help"><?= $t('balancer_members_help') ?></p>
-                </fieldset>
-                <fieldset class="col-12">
-                    <legend class="fs-6"><?= $t('tab_plans') ?></legend>
-                    <div class="d-flex flex-wrap gap-3">
-                        <?php foreach ($plans as $plan): ?>
-                            <label><input class="form-check-input" type="checkbox" name="plans[]" value="<?= (int)$plan['id'] ?>"
-                                <?= in_array((int)$plan['id'], $selectedPlans, true) ? 'checked' : '' ?>> <?= htmlSC($plan['name']) ?></label>
-                        <?php endforeach; ?>
-                    </div>
-                </fieldset>
-                <div class="col-12">
-                    <button class="btn btn-primary" type="submit" name="action" value="save"><?= $t('save') ?></button>
-                </div>
-            </div>
-        </form>
-        <?php if ($id): ?>
-            <div class="d-flex flex-wrap gap-2 mt-3">
-                <form method="post" action="<?= htmlSC($url) ?>">
-                    <?= get_csrf_field() ?>
-                    <button class="btn btn-outline-secondary" type="submit" name="action" value="copy"><?= $t('balancer_copy') ?></button>
-                </form>
-                <details>
-                    <summary class="btn btn-outline-danger"><?= $t('balancer_delete') ?></summary>
-                    <form method="post" class="mt-2" action="<?= htmlSC($url) ?>">
-                        <?= get_csrf_field() ?>
-                        <button class="btn btn-danger" type="submit" name="action" value="delete"><?= $t('balancer_confirm_delete') ?></button>
-                    </form>
-                </details>
             </div>
         <?php endif; ?>
-    </section>
+    </aside>
+
+    <div class="fb-balancer-editor">
+        <form id="vpn-balancer-form" method="post" action="<?= htmlSC($url) ?>" data-vpn-balancer-form>
+            <?= get_csrf_field() ?>
+            <section class="fb-card fb-balancer-card" aria-labelledby="vpn-balancer-editor-title">
+                <div class="fb-balancer-heading">
+                    <h2 class="h5 mb-0 fb-balancer-wrap" id="vpn-balancer-editor-title"><?= $id ? htmlSC($group['name']) : $t('balancer_add') ?></h2>
+                    <label class="fb-balancer-switch">
+                        <input type="checkbox" class="visually-hidden" role="switch" name="is_enabled" value="1"
+                               <?= !empty($group['is_enabled']) ? 'checked' : '' ?>>
+                        <span class="fb-balancer-switch-track" aria-hidden="true"></span>
+                        <span><?= $t('balancer_enable_group') ?></span>
+                    </label>
+                </div>
+                <div class="fb-balancer-fields fb-balancer-identity-fields">
+                    <label class="fb-balancer-field fb-balancer-name-field">
+                        <span class="form-label"><?= $t('balancer_name') ?></span>
+                        <input class="form-control" name="name" maxlength="120" required
+                               placeholder="<?= $t('balancer_name_example') ?>" value="<?= htmlSC($group['name'] ?? '') ?>">
+                    </label>
+                    <label class="fb-balancer-field">
+                        <span class="form-label"><?= $t('balancer_icon') ?></span>
+                        <input class="form-control" name="icon" maxlength="16" placeholder="🌍" value="<?= htmlSC($group['icon'] ?? '') ?>">
+                    </label>
+                    <label class="fb-balancer-field">
+                        <span class="form-label"><?= $t('balancer_group_position') ?></span>
+                        <input class="form-control" name="sort_order" type="number" min="0" max="10000"
+                               title="<?= $t('balancer_position_help') ?>" value="<?= (int)($group['sort_order'] ?? 0) ?>">
+                    </label>
+                </div>
+            </section>
+
+            <section class="fb-card fb-balancer-card" data-vpn-balancer-members aria-labelledby="vpn-balancer-members-title">
+                <div class="fb-balancer-heading">
+                    <h2 class="h6 mb-0" id="vpn-balancer-members-title"><?= $t('balancer_members') ?></h2>
+                    <span class="fb-balancer-count" data-vpn-member-count hidden aria-live="polite"></span>
+                </div>
+                <div class="fb-balancer-add" data-vpn-member-tools hidden>
+                    <select class="form-select" data-vpn-member-choice aria-label="<?= $t('balancer_choose_member') ?>">
+                        <option value=""><?= $t('balancer_choose_member') ?></option>
+                        <?php foreach ($choices as $kind => $rows): ?>
+                            <?php if ($rows === []) { continue; } ?>
+                            <optgroup label="<?= $t('balancer_kind_' . $kind) ?>">
+                                <?php foreach ($rows as $item): ?>
+                                    <option value="<?= htmlSC($kind . ':' . (int)$item['id']) ?>" data-name="<?= htmlSC($item['name']) ?>"
+                                            <?php if (isset($item['source_type'])): ?>data-kind="<?= htmlSC(
+                                                \Fireball\VpnManagerV2\Support\LocalizedValue::externalSourceType($item['source_type'])
+                                                . ' · #' . (int)$item['id']
+                                            ) ?>"<?php endif; ?>><?= htmlSC($item['name'] . ' #' . $item['id']) ?></option>
+                                <?php endforeach; ?>
+                            </optgroup>
+                        <?php endforeach; ?>
+                    </select>
+                    <button class="btn btn-outline-primary fb-balancer-button" type="button" data-vpn-member-add disabled>
+                        <i class="ci-plus" aria-hidden="true"></i><?= $t('balancer_add_member') ?>
+                    </button>
+                </div>
+                <ol class="fb-balancer-members" data-vpn-member-list hidden>
+                    <?php foreach ($members as $index => $member) { $renderMember($member, $index + 1); } ?>
+                </ol>
+                <p class="fb-balancer-empty" data-vpn-member-empty hidden><?= $t('balancer_empty_members') ?></p>
+                <template data-vpn-member-template><?php $renderMember(['key' => '', 'cost' => '', 'name' => '', 'kind' => '']); ?></template>
+                <label class="fb-balancer-field" data-vpn-member-raw>
+                    <span class="form-label"><?= $t('balancer_order') ?></span>
+                    <textarea class="form-control font-monospace" name="members" maxlength="16000" rows="4" placeholder="server:12&#10;source:4:2"
+                              aria-describedby="vpn-balancer-raw-help"><?= htmlSC(implode("\n", $memberLines)) ?></textarea>
+                    <span class="form-text" id="vpn-balancer-raw-help"><?= $t('balancer_members_help') ?></span>
+                </label>
+            </section>
+
+            <section class="fb-card fb-balancer-card" aria-labelledby="vpn-balancer-policy-title">
+                <div class="fb-balancer-heading">
+                    <h2 class="h6 mb-0" id="vpn-balancer-policy-title"><?= $t('balancer_policy') ?></h2>
+                </div>
+                <div class="fb-balancer-fields">
+                    <label class="fb-balancer-field">
+                        <span class="form-label"><?= $t('xray_strategy') ?></span>
+                        <select class="form-select" name="strategy" data-vpn-balancer-strategy>
+                            <?php foreach (['leastPing', 'leastLoad'] as $strategy): ?>
+                                <option <?= $options['strategy'] === $strategy ? 'selected' : '' ?>><?= $strategy ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label class="fb-balancer-field">
+                        <span class="form-label"><?= $t('xray_fallback') ?></span>
+                        <select class="form-select" name="fallback" data-vpn-fallback-mode>
+                            <?php foreach (['block', 'first'] as $fallback): ?>
+                                <option value="<?= $fallback ?>" <?= $fallbackMode === $fallback ? 'selected' : '' ?>><?= $t('xray_' . $fallback) ?></option>
+                            <?php endforeach; ?>
+                            <option value="specified" <?= $fallbackMode === 'specified' ? 'selected' : '' ?>><?= $t('balancer_fallback_member') ?></option>
+                        </select>
+                    </label>
+                    <label class="fb-balancer-field fb-balancer-wide" data-vpn-fallback-wrap>
+                        <span class="form-label"><?= $t('balancer_fallback_member') ?></span>
+                        <input class="form-control" name="fallback_member" maxlength="24" placeholder="source:4"
+                               data-vpn-fallback-raw value="<?= htmlSC($fallbackMember) ?>">
+                        <select class="form-select" data-vpn-fallback-choice data-current="<?= htmlSC($fallbackMember) ?>" hidden disabled>
+                            <option value=""><?= $t('balancer_choose_member') ?></option>
+                        </select>
+                    </label>
+                    <label class="fb-balancer-field">
+                        <span class="form-label"><?= $t('xray_probe_url') ?></span>
+                        <input class="form-control" name="probe_url" type="url" required maxlength="512"
+                               placeholder="https://www.google.com/generate_204" value="<?= htmlSC($options['probe_url']) ?>">
+                    </label>
+                    <label class="fb-balancer-field">
+                        <span class="form-label"><?= $t('xray_interval') ?></span>
+                        <input class="form-control" name="interval" type="number" min="10" max="300" required value="<?= (int)$options['interval'] ?>">
+                    </label>
+                </div>
+                <div class="fb-balancer-advanced" data-vpn-balancer-advanced>
+                    <p class="form-text mt-0"><?= $t('balancer_strategy_help') ?></p>
+                    <div class="fb-balancer-fields fb-balancer-metric-fields">
+                        <?php foreach (['timeout' => [1, 15, 5], 'sampling' => [1, 10, 3], 'expected' => [1, 50, 1],
+                            'max_rtt' => [0, 30000, 0], 'tolerance_percent' => [0, 100, 34]] as $key => [$min, $max, $default]): ?>
+                            <label class="fb-balancer-field">
+                                <span class="form-label"><?= $t($key === 'timeout' ? 'xray_timeout' : 'balancer_' . $key) ?></span>
+                                <input class="form-control" name="<?= $key ?>" type="number" min="<?= $min ?>" max="<?= $max ?>" required
+                                       value="<?= (int)($options[$key] ?? $default) ?>">
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </section>
+
+            <section class="fb-card fb-balancer-card" aria-labelledby="vpn-balancer-plans-title">
+                <div class="fb-balancer-heading">
+                    <h2 class="h6 mb-0" id="vpn-balancer-plans-title"><?= $t('tab_plans') ?></h2>
+                </div>
+                <?php if ($plans === []): ?>
+                    <p class="fb-balancer-empty"><?= $t('balancer_empty_plans') ?></p>
+                <?php else: ?>
+                    <div class="fb-balancer-plans">
+                        <?php foreach ($plans as $plan): ?>
+                            <label class="fb-balancer-plan">
+                                <input class="form-check-input" type="checkbox" name="plans[]" value="<?= (int)$plan['id'] ?>"
+                                       <?= in_array((int)$plan['id'], $selectedPlans, true) ? 'checked' : '' ?>>
+                                <span class="fb-balancer-wrap"><?= htmlSC($plan['name']) ?></span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </section>
+        </form>
+
+        <div class="fb-balancer-footer">
+            <?php if ($id): ?>
+                <div class="fb-balancer-secondary-actions">
+                    <form method="post" action="<?= htmlSC($url) ?>">
+                        <?= get_csrf_field() ?>
+                        <button class="btn btn-outline-secondary fb-balancer-button" type="submit" name="action" value="copy">
+                            <i class="ci-copy" aria-hidden="true"></i><?= $t('balancer_copy') ?>
+                        </button>
+                    </form>
+                    <details class="fb-balancer-delete">
+                        <summary class="btn btn-outline-danger fb-balancer-button">
+                            <i class="ci-trash" aria-hidden="true"></i><?= $t('balancer_delete') ?>
+                        </summary>
+                        <form method="post" action="<?= htmlSC($url) ?>" class="fb-balancer-delete-confirm">
+                            <?= get_csrf_field() ?>
+                            <button class="btn btn-danger fb-balancer-button" type="submit" name="action" value="delete"><?= $t('balancer_confirm_delete') ?></button>
+                        </form>
+                    </details>
+                </div>
+            <?php endif; ?>
+            <button class="btn btn-primary fb-balancer-button fb-balancer-save" type="submit" form="vpn-balancer-form" name="action" value="save">
+                <i class="ci-save" aria-hidden="true"></i><?= $t('save') ?>
+            </button>
+        </div>
+    </div>
+</div>
 </div>
 <?= view()->renderPartial('admin/shell_close') ?>

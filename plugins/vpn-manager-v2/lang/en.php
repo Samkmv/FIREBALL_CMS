@@ -1,6 +1,21 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_name_example' => 'For example, Europe',
+    'vpn_manager_v2_balancer_groups' => 'Groups',
+    'vpn_manager_v2_balancer_empty_groups' => 'No balancer groups yet.',
+    'vpn_manager_v2_balancer_group_position' => 'Group position',
+    'vpn_manager_v2_balancer_position_help' => 'A lower number moves the group up the list.',
+    'vpn_manager_v2_balancer_enable_group' => 'Enable group',
+    'vpn_manager_v2_balancer_choose_member' => 'Choose a connection',
+    'vpn_manager_v2_balancer_empty_members' => 'This group has no connections yet.',
+    'vpn_manager_v2_balancer_missing_member' => 'Source unavailable',
+    'vpn_manager_v2_balancer_member_cost' => 'Cost',
+    'vpn_manager_v2_balancer_cost_help' => 'A lower cost gives higher priority.',
+    'vpn_manager_v2_balancer_member_actions' => 'Connection actions',
+    'vpn_manager_v2_balancer_remove_member' => 'Remove from group',
+    'vpn_manager_v2_balancer_policy' => 'Balancing and checks',
+    'vpn_manager_v2_balancer_empty_plans' => 'No plans available to assign.',
     'vpn_manager_v2_overview_migration_apply' => 'Apply VPN migrations 027–029',
     'vpn_manager_v2_overview_migration_help' => 'Adds fields and tables for presets, balancers and external subscription diagnostics.',
     'vpn_manager_v2_overview_migration_applied' => 'VPN migrations 027–029 applied. The schema is ready.',
