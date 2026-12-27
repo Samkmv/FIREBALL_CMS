@@ -37,6 +37,8 @@ $router->get('/admin/plugins/vpn-manager-v2/online/data', [OnlineController::cla
 $router->get('/admin/plugins/vpn-manager-v2', static function (): string {
     return (new OverviewController())->index();
 })->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/schema/apply', [OverviewController::class, 'applyMigrations'])
+    ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/servers', [ServerController::class, 'index'])
     ->middleware(['auth', 'admin']);

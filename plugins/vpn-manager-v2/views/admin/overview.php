@@ -1,6 +1,8 @@
 <?php
 
 use Fireball\VpnManagerV2\Support\ProvisioningStatus;
+use Fireball\VpnManagerV2\Support\Permissions;
+use Fireball\VpnManagerV2\Services\VpnV2SchemaUpgradeService;
 
 $migrationStatus = is_array($migrationStatus ?? null) ? $migrationStatus : [];
 $expectedTables = is_array($migrationStatus['expected_tables'] ?? null) ? $migrationStatus['expected_tables'] : [];
@@ -16,8 +18,14 @@ $overviewData = is_array($overview['data'] ?? null) ? $overview['data'] : [];
 $requiredColumns = is_array($overviewSchema['required_columns'] ?? null) ? $overviewSchema['required_columns'] : [];
 $presentColumns = is_array($overviewSchema['present_columns'] ?? null) ? $overviewSchema['present_columns'] : [];
 $missingColumns = is_array($overviewSchema['missing_columns'] ?? null) ? $overviewSchema['missing_columns'] : [];
+$missingSchemaTables = is_array($overviewSchema['missing_tables'] ?? null) ? $overviewSchema['missing_tables'] : [];
 $pendingMigrations = is_array($overviewMigrations['pending'] ?? null) ? $overviewMigrations['pending'] : [];
 $diagnosticsAvailable = !empty($overview['available']);
+$canApplyMigrations = $diagnosticsAvailable && $missingTables === []
+    && array_diff($pendingMigrations, VpnV2SchemaUpgradeService::ADDITIVE_MIGRATIONS) === []
+    && ($pendingMigrations !== [] || array_intersect($missingSchemaTables, ['vpn_v2_balancer_groups', 'vpn_v2_balancer_group_plans'])
+        || array_intersect($missingColumns, ['vpn_v2_external_sources.preset_id', 'vpn_v2_external_sources.diagnostics_json']))
+    && Permissions::allows(Permissions::MANAGE_SETTINGS);
 $isReady = !empty($migrationStatus['is_ready']) && !empty($overview['is_ready']);
 $metric = static fn(mixed $value): string => $value === null ? '—' : (string)(int)$value;
 $t = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key));
@@ -201,12 +209,19 @@ $actions .= '<a class="btn btn-primary d-inline-flex align-items-center gap-2" h
             <div class="col-6 col-xl-3"><div class="bg-body-tertiary rounded-4 p-3 h-100"><div class="small text-body-secondary"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_jobs')) ?></div><div class="h4 mb-0 mt-2"><?= (int)($overview['jobs_count'] ?? 0) ?></div><div class="small text-body-secondary mt-1"><?= htmlSC(ProvisioningStatus::label((string)($overview['plugin_status'] ?? ''))) ?></div></div></div>
         </div>
 
-        <?php if (!$diagnosticsAvailable || $pendingMigrations !== [] || $missingColumns !== [] || $missingTables !== []): ?>
+        <?php if (!$diagnosticsAvailable || $pendingMigrations !== [] || $missingColumns !== [] || $missingSchemaTables !== [] || $missingTables !== []): ?>
             <div class="alert alert-warning rounded-4">
                 <div class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_diagnostics_warning')) ?></div>
                 <?php if ($pendingMigrations !== []): ?><div class="small mt-2"><strong><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_pending')) ?>:</strong> <?= htmlSC(implode(', ', $pendingMigrations)) ?></div><?php endif; ?>
                 <?php if ($missingColumns !== []): ?><div class="small mt-1"><strong><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_missing_columns')) ?>:</strong> <?= htmlSC(implode(', ', $missingColumns)) ?></div><?php endif; ?>
-                <?php if ($missingTables !== []): ?><div class="small mt-1"><strong><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_missing_tables')) ?>:</strong> <?= htmlSC(implode(', ', $missingTables)) ?></div><?php endif; ?>
+                <?php if ($missingSchemaTables !== [] || $missingTables !== []): ?><div class="small mt-1"><strong><?= $t('missing_tables') ?>:</strong> <?= htmlSC(implode(', ', array_unique([...$missingTables, ...$missingSchemaTables]))) ?></div><?php endif; ?>
+                <?php if ($canApplyMigrations): ?>
+                    <form class="mt-3" method="post" action="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/schema/apply')) ?>">
+                        <?= get_csrf_field() ?>
+                        <button class="btn btn-warning" type="submit"><?= $t('overview_migration_apply') ?></button>
+                        <p class="form-text mb-0"><?= $t('overview_migration_help') ?></p>
+                    </form>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
 

@@ -3,12 +3,29 @@
 namespace Fireball\VpnManagerV2\Services;
 
 use App\Services\SqlFileRunner;
+use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Repositories\MigrationStatusRepository;
 use Fireball\VpnManagerV2\Support\Uuid;
 
 final class VpnV2SchemaUpgradeService
 {
+    public const ADDITIVE_MIGRATIONS = [
+        '027_add_preset_external_sources.sql',
+        '028_add_xray_balancer_groups.sql',
+        '029_add_external_source_diagnostics.sql',
+    ];
+
     public function ensureCurrent(): void
+    {
+        $this->upgrade(false);
+    }
+
+    public function applyAdditiveMigrations(): void
+    {
+        $this->upgrade(true);
+    }
+
+    private function upgrade(bool $additiveOnly): void
     {
         $root = dirname(__DIR__, 2) . '/migrations';
         $files = glob($root . '/*.sql') ?: [];
@@ -19,7 +36,7 @@ final class VpnV2SchemaUpgradeService
         $repository = new MigrationStatusRepository();
         $applied = $this->appliedMigrations();
         $schemaRepairRequired = $repository->missingTables() !== [];
-        if (!$schemaRepairRequired && $this->pendingMigrations($files, $applied) === []) {
+        if (!$additiveOnly && !$schemaRepairRequired && $this->pendingMigrations($files, $applied) === []) {
             $this->syncVersion();
             return;
         }
@@ -32,14 +49,19 @@ final class VpnV2SchemaUpgradeService
             $applied = $this->appliedMigrations();
             $pending = $this->pendingMigrations($files, $applied);
             $schemaRepairRequired = $repository->missingTables() !== [];
-            if (!$schemaRepairRequired && $pending === []) {
+            if ($additiveOnly && ($schemaRepairRequired || array_diff(array_map('basename', $pending), self::ADDITIVE_MIGRATIONS) !== [])) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_migration_prerequisites'));
+            }
+            if (!$additiveOnly && !$schemaRepairRequired && $pending === []) {
                 $this->syncVersion();
                 return;
             }
 
             // Every migration is repeat-safe. Replaying the complete chain creates
             // only missing tables and upgrades a restored table to the current shape.
-            $migrations = $schemaRepairRequired ? $files : $pending;
+            $migrations = $additiveOnly ? array_values(array_filter(
+                $files, static fn(string $file): bool => in_array(basename($file), self::ADDITIVE_MIGRATIONS, true)
+            )) : ($schemaRepairRequired ? $files : $pending);
             $runner = new SqlFileRunner();
             foreach ($migrations as $file) {
                 $migration = basename($file);

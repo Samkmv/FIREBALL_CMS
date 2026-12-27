@@ -69,7 +69,12 @@ final class BalancerGroupService
         if ($name === '') {
             $this->invalid();
         }
-        $checked = XrayAutoSettings::normalize(array_intersect_key($input, array_flip(self::OPTIONS)), true);
+        $explicitFallback = ($input['fallback'] ?? '') === 'specified';
+        $rawOptions = array_intersect_key($input, array_flip(self::OPTIONS));
+        if ($explicitFallback) {
+            $rawOptions['fallback'] = 'block';
+        }
+        $checked = XrayAutoSettings::normalize($rawOptions, true);
         $options = array_intersect_key($checked, array_flip(self::OPTIONS));
         if ($options['strategy'] === 'leastLoad') {
             $options += [
@@ -81,9 +86,9 @@ final class BalancerGroupService
         }
         $members = $this->members($input['members'] ?? '');
         $fallback = $input['fallback_member'] ?? '';
-        if ($fallback !== '') {
+        if ($explicitFallback) {
             $keys = array_map(static fn(array $member): string => $member['kind'] . ':' . $member['id'], $members);
-            if ($options['fallback'] !== 'block' || !in_array($fallback, $keys, true)) {
+            if (!in_array($fallback, $keys, true)) {
                 $this->invalid();
             }
             $options['fallback_member'] = $fallback;

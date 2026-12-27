@@ -84,6 +84,8 @@ $tables = [
     'vpn_v2_plan_nodes',
     'vpn_v2_server_presets',
     'vpn_v2_server_preset_nodes',
+    'vpn_v2_balancer_groups',
+    'vpn_v2_balancer_group_plans',
     'vpn_v2_subscriptions',
     'vpn_v2_subscription_nodes',
     'vpn_v2_subscription_items',
@@ -113,6 +115,7 @@ $columns = [
     'vpn_v2_external_sources.encrypted_snapshot',
     'vpn_v2_external_sources.plan_id',
     'vpn_v2_external_sources.preset_id',
+    'vpn_v2_external_sources.diagnostics_json',
     'vpn_v2_plans.deleted_at',
     'vpn_v2_notifications.occurrence_key',
 ];

@@ -1483,8 +1483,19 @@
         });
     }
 
+    function setupBalancerFallback(select) {
+        var editor = select.form.querySelector('[data-vpn-fallback-member]');
+        function refresh() {
+            editor.hidden = select.value !== 'specified';
+            editor.querySelector('input').required = !editor.hidden;
+        }
+        select.addEventListener('change', refresh);
+        refresh();
+    }
+
     ready(function () {
         document.querySelectorAll('[data-vpn-balancer-members]').forEach(setupBalancerMembers);
+        document.querySelectorAll('[data-vpn-fallback-mode]').forEach(setupBalancerFallback);
         document.querySelectorAll('[data-vpn-v2-plan-nodes]').forEach(setupPlanNodes);
         document.querySelectorAll('[data-vpn-v2-connection-order]').forEach(setupConnectionOrder);
         setupProfileCopy();

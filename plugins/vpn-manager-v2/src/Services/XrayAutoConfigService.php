@@ -120,14 +120,14 @@ final class XrayAutoConfigService
                 $uri, self::NODE_PREFIX . ($count + 1), $requiresIp, $seen, !empty($settings['extended_transports'])
             );
             if (is_array($outbound)) {
+                if (!$requiresIp && $fallback === self::BLOCK && in_array($uri, $settings['fallback_uris'] ?? [], true)) {
+                    $outbound['tag'] = $fallback = 'vpn-reserve';
+                }
                 $outbounds[] = $outbound;
-                if (isset($weights[$uri])) {
+                if ($outbound['tag'] !== 'vpn-reserve' && isset($weights[$uri])) {
                     $costs[] = ['match' => '^' . $outbound['tag'] . '$', 'value' => $weights[$uri], 'regexp' => true];
                 }
                 $count++;
-                if ($fallback === self::BLOCK && in_array($uri, $settings['fallback_uris'] ?? [], true)) {
-                    $fallback = $outbound['tag'];
-                }
             }
         }
         $profile = [
@@ -152,7 +152,7 @@ final class XrayAutoConfigService
         $strategy = ['type' => $settings['strategy']];
         if ($leastLoad) {
             $strategy['settings'] = [
-                'expected' => min($settings['expected'] ?? 1, $count),
+                'expected' => min($settings['expected'] ?? 1, max(1, $count - (int)($fallback !== self::BLOCK))),
                 'tolerance' => ($settings['tolerance_percent'] ?? 34) / 100,
             ];
             if (!empty($settings['max_rtt'])) {

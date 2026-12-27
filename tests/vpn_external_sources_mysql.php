@@ -64,8 +64,18 @@ try {
     $pdo->exec('CREATE TABLE users (id INT UNSIGNED PRIMARY KEY, name TEXT, email TEXT) ENGINE=InnoDB');
     $pdo->exec('INSERT INTO users (id) VALUES (1)');
     $migrations = $project . '/plugins/vpn-manager-v2/migrations/';
+    $pdo->exec('CREATE TABLE plugin_migrations (id INT AUTO_INCREMENT PRIMARY KEY, plugin_slug VARCHAR(191),
+        migration VARCHAR(255), executed_at DATETIME, UNIQUE (plugin_slug, migration)) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE plugins (slug VARCHAR(191) PRIMARY KEY, version VARCHAR(30), updated_at DATETIME) ENGINE=InnoDB');
+    $pdo->exec("INSERT INTO plugins VALUES ('vpn-manager-v2', '4.0.0-dev.11', NOW())");
+    $pending = \Fireball\VpnManagerV2\Services\VpnV2SchemaUpgradeService::ADDITIVE_MIGRATIONS;
     foreach (glob($migrations . '*.sql') as $file) {
+        if (in_array(basename($file), $pending, true)) {
+            continue;
+        }
         (new SqlFileRunner())->executeDatabase((string)file_get_contents($file));
+        db()->query('INSERT INTO plugin_migrations (plugin_slug, migration, executed_at) VALUES (?, ?, NOW())',
+            ['vpn-manager-v2', basename($file)]);
     }
 
     $pdo->exec("INSERT INTO vpn_v2_server_presets (id, name, created_at, updated_at) VALUES (9, 'Fixture', NOW(), NOW())");
@@ -79,6 +89,25 @@ try {
             throw new RuntimeException($message);
         }
     };
+    $upgrade = new \Fireball\VpnManagerV2\Services\VpnV2SchemaUpgradeService();
+    $check((int)db()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'vpn_v2_external_sources' AND COLUMN_NAME = 'preset_id'")->getColumn() === 0,
+        'Fixture starts with the reported missing preset_id.');
+    $apply = static fn() => \App\Services\SchemaMigration::run($upgrade->applyAdditiveMigrations(...));
+    try {
+        db()->query("DELETE FROM plugin_migrations WHERE migration = '026_add_panel_backup_schedules.sql'");
+        $apply();
+        throw new LogicException('A historical migration should require the normal update path.');
+    } catch (\Fireball\VpnManagerV2\Exceptions\ValidationException) {
+        db()->query("INSERT INTO plugin_migrations (plugin_slug, migration, executed_at)
+            VALUES ('vpn-manager-v2', '026_add_panel_backup_schedules.sql', NOW())");
+    }
+    $apply();
+    $apply();
+    $row = db()->query('SELECT subscription_token, plan_id, revision FROM vpn_v2_subscriptions WHERE id = 12')->getOne();
+    $check((int)db()->query('SELECT COUNT(*) FROM plugin_migrations')->getColumn() === count(glob($migrations . '*.sql'))
+        && $row['subscription_token'] === 'fixture-token' && (int)$row['plan_id'] === 9 && (int)$row['revision'] === 1,
+        'Applying pending migrations twice preserves client tokens, plans and revisions.');
     $revision = static fn(): int => (int)db()->query('SELECT revision FROM vpn_v2_subscriptions WHERE id = 12')->getColumn();
     $uri = 'vless://11111111-2222-4333-8444-555555555555@example.test:443?security=tls&type=tcp#Paris • France';
     $url = 'https://example.test/fixture';
@@ -157,9 +186,7 @@ try {
     $groupSettings = ['is_enabled' => '1', 'plans' => [9], 'members' => 'source:' . $inherited];
     $groups->change(0, 'save', ['name' => 'Group A'] + $groupSettings);
     $groups->change(0, 'save', ['name' => 'Group B'] + $groupSettings);
-    foreach (glob($migrations . '02[89]_*.sql') as $file) {
-        (new SqlFileRunner())->executeDatabase((string)file_get_contents($file));
-    }
+    $apply();
     $vpnSettings = ['xray_auto' => ['enabled' => true, 'groups_enabled' => true]];
     cache()->set('vpn-v2:settings:v1', $vpnSettings, 300);
     $endpoint = new \Fireball\VpnManagerV2\Services\VpnSubscriptionEndpointService();

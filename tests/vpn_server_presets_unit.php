@@ -392,10 +392,11 @@ $groupRepo = new BalancerGroupRepository();
 $groupInput = [
     'name' => 'Europe Auto', 'icon' => '●', 'is_enabled' => '1', 'plans' => [$a], 'strategy' => 'leastLoad',
     'members' => 'source:' . $providerSource . "\nsource:" . $localSource . ':2',
-    'fallback_member' => 'source:' . $localSource,
     'sampling' => '4', 'max_rtt' => '500', 'tolerance_percent' => '25',
 ];
-$groupA = $groupService->change(0, 'save', $groupInput + ['sort_order' => 20]);
+$groupA = $groupService->change(0, 'save', $groupInput + [
+    'sort_order' => 20, 'fallback' => 'specified', 'fallback_member' => 'source:' . $localSource,
+]);
 $groupB = $groupService->change(0, 'save', array_replace($groupInput, ['name' => 'Backup', 'sort_order' => 10]));
 $groupCopy = $groupService->change($groupA, 'copy', []);
 $check((int)$groupRepo->find($groupCopy)['is_enabled'] === 0 && $groupRepo->plans($groupCopy) === []
@@ -411,7 +412,8 @@ $check(count($result) === 2 && $result[0]['remarks'] === '● Backup'
     && array_column($result[0]['outbounds'], 'protocol') === ['blackhole', 'vless', 'dns']
     && $result[0]['outbounds'][1]['settings']['vnext'][0]['port'] === 8443
     && $result[0]['routing']['balancers'][0]['strategy']['settings']['costs'][0]['match'] === '^vpn-node-1$'
-    && $result[0]['routing']['balancers'][0]['fallbackTag'] === 'vpn-node-1'
+    && $result[1]['routing']['balancers'][0]['fallbackTag'] === 'vpn-reserve'
+    && $result[1]['routing']['balancers'][0]['selector'] === ['vpn-node-']
     && $result[0]['burstObservatory']['pingConfig']['sampling'] === 4,
     'Two independent groups contain only authorized sources and emit native leastLoad options.');
 $blocked = $profileService->profiles($sub, [], $xrayOptions, false, $dependencies, $builder);

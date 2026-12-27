@@ -50,13 +50,15 @@ $memberLines = array_map(static fn(array $member): string => $member['kind'] . '
                     </select>
                 </label>
                 <label class="col-12 col-md-6"><?= $t('xray_fallback') ?>
-                    <select class="form-select" name="fallback">
+                    <?php $fallbackMode = empty($options['fallback_member']) ? $options['fallback'] : 'specified'; ?>
+                    <select class="form-select" name="fallback" data-vpn-fallback-mode>
                         <?php foreach (['block', 'first'] as $fallback): ?>
-                            <option value="<?= $fallback ?>" <?= $options['fallback'] === $fallback ? 'selected' : '' ?>><?= $t('xray_' . $fallback) ?></option>
+                            <option value="<?= $fallback ?>" <?= $fallbackMode === $fallback ? 'selected' : '' ?>><?= $t('xray_' . $fallback) ?></option>
                         <?php endforeach; ?>
+                        <option value="specified" <?= $fallbackMode === 'specified' ? 'selected' : '' ?>><?= $t('balancer_fallback_member') ?></option>
                     </select>
                 </label>
-                <label class="col-12 col-md-6"><?= $t('balancer_fallback_member') ?>
+                <label class="col-12 col-md-6" data-vpn-fallback-member><?= $t('balancer_fallback_member') ?>
                     <input class="form-control" name="fallback_member" maxlength="24" placeholder="server:12"
                            value="<?= htmlSC($options['fallback_member'] ?? '') ?>">
                     <span class="form-text"><?= $t('balancer_fallback_help') ?></span>
