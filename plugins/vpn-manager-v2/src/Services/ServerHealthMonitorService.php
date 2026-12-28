@@ -35,13 +35,32 @@ final class ServerHealthMonitorService
             }
             $snapshot = $this->inspect($server, $repository->inbounds((int)$due['id']));
             $probeConfig = getenv('FIREBALL_VPN_HEALTH_PROBES');
-            $tunnel = (new VpnTunnelProbe())->check((int)$due['id'],
+            $probe = new VpnTunnelProbe();
+            $serverId = (int)$due['id'];
+            $snapshot['tunnel'] = $probe->check($serverId,
                 is_string($probeConfig) && strlen($probeConfig) <= 32768 ? json_decode($probeConfig, true, 12) : null);
-            $snapshot['tunnel'] = $tunnel;
+            $warpConfig = getenv('FIREBALL_VPN_WARP_PROBES');
+            $warp = $probe->checkWarp($serverId,
+                is_string($warpConfig) && strlen($warpConfig) <= 32768 ? json_decode($warpConfig, true, 12) : null);
+            $previous = json_decode((string)($due['snapshot_json'] ?? ''), true);
+            $warp['failures'] = $warp['state'] === 'failed' ? min(20, (int)($previous['warp']['failures'] ?? 0) + 1) : 0;
+            $snapshot['warp'] = $warp;
             $failures = $snapshot['state'] === 'healthy' ? 0 : min(20, (int)$due['consecutive_failures'] + 1);
             $base = max(60, min(86400, (int)($settings['server_check_interval_minutes'] ?? 10) * 60));
-            $repository->save((int)$due['id'], $snapshot, $failures, $this->retryDelay($base, $failures));
-            return ['checked' => 1, 'server_id' => (int)$due['id'], 'state' => $snapshot['state']];
+            $repository->save($serverId, $snapshot, $failures, $this->retryDelay($base, $failures));
+            if (!empty($settings['notify_critical_errors']) && $warp['failures'] === 2) {
+                try {
+                    \App\Services\NotificationService::createForAdmins([
+                        'title' => 'Cloudflare WARP',
+                        'message' => sprintf(\FireballPluginVpnManagerV2::t('vpn_manager_v2_warp_alert'), $serverId),
+                        'action_url' => '/admin/plugins/vpn-manager-v2/settings#server-health',
+                        'source' => 'vpn-manager-v2',
+                    ]);
+                } catch (\Throwable $exception) {
+                    error_log('VPN Manager WARP notification: ' . $exception::class);
+                }
+            }
+            return ['checked' => 1, 'server_id' => $serverId, 'state' => $snapshot['state'], 'warp' => $warp['state']];
         } finally {
             db()->query('SELECT RELEASE_LOCK(?)', [$lock]);
         }

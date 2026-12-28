@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS vpn_v2_routing_profiles (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name VARCHAR(120) NOT NULL,
+    configuration_json JSON NOT NULL,
+    revision INT UNSIGNED NOT NULL DEFAULT 1,
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

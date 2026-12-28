@@ -7,7 +7,7 @@ final class ServerHealthRepository
     public function nextDue(): ?array
     {
         $row = db()->query("SELECT s.id, COALESCE(h.consecutive_failures, 0) AS consecutive_failures,
-                h.last_success_at
+                h.last_success_at, h.snapshot_json
             FROM vpn_v2_servers s LEFT JOIN vpn_v2_server_health h ON h.server_id = s.id
             WHERE s.is_enabled = 1 AND s.maintenance_mode = 0
               AND (h.server_id IS NULL OR h.next_check_at <= NOW())
@@ -57,7 +57,8 @@ final class ServerHealthRepository
                 if (in_array($tunnel, ['verified', 'failed'], true)) {
                     $counts['tunnel_' . $tunnel]++;
                 }
-                $history[] = ['checked_at' => $check['checked_at'], 'state' => $check['state'], 'tunnel' => $tunnel];
+                $history[] = ['checked_at' => $check['checked_at'], 'state' => $check['state'], 'tunnel' => $tunnel,
+                    'warp' => $snapshot['warp']['state'] ?? 'unverified'];
             }
             $row['checks'] = $counts;
             $row['history'] = $history;

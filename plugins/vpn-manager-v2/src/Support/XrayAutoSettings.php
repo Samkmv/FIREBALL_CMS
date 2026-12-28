@@ -16,13 +16,16 @@ final class XrayAutoSettings
             'import_profiles' => false,
             'groups_enabled' => false,
             'extended_transports' => false,
+            'flat_vless' => false,
             'strategy' => 'leastPing',
             'interval' => 30,
+            'group_source_interval' => 300,
             'probe_url' => 'https://www.google.com/generate_204',
             'timeout' => 5,
             'fallback' => 'block',
             'servers' => [],
             'routing' => 'none',
+            'routing_profile_id' => 0,
             'manual_servers' => false,
         ];
     }
@@ -42,7 +45,7 @@ final class XrayAutoSettings
         }
         $data = array_replace($defaults, array_intersect_key($input, $defaults));
         foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles',
-            'groups_enabled', 'extended_transports'] as $key) {
+            'groups_enabled', 'extended_transports', 'flat_vless'] as $key) {
             $data[$key] = filter_var($data[$key], FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $invalid($key);
         }
         foreach (['strategy' => ['leastPing', 'leastLoad'], 'fallback' => ['block', 'first'], 'routing' => ['none', 'roscomvpn']] as $key => $options) {
@@ -50,7 +53,8 @@ final class XrayAutoSettings
                 $data[$key] = $invalid($key);
             }
         }
-        foreach (['interval' => [10, 300], 'timeout' => [1, 15]] as $key => [$min, $max]) {
+        foreach (['interval' => [10, 300], 'timeout' => [1, 15], 'group_source_interval' => [60, 86400],
+            'routing_profile_id' => [0, 4294967295]] as $key => [$min, $max]) {
             $number = filter_var($data[$key], FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
             $data[$key] = $number === false ? $invalid($key) : $number;
         }

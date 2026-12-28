@@ -78,6 +78,7 @@ namespace {
                 $owner = str_contains($sql, '(plan_id,') ? 'plan_id' : 'parent_subscription_id';
                 $id = ++$this->insertId;
                 $this->sources[$id] = ['id' => $id, 'plan_id' => null, 'parent_subscription_id' => null,
+                    'preset_id' => null, 'balancer_group_id' => null, 'sync_retry_at' => null, 'sync_failures' => 0,
                     $owner => (int)$params[0], 'source_type' => $params[1], 'name' => $params[2],
                     'encrypted_source' => $params[3], 'source_hash' => $params[4], 'source_preview' => $params[5],
                     'encrypted_snapshot' => $params[6], 'snapshot_hash' => $params[7], 'config_count' => $params[8],
@@ -96,14 +97,23 @@ namespace {
                 if (str_contains($sql, 'relation_key = ?')) $rows = array_values(array_filter($rows, static fn($row) => $row['relation_key'] === $params[1]));
                 if (str_contains($sql, 'is_enabled = 1')) $rows = array_values(array_filter($rows, static fn($row) => $row['is_enabled'] === 1));
                 if (str_contains($sql, "source_type = 'subscription_url'")) $rows = array_values(array_filter($rows, static fn($row) => $row['source_type'] === 'subscription_url'));
-                if (str_contains($sql, 'updated_at <= ?')) {
-                    $rows = array_values(array_filter($rows, static fn(array $row): bool => $row['updated_at'] <= $params[0]));
-                    if (str_contains($sql, 'parent_subscription_id IN (')) {
-                        $ids = array_slice($params, 1, intdiv(count($params) - 1, 2));
+                if (str_contains($sql, 'FROM vpn_v2_external_sources src')) {
+                    $rows = array_values(array_filter($rows, static fn(array $row): bool => $row['id'] > (int)$params[0]));
+                    $offset = 1;
+                    if (str_contains($sql, 'src.updated_at <= CASE')) {
+                        $offset = 4;
+                        $rows = array_values(array_filter($rows, static fn(array $row): bool =>
+                            $row['updated_at'] <= $params[2] && ($row['sync_retry_at'] === null || $row['sync_retry_at'] <= $params[1])));
+                    }
+                    if (preg_match('/src.parent_subscription_id IN [(]([?,]+)[)]/', $sql, $scope)) {
+                        $ids = array_slice($params, $offset, substr_count($scope[1], '?'));
                         $plans = array_column(array_intersect_key($this->subscriptions, array_fill_keys($ids, true)), 'plan_id');
                         $rows = array_values(array_filter($rows, static fn(array $row): bool =>
                             in_array($row['parent_subscription_id'], $ids, true) || in_array($row['plan_id'], $plans, true)));
                     }
+                    preg_match('/LIMIT (\d+)$/', $sql, $limit);
+                    $this->result = array_slice($rows, 0, (int)($limit[1] ?? 100));
+                    return $this;
                 }
                 if (str_contains($sql, 'encrypted_snapshot IS NOT NULL')) $rows = array_values(array_filter($rows, static fn($row) => !empty($row['encrypted_snapshot'])));
                 usort($rows, static fn($left, $right) => [$left['sort_order'], $left['id']] <=> [$right['sort_order'], $right['id']]);
@@ -117,7 +127,7 @@ namespace {
                 if (str_contains($sql, 'SET encrypted_snapshot')) {
                     $id = (int)$params[6]; if (isset($this->sources[$id])) $this->sources[$id] = array_replace($this->sources[$id], ['encrypted_snapshot' => $params[0], 'snapshot_hash' => $params[1], 'config_count' => $params[2], 'sync_status' => 'synced', 'last_sync_at' => $params[3], 'last_error' => null, 'updated_at' => $params[4], 'diagnostics_json' => $params[5]]);
                 } elseif (str_contains($sql, "SET sync_status = 'sync_error'")) {
-                    $id = (int)$params[2]; if (isset($this->sources[$id])) $this->sources[$id] = array_replace($this->sources[$id], ['sync_status' => 'sync_error', 'last_error' => $params[0], 'updated_at' => $params[1]]);
+                    $id = (int)$params[4]; if (isset($this->sources[$id])) $this->sources[$id] = array_replace($this->sources[$id], ['sync_status' => 'sync_error', 'last_error' => $params[0], 'updated_at' => $params[1]]);
                 } else {
                     $owner = str_contains($sql, 'AND plan_id = ?') ? 'plan_id' : 'parent_subscription_id';
                     if (str_contains($sql, 'SET sort_order')) { $id = (int)$params[2]; $ownerId = (int)$params[3]; $changes = ['sort_order' => $params[0]]; }

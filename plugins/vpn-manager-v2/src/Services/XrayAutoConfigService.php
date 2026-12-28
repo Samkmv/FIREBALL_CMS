@@ -112,16 +112,30 @@ final class XrayAutoConfigService
         $outbounds = [['tag' => self::BLOCK, 'protocol' => 'blackhole']];
         $count = 0;
         $requiresIp = ($settings['routing'] ?? 'none') === 'roscomvpn';
+        $legacyRoscom = $requiresIp && empty($settings['preserve_roscom_balancer']);
+        $priority = !$legacyRoscom && $settings['strategy'] === 'primaryReserve';
+        $primary = array_fill_keys($settings['primary_uris'] ?? [], true);
+        $reserve = array_fill_keys($settings['fallback_uris'] ?? [], true);
         $seen = [];
         $costs = [];
         $fallback = self::BLOCK;
         foreach ($uris as $uri) {
+            $isPrimary = isset($primary[$uri]);
+            $isReserve = !$legacyRoscom && (!$priority || !$isPrimary)
+                && $fallback === self::BLOCK && isset($reserve[$uri]);
+            if ($priority && !$isPrimary && !$isReserve) {
+                continue;
+            }
             $outbound = $this->uniqueOutbound(
                 $uri, self::NODE_PREFIX . ($count + 1), $requiresIp, $seen, !empty($settings['extended_transports'])
             );
             if (is_array($outbound)) {
-                if (!$requiresIp && $fallback === self::BLOCK && in_array($uri, $settings['fallback_uris'] ?? [], true)) {
+                if ($isReserve) {
                     $outbound['tag'] = $fallback = 'vpn-reserve';
+                }
+                if (!empty($settings['flat_vless']) && $outbound['protocol'] === 'vless') {
+                    $peer = $outbound['settings']['vnext'][0];
+                    $outbound['settings'] = ['address' => $peer['address'], 'port' => $peer['port']] + $peer['users'][0];
                 }
                 $outbounds[] = $outbound;
                 if ($outbound['tag'] !== 'vpn-reserve' && isset($weights[$uri])) {
@@ -149,7 +163,7 @@ final class XrayAutoConfigService
 
         $selector = [self::NODE_PREFIX];
         $leastLoad = $settings['strategy'] === 'leastLoad';
-        $strategy = ['type' => $settings['strategy']];
+        $strategy = ['type' => $settings['strategy'] === 'primaryReserve' ? 'leastPing' : $settings['strategy']];
         if ($leastLoad) {
             $strategy['settings'] = [
                 'expected' => min($settings['expected'] ?? 1, max(1, $count - (int)($fallback !== self::BLOCK))),
@@ -197,6 +211,12 @@ final class XrayAutoConfigService
         }
         if (($settings['routing'] ?? 'none') === 'roscomvpn') {
             $profile = (new RoscomVpnRouting())->apply($profile, $settings);
+        } elseif ((int)($settings['routing_profile_id'] ?? 0) > 0) {
+            $editor = new XrayRoutingProfileService();
+            $configuration = $editor->load((int)$settings['routing_profile_id']);
+            if ($configuration !== null) {
+                $profile = $editor->apply($profile, $configuration);
+            }
         }
         return ['profile' => $profile, 'count' => $count, 'skipped' => count($uris) - $count];
     }
@@ -252,6 +272,11 @@ final class XrayAutoConfigService
             if (isset($params['alpn']) || isset($params['allowInsecure'])) {
                 return 'options';
             }
+        } elseif ($extended) {
+            $supported[] = 'pcs';
+            if ($network === 'xhttp' && ($params['alpn'] ?? '') === 'h3') {
+                $supported[] = 'fm';
+            }
         }
         // 3x-ui advertises this capability in share links. Native Xray negotiates it
         // through its REALITY fingerprint, without a separate JSON toggle.
@@ -294,6 +319,13 @@ final class XrayAutoConfigService
                 return 'security';
             }
             $stream['tlsSettings'] = $tls;
+            if (isset($params['fm'])) {
+                $mask = XrayExtendedTransport::finalMask(json_decode($params['fm'], true, 12));
+                if ($mask === null || ($mask['quicParams']['congestion'] ?? '') === 'brutal') {
+                    return 'options';
+                }
+                $stream['finalmask'] = $mask === [] ? (object)[] : $mask;
+            }
         }
         if ($requiresIp && filter_var($address, FILTER_VALIDATE_IP) === false) {
             return 'domain'; // Avoid DNS bootstrap before the VPN becomes available.

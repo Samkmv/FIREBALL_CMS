@@ -135,6 +135,24 @@ $probeConfig[1]['exit_ip'] = '192.0.2.11';
 $assert($probe->check(1, $probeConfig)['error'] === 'probe_exit_unverified', 'tunnel_unexpected_exit_fails');
 $probeConfig[1]['url'] = 'https://127.0.0.1/egress';
 $assert($probe->check(1, $probeConfig)['error'] === 'probe_request_failed', 'tunnel_private_target_rejected');
+$warpRequests = 0;
+$warpBody = "ip=192.0.2.10\nwarp=on\n";
+$warp = new \Fireball\VpnManagerV2\Support\VpnTunnelProbe(static function (string $url, int $port) use (&$warpRequests, &$warpBody): string {
+    if ($url !== 'https://www.cloudflare.com/cdn-cgi/trace' || $port !== 10809) {
+        throw new LogicException('Unexpected network request.');
+    }
+    $warpRequests++;
+    return $warpBody;
+});
+$warpConfig = [1 => ['mode' => 'wireguard', 'socks_port' => 10809], 2 => ['mode' => 'unknown', 'socks_port' => 10809]];
+$assert($warp->checkWarp(3, $warpConfig)['state'] === 'unverified' && $warpRequests === 0
+    && $warp->checkWarp(2, $warpConfig)['error'] === 'configuration', 'warp_optional_and_mode_checked_before_io');
+$verifiedWarp = $warp->checkWarp(1, $warpConfig);
+$assert($verifiedWarp['state'] === 'verified' && $verifiedWarp['mode'] === 'wireguard'
+    && !str_contains(json_encode($verifiedWarp), '192.0.2.10'), 'warp_trace_proof_and_redaction');
+$warpBody = "warp=off\ncustom=warp=on\n";
+$assert($warp->checkWarp(1, $warpConfig)['error'] === 'exit' && $warpRequests === 2,
+    'ordinary_connectivity_does_not_count_as_warp');
 $languages = [];
 foreach (['ru', 'en', 'de', 'zh-cn'] as $lang) {
     $languages[$lang] = require dirname(__DIR__) . '/lang/' . $lang . '.php';

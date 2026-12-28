@@ -96,18 +96,20 @@ def main(xray, profile_path):
 
         config = json.loads(profile_path.read_text(encoding="utf-8"))
         servers, origins = [], []
-        for i, node in enumerate(config["outbounds"][1:4]):
+        nodes = [outbound for outbound in config["outbounds"] if outbound["protocol"] == "vless"]
+        for i, node in enumerate(nodes):
             label = f"node-{i + 1}"
             origin = serve(stack, label, (0.02, 0.14, 0.3)[i])
             origins.append(origin)
             lines = run([xray, "x25519"], check=True, capture_output=True).stdout.splitlines()
             keys = dict(line.split(": ", 1) for line in lines if ": " in line)
             port = free_port()
-            peer = node["settings"]["vnext"][0]
+            outbound_settings = node["settings"]
+            peer = outbound_settings["vnext"][0] if "vnext" in outbound_settings else outbound_settings
             peer.update(address="127.0.0.1", port=port)
             reality = node["streamSettings"]["realitySettings"]
             reality.update(serverName="localhost", publicKey=keys["Password (PublicKey)"])
-            user = peer["users"][0]
+            user = peer.get("users", [peer])[0]
             servers.append(start(label, {
                 "log": {"loglevel": "warning"},
                 "inbounds": [{
@@ -147,20 +149,21 @@ def main(xray, profile_path):
             expect("node-1")
             stop(servers[0])
             expect("node-2")
-            origins[1].delay, origins[2].delay = 0.4, 0.02
-            expect("node-3")
-            stop(servers[1])
-            stop(servers[2])
+            if len(nodes) == 3:
+                origins[1].delay, origins[2].delay = 0.4, 0.02
+                expect("node-3")
+            for server in servers[1:]:
+                stop(server)
             time.sleep(3)
-            url = f"http://127.0.0.1:{origins[2].server_port}/which"
+            url = f"http://127.0.0.1:{origins[-1].server_port}/which"
             direct = run(["curl", "--noproxy", "*", "--silent", "--max-time", "2", url], capture_output=True)
-            assert direct.returncode == 0 and direct.stdout == "node-3", "Direct test target is unavailable"
+            assert direct.returncode == 0 and direct.stdout == f"node-{len(nodes)}", "Direct test target is unavailable"
             assert request(url).returncode != 0, "Traffic escaped the fail-closed profile"
         except (AssertionError, subprocess.CalledProcessError):
             for path in logs:
                 print(path.name, path.read_text(encoding="utf-8")[-4000:], file=sys.stderr)
             raise
-        print("PASS REALITY traffic, leastPing, node loss, latency change and all-down blocking")
+        print(f"PASS REALITY traffic, {len(nodes)}-node failover and all-down blocking")
 
 
 if __name__ == "__main__":

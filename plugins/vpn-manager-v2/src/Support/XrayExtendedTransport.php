@@ -55,19 +55,93 @@ final class XrayExtendedTransport
         return $settings;
     }
 
+    public static function finalMask(mixed $mask): ?array
+    {
+        if (!is_array($mask) || array_diff(array_keys($mask), ['udp', 'quicParams']) !== []) {
+            return null;
+        }
+        $normalized = [];
+        if (array_key_exists('quicParams', $mask)) {
+            $quic = $mask['quicParams'];
+            if (!is_array($quic) || array_diff(array_keys($quic),
+                ['keepAlivePeriod', 'maxIdleTimeout', 'congestion', 'bbrProfile']) !== []) {
+                return null;
+            }
+            if (array_key_exists('congestion', $quic) && !in_array($quic['congestion'], ['reno', 'bbr', 'brutal'], true)) {
+                return null;
+            }
+            if (array_key_exists('bbrProfile', $quic) && !in_array($quic['bbrProfile'], ['conservative', 'standard', 'aggressive'], true)) {
+                return null;
+            }
+            foreach (['keepAlivePeriod' => 0, 'maxIdleTimeout' => 1] as $key => $minimum) {
+                if (array_key_exists($key, $quic) && (!is_int($quic[$key]) || $quic[$key] < $minimum || $quic[$key] > 600)) {
+                    return null;
+                }
+            }
+            if ($quic !== []) {
+                $normalized['quicParams'] = $quic;
+            }
+        }
+        if (array_key_exists('udp', $mask)) {
+            if (!is_array($mask['udp']) || !array_is_list($mask['udp']) || count($mask['udp']) > 1) {
+                return null;
+            }
+            foreach ($mask['udp'] as $entry) {
+                if (is_object($entry['settings'] ?? null) && (array)$entry['settings'] === []) {
+                    $entry['settings'] = [];
+                }
+                if (!is_array($entry) || array_diff(array_keys($entry), ['type', 'settings']) !== []
+                    || !is_array($settings = $entry['settings'] ?? [])) {
+                    return null;
+                }
+                if (($entry['type'] ?? '') === 'salamander') {
+                    if (array_keys($settings) !== ['password'] || !is_string($settings['password'])
+                        || !self::password($settings['password'])) {
+                        return null;
+                    }
+                } elseif (($entry['type'] ?? '') === 'xicmp') {
+                    $addresses = $settings['ips'] ?? [];
+                    if (array_diff(array_keys($settings), ['dgram', 'ips']) !== []
+                        || (array_key_exists('dgram', $settings) && !is_bool($settings['dgram']))
+                        || !is_array($addresses) || !array_is_list($addresses) || count($addresses) > 16) {
+                        return null;
+                    }
+                    foreach ($addresses as $address) {
+                        if (!is_string($address) || !filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) {
+                            return null;
+                        }
+                    }
+                } else {
+                    return null;
+                }
+                // Encode empty settings as an object, as required by the Xray config loader.
+                $normalized['udp'] = [['type' => $entry['type'], 'settings' => $settings === [] ? (object)[] : $settings]];
+            }
+        }
+        return $normalized;
+    }
+
+    private static function pin(string $value): ?string
+    {
+        $pin = strtolower(str_replace(':', '', $value));
+        return preg_match('/\A[0-9a-f]{64}(?:,[0-9a-f]{64}){0,3}\z/D', $pin) ? $pin : null;
+    }
+
     public static function tls(array $query, string $address, array $allowedAlpn): ?array
     {
         $sni = $query['sni'] ?? $address;
         $alpn = isset($query['alpn']) ? explode(',', $query['alpn']) : [];
         $fingerprint = $query['fp'] ?? '';
-        if (!self::host($sni) || array_diff($alpn, $allowedAlpn) !== []
+        $pins = isset($query['pcs']) ? self::pin($query['pcs']) : '';
+        if ($pins === null || !self::host($sni) || array_diff($alpn, $allowedAlpn) !== []
             || !in_array($query['allowInsecure'] ?? '0', ['0', 'false'], true)
             || !in_array($fingerprint, ['', 'chrome', 'firefox', 'safari', 'ios', 'android',
                 'edge', '360', 'qq', 'random', 'randomized'], true)) {
             return null;
         }
         return ['serverName' => $sni] + ($alpn === [] ? [] : ['alpn' => $alpn])
-            + ($fingerprint === '' ? [] : ['fingerprint' => $fingerprint]);
+            + ($fingerprint === '' ? [] : ['fingerprint' => $fingerprint])
+            + ($pins === '' ? [] : ['pinnedPeerCertSha256' => $pins]);
     }
 
     public static function hysteria(string $uri, string $tag, bool $requiresIp): array|string
@@ -85,25 +159,33 @@ final class XrayExtendedTransport
         }
         $query = (string)($parts['query'] ?? '');
         parse_str($query, $params);
-        if (substr_count($query, '&') > 10 || array_filter($params, 'is_array') !== []
-            || array_diff(array_keys($params), ['sni', 'insecure', 'obfs', 'obfs-password']) !== []) {
+        if (substr_count($query, '&') > 12 || array_filter($params, 'is_array') !== []
+            || array_diff(array_keys($params), ['sni', 'insecure', 'obfs', 'obfs-password', 'fm', 'pinSHA256']) !== []) {
             return 'options';
         }
         $sni = $params['sni'] ?? $address;
-        if (!self::host($sni) || !in_array($params['insecure'] ?? '0', ['0', 'false'], true)) {
+        $pins = isset($params['pinSHA256']) ? self::pin($params['pinSHA256']) : '';
+        if ($pins === null || !self::host($sni) || !in_array($params['insecure'] ?? '0', ['0', 'false'], true)) {
             return 'security';
         }
         $stream = [
             'network' => 'hysteria', 'security' => 'tls',
-            'tlsSettings' => ['serverName' => $sni, 'alpn' => ['h3']],
+            'tlsSettings' => ['serverName' => $sni, 'alpn' => ['h3']] + ($pins === '' ? [] : ['pinnedPeerCertSha256' => $pins]),
             'hysteriaSettings' => ['version' => 2, 'auth' => $auth],
         ];
+        $mask = isset($params['fm']) ? self::finalMask(json_decode($params['fm'], true, 12)) : [];
+        if ($mask === null) {
+            return 'options';
+        }
         if (isset($params['obfs']) || isset($params['obfs-password'])) {
             $password = $params['obfs-password'] ?? '';
-            if (($params['obfs'] ?? '') !== 'salamander' || !self::password($password)) {
+            if (isset($mask['udp']) || ($params['obfs'] ?? '') !== 'salamander' || !self::password($password)) {
                 return 'transport';
             }
-            $stream['finalmask'] = ['udp' => [['type' => 'salamander', 'settings' => ['password' => $password]]]];
+            $mask['udp'] = [['type' => 'salamander', 'settings' => ['password' => $password]]];
+        }
+        if ($mask !== []) {
+            $stream['finalmask'] = $mask;
         }
         return [
             'tag' => $tag, 'protocol' => 'hysteria',

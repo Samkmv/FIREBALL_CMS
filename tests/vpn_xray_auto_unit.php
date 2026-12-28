@@ -59,6 +59,32 @@ $check($extendedOutbounds[1]['streamSettings']['grpcSettings']['serviceName'] ==
 $projected = iterator_to_array((new \Fireball\VpnManagerV2\Support\XrayProfileImport())->uris($extended['profile'], true));
 $check(count($projected) === 4 && $builder->build($projected, $extendedSettings, 'Round trip')['count'] === 4,
     'Checked native Xray transports round-trip through the encrypted URI representation.');
+$mask = ['quicParams' => ['keepAlivePeriod' => 12, 'maxIdleTimeout' => 45, 'congestion' => 'bbr', 'bbrProfile' => 'conservative'],
+    'udp' => [['type' => 'xicmp', 'settings' => ['dgram' => true]]]];
+$pin = str_repeat('ba', 32);
+$modernUris = [
+    $extendedUris[1] . '&alpn=h3&pcs=' . $pin . '&fm=' . rawurlencode(json_encode($mask)),
+    $extendedUris[2] . '&pinSHA256=' . $pin . '&fm=' . rawurlencode(json_encode($mask)),
+];
+$modernSettings = array_replace($extendedSettings, ['flat_vless' => true]);
+$modern = $builder->build($modernUris, $modernSettings, 'Pinned transports');
+$modernOutbounds = $modern['profile']['outbounds'];
+$check($modern['count'] === 2 && $modernOutbounds[1]['streamSettings']['tlsSettings']['pinnedPeerCertSha256'] === $pin
+    && $modernOutbounds[2]['streamSettings']['finalmask'] === $mask
+    && $modernOutbounds[1]['settings']['id'] === '00000000-0000-4000-8000-000000000011'
+    && !isset($modernOutbounds[1]['settings']['vnext']), 'Modern wire format, pinning and guarded QUIC settings.');
+$modernImport = iterator_to_array((new \Fireball\VpnManagerV2\Support\XrayProfileImport())->uris($modern['profile'], true));
+$check($builder->build($modernImport, $modernSettings, 'Pinned transports')['profile'] === $modern['profile'],
+    'Pinning and selected QUIC and XICMP settings survive a JSON import and export.');
+$invalidMask = $mask;
+$invalidMask['udp'][0]['settings']['ips'] = ['127.0.0.1'];
+$check($builder->diagnose([$modernUris[0] . '&allowInsecure=true', $extendedUris[2] . '&fm='
+    . rawurlencode(json_encode($invalidMask))], $modernSettings)['compatible'] === 0,
+    'Private XICMP destinations and disabled TLS checks are rejected.');
+if (($argv[1] ?? '') === 'modern') {
+    echo json_encode($modern['profile'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), PHP_EOL;
+    return;
+}
 $incompatible = $builder->diagnose([
     str_replace('serviceName=fixture', 'serviceName=%0A', $extendedUris[0]),
     str_replace('mode=stream-up', 'mode=invalid', $extendedUris[1]),
@@ -71,9 +97,86 @@ $preview = json_encode($builder->redactedProfiles([$extended['profile']]), JSON_
 $check(!str_contains($preview, 'fixture-mask') && !str_contains($preview, 'fixture-auth')
     && !str_contains($preview, '00000000-0000') && str_contains($preview, '[redacted]'),
     'Administrative preview masks identity, authentication and transport passwords.');
-if (in_array($argv[1] ?? '', ['leastPing', 'leastLoad', 'blocked'], true)) {
-    $fixture = $argv[1] === 'blocked' ? $builder->build([], $settings, 'Unavailable') : $export($argv[1]);
-    echo json_encode($fixture['profile'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), PHP_EOL;
+$priority = $builder->build($uris, array_replace($settings, [
+    'strategy' => 'primaryReserve', 'primary_uris' => [$uris[0]], 'fallback_uris' => [$uris[1]],
+]), 'Priority')['profile'];
+$check(array_column($priority['outbounds'], 'tag') === ['vpn-block', 'vpn-node-1', 'vpn-reserve', 'vpn-dns-out']
+    && $priority['routing']['balancers'][0]['fallbackTag'] === 'vpn-reserve', 'Primary and single reserve use separate Xray targets');
+foreach (['random', 'roundRobin'] as $name) {
+    $strategyProfile = $export($name)['profile'];
+    $check($strategyProfile['routing']['balancers'][0]['strategy'] === ['type' => $name]
+        && isset($strategyProfile['observatory']) && $strategyProfile['routing']['balancers'][0]['fallbackTag'] === 'vpn-block',
+        'Native Xray strategy uses observation and blocks on failure');
+}
+$routeEditor = new \Fireball\VpnManagerV2\Services\XrayRoutingProfileService();
+$customRoute = $routeEditor->normalize(['rules' => [
+    ['target' => 'block', 'domains' => 'bad.example'],
+    ['target' => 'direct', 'domains' => 'bad.example'],
+    ['target' => 'vpn', 'ips' => '192.0.2.0/24'],
+    ['target' => 'direct', 'protocols' => 'quic', 'enabled' => false],
+]]);
+$routedFixture = $routeEditor->apply($export('leastPing')['profile'], $customRoute);
+$check($routeEditor->shadowed($customRoute) === [[2, 1]]
+    && $routedFixture['routing']['rules'][1]['outboundTag'] === 'vpn-dns-out'
+    && $routedFixture['routing']['rules'][2]['domain'] === ['domain:bad.example']
+    && $routedFixture['routing']['rules'][5]['ip'] === ['0.0.0.0/0', '::/0'], 'Rules preserve DNS and leave domain resolution for GeoIP');
+$roscomFixture = $builder->build(array_map(static fn(string $uri): string => preg_replace('/@node[0-9]\.example:/', '@192.0.2.10:', $uri), $uris),
+    array_replace($settings, ['routing' => 'roscomvpn', 'strategy' => 'leastLoad', 'preserve_roscom_balancer' => true,
+        'interval' => 42, 'max_rtt' => 600]), 'RoscomVPN')['profile'];
+$check($roscomFixture['routing']['balancers'][0]['strategy']['type'] === 'leastLoad'
+    && $roscomFixture['routing']['balancers'][0]['strategy']['settings']['maxRTT'] === '600ms'
+    && $roscomFixture['burstObservatory']['pingConfig']['interval'] === '42s'
+    && $roscomFixture['routing']['rules'][1]['balancerTag'] === 'vpn-auto', 'Opt-in RoscomVPN leaves balance and health checking intact');
+
+$linkedRoute = $routeEditor->normalize(['rules' => [
+    ['target' => 'group:9', 'domains' => 'linked.example'],
+    ['target' => 'group:10', 'domains' => 'missing.example'],
+]]);
+$linkedFixture = static function (bool $flat) use ($routeEditor, $builder, $settings, $uris, $linkedRoute): array {
+    $base = array_replace($settings, ['flat_vless' => $flat, 'strategy' => 'leastLoad']);
+    return $routeEditor->apply(
+        $builder->build([$uris[0]], $base, 'Primary group')['profile'],
+        $linkedRoute,
+        [9 => $builder->build([$uris[1]], $base, 'Other group', [$uris[1] => 4])['profile']],
+        7
+    );
+};
+$linked = $linkedFixture(false);
+$check($linked['routing']['rules'][2]['balancerTag'] === 'vpn-group-9'
+    && $linked['routing']['rules'][3]['outboundTag'] === 'vpn-block'
+    && $linked['routing']['balancers'][1]['selector'] === ['vpn-group-9-vpn-node-']
+    && $linked['routing']['balancers'][1]['strategy']['settings']['costs'][0]['match'] === '^vpn-group-9-vpn-node-1$'
+    && in_array('vpn-group-9-vpn-node-', $linked['burstObservatory']['subjectSelector'], true),
+    'Named routes preserve observer isolation, remap costs and block missing groups.');
+$variant = $argv[1] ?? '';
+$flat = ($argv[2] ?? '') === 'flat';
+if ($flat) {
+    $export = static fn(string $strategy): array => $builder->build($uris,
+        array_replace($settings, ['strategy' => $strategy, 'flat_vless' => true]), 'Flat fixture');
+}
+
+if (in_array($variant, ['leastPing', 'leastLoad', 'blocked', 'roundRobin', 'random', 'priority', 'routing', 'roscom', 'linked'], true)) {
+    $fixtureProfile = match ($variant) {
+        'blocked' => $builder->build([], $settings, 'Unavailable')['profile'],
+        'priority' => $priority,
+        'routing' => $routedFixture,
+        'roscom' => $roscomFixture,
+        'linked' => $linkedFixture($flat),
+        default => $export($variant)['profile'],
+    };
+    if ($flat && in_array($variant, ['priority', 'routing', 'roscom'], true)) {
+        // Recreate these combined fixtures with the selected wire format via the production builder.
+        $flatSettings = array_replace($settings, ['flat_vless' => true]);
+        $fixtureProfile = match ($variant) {
+            'priority' => $builder->build($uris, array_replace($flatSettings, ['strategy' => 'primaryReserve', 'primary_uris' => [$uris[0]],
+                'fallback_uris' => [$uris[1]]]), 'Priority')['profile'],
+            'routing' => $routeEditor->apply($export('leastPing')['profile'], $customRoute),
+            'roscom' => $builder->build(array_map(static fn(string $uri): string => preg_replace('/@node[0-9]\.example:/',
+                '@192.0.2.10:', $uri), $uris), array_replace($flatSettings,
+                ['routing' => 'roscomvpn', 'strategy' => 'leastLoad', 'preserve_roscom_balancer' => true]), 'RoscomVPN')['profile'],
+        };
+    }
+    echo json_encode($fixtureProfile, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), PHP_EOL;
     return;
 }
 $result = $export('leastPing');

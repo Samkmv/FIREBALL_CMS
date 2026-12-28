@@ -27,12 +27,46 @@ foreach ($externalSourceItems as $sourceItem) {
         ['label' => $externalT('vpn_manager_v2_dependency_detach'), 'type' => 'form',
             'action' => base_href($externalActionBase . '/' . $sourceId . '/detach'), 'icon' => 'ci-trash', 'class' => 'text-danger'],
     ] : [];
+    if ($externalCanManage && !empty($externalGroupEditor)) {
+        $groupUrl = '/admin/plugins/vpn-manager-v2/balancers/' . (int)$externalOwnerId;
+        array_unshift($sourceActions, [
+            'label' => $externalT('vpn_manager_v2_external_edit'),
+            'href' => base_href($groupUrl . '?edit_source=' . $sourceId . '#balancer-source-edit'), 'icon' => 'ci-edit',
+        ]);
+        if ($sourceItem['source_type'] === 'connection_uri' && !empty($sourceItem['is_enabled'])) {
+            array_splice($sourceActions, 3, 0, [[
+                'label' => $externalT('vpn_manager_v2_external_probe_action'), 'type' => 'form',
+                'action' => base_href($externalActionBase . '/' . $sourceId . '/probe'), 'icon' => 'ci-activity',
+            ]]);
+        }
+        if (!empty($sourceItem['has_previous'])) {
+            array_splice($sourceActions, -2, 0, [[
+                'label' => $externalT('vpn_manager_v2_external_edit_restore'), 'type' => 'form',
+                'action' => base_href($externalActionBase . '/' . $sourceId . '/restore'), 'icon' => 'ci-refresh-cw',
+            ]]);
+        }
+    }
     $sourceLastSync = (string)(($sourceItem['last_sync_at'] ?? '') ?: '—');
     $sourceError = !empty($sourceItem['last_error']) ? '<div class="small text-danger mt-1 text-break">' . htmlSC((string)$sourceItem['last_error']) . '</div>' : '';
     $reportItem = $sourceItem;
     ob_start();
     require __DIR__ . '/external-source-report.php';
     $sourceError .= (string)ob_get_clean();
+    if (!empty($externalGroupEditor)) {
+        if (!empty($sourceItem['is_enabled']) && $sourceItem['source_type'] === 'subscription_url') {
+            $due = date('Y-m-d H:i:s', max(strtotime($sourceItem['updated_at']) + (int)($groupSourceInterval ?? 300),
+                strtotime((string)($sourceItem['sync_retry_at'] ?? ''))));
+            $sourceError .= '<div class="small text-body-secondary mt-1 text-break">' .
+                htmlSC(sprintf($externalT('vpn_manager_v2_external_next_attempt'), $due)) . '</div>';
+        }
+        $diagnostics = json_decode((string)($sourceItem['diagnostics_json'] ?? ''), true);
+        if (isset($diagnostics['compatible'])) {
+            $sourceError .= '<div class="small text-body-secondary mt-1">' . htmlSC(sprintf(
+                $externalT('vpn_manager_v2_external_compatibility_counts'),
+                (int)$diagnostics['compatible'], (int)($diagnostics['incompatible'] ?? 0) + (int)($diagnostics['excluded'] ?? 0)
+            )) . '</div>';
+        }
+    }
     $externalSourceRows[] = ['cells' => [
         ['html' => '<div class="fw-medium text-break">' . htmlSC((string)$sourceItem['name']) . '</div><div class="small text-body-secondary">' . htmlSC($sourceTypeLabel) . '</div>'],
         ['html' => '<code class="small text-break">' . htmlSC((string)$sourceItem['source_preview']) . '</code>'],
@@ -60,6 +94,9 @@ foreach ($externalSourceItems as $sourceItem) {
         <span class="badge rounded-pill text-bg-secondary"><?= htmlSC(sprintf($externalT('vpn_manager_v2_external_sources_count'), count($externalSourceItems))) ?></span>
     </div>
     <p class="small text-body-secondary mb-4"><?= htmlSC($externalHelp) ?></p>
+    <?php if ($externalCanManage && !empty($externalGroupEditor) && !empty($groupSourceEdit)): ?>
+        <?php require __DIR__ . '/group-source-edit.php'; ?>
+    <?php endif; ?>
     <?php if ($externalCanManage): ?>
         <div class="row g-3 mb-4">
             <?php foreach (['subscription', 'connection'] as $externalType): ?>

@@ -17,6 +17,7 @@ final class OverviewRepository
         'vpn_v2_external_sources',
         'vpn_v2_balancer_groups',
         'vpn_v2_balancer_group_plans',
+        'vpn_v2_routing_profiles',
         'vpn_v2_events',
         'vpn_v2_notifications',
         'vpn_v2_access_requests',
@@ -45,6 +46,9 @@ final class OverviewRepository
         'vpn_v2_external_sources.preset_id',
         'vpn_v2_external_sources.diagnostics_json',
         'vpn_v2_external_sources.balancer_group_id',
+        'vpn_v2_external_sources.sync_retry_at',
+        'vpn_v2_external_sources.sync_failures',
+        'vpn_v2_external_sources.previous_configuration',
         'vpn_v2_plans.deleted_at',
         'vpn_v2_notifications.occurrence_key',
     ];

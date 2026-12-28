@@ -17,7 +17,7 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
     <p class="text-body-secondary"><?= $xrayT('settings_help') ?></p>
     <div class="row g-3">
         <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles',
-            'groups_enabled', 'extended_transports'] as $key): ?>
+            'groups_enabled', 'extended_transports', 'flat_vless'] as $key): ?>
             <div class="col-12 col-lg-6">
                 <div class="vpn-xray-switch-card border rounded-4 p-3 d-flex align-items-start justify-content-between gap-3">
                     <div class="flex-grow-1">
@@ -32,6 +32,11 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
                 </div>
             </div>
         <?php endforeach; ?>
+        <div class="col-md-4">
+            <label for="vpnXrayGroupSourceInterval" class="form-label"><?= $xrayT('group_source_interval') ?></label>
+            <input id="vpnXrayGroupSourceInterval" name="xray_auto[group_source_interval]" class="form-control"
+                   type="number" min="60" max="86400" value="<?= (int)($xray['group_source_interval'] ?? 300) ?>">
+        </div>
         <div class="col-12">
             <label for="vpnXrayRouting" class="form-label"><?= $xrayT('routing') ?></label>
             <select id="vpnXrayRouting" name="xray_auto[routing]" class="form-select">
@@ -39,6 +44,18 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
                 <option value="roscomvpn" <?= ($xray['routing'] ?? '') === 'roscomvpn' ? 'selected' : '' ?>>RoscomVPN</option>
             </select>
             <div class="form-text"><?= $xrayT('routing_help') ?></div>
+        </div>
+        <div class="col-md-6">
+            <label for="vpn-routing-profile" class="form-label"><?= $xrayT('route_profile') ?></label>
+            <select id="vpn-routing-profile" class="form-select" name="xray_auto[routing_profile_id]">
+                <option value="0"><?= $xrayT('routing_none') ?></option>
+                <?php foreach (($routingProfiles ?? []) as $routingProfile): ?>
+                    <option value="<?= (int)$routingProfile['id'] ?>" <?= (int)($xray['routing_profile_id'] ?? 0) === (int)$routingProfile['id'] ? 'selected' : '' ?>>
+                        <?= htmlSC($routingProfile['name']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+            <a class="form-text d-inline-block" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/routing')) ?>"><?= $xrayT('route_profile') ?></a>
         </div>
         <div class="col-12 col-md-6">
             <label for="vpnXrayStrategy" class="form-label"><?= $xrayT('strategy') ?></label>

@@ -196,10 +196,11 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                     <label class="fb-balancer-field">
                         <span class="form-label"><?= $t('xray_strategy') ?></span>
                         <select class="form-select" name="strategy" data-vpn-balancer-strategy>
-                            <?php foreach (['leastPing', 'leastLoad'] as $strategy): ?>
-                                <option <?= $options['strategy'] === $strategy ? 'selected' : '' ?>><?= $strategy ?></option>
+                            <?php foreach (\Fireball\VpnManagerV2\Services\BalancerGroupService::STRATEGIES as $strategy): ?>
+                                <option value="<?= $strategy ?>" <?= $options['strategy'] === $strategy ? 'selected' : '' ?>><?= $strategy === 'primaryReserve' ? $t('balancer_primary_reserve') : $strategy ?></option>
                             <?php endforeach; ?>
                         </select>
+                        <span class="form-text"><?= $t('balancer_primary_reserve_help') ?></span>
                     </label>
                     <label class="fb-balancer-field">
                         <span class="form-label"><?= $t('xray_fallback') ?></span>
@@ -227,6 +228,30 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                         <span class="form-label"><?= $t('xray_interval') ?></span>
                         <input class="form-control" name="interval" type="number" min="10" max="300" required value="<?= (int)$options['interval'] ?>">
                     </label>
+                </div>
+                <div class="mt-3">
+                    <label for="vpn-group-routing" class="form-label"><?= $t('tab_routing') ?></label>
+                    <select id="vpn-group-routing" class="form-select" name="group_routing_profile_id">
+                        <option value="0"><?= $t('route_inherit') ?></option>
+                        <option value="-1" <?= (int)$options['routing_profile_id'] === -1 ? 'selected' : '' ?>><?= $t('route_default') ?></option>
+                        <?php foreach (($routingProfiles ?? []) as $routingProfile): ?>
+                            <option value="<?= (int)$routingProfile['id'] ?>" <?= (int)$options['routing_profile_id'] === (int)$routingProfile['id'] ? 'selected' : '' ?>>
+                                <?= htmlSC($routingProfile['name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <a class="form-text d-inline-block" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/routing')) ?>"><?= $t('tab_routing') ?></a>
+                </div>
+                <div class="form-check form-switch mt-3">
+                    <input type="checkbox" class="form-check-input" id="vpn-group-flat-vless"
+                           name="flat_vless" value="1" <?= !empty($options['flat_vless']) ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="vpn-group-flat-vless"><?= $t('xray_flat_vless') ?></label>
+                </div>
+                <div class="form-check form-switch mt-3">
+                    <input type="checkbox" class="form-check-input" id="vpn-preserve-roscom-balancer"
+                           name="preserve_roscom_balancer" value="1" <?= !empty($options['preserve_roscom_balancer']) ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="vpn-preserve-roscom-balancer"><?= $t('balancer_preserve_roscom') ?></label>
+                    <div class="form-text"><?= $t('balancer_preserve_roscom_help') ?></div>
                 </div>
                 <div class="fb-balancer-advanced" data-vpn-balancer-advanced>
                     <p class="form-text mt-0"><?= $t('balancer_strategy_help') ?></p>
@@ -298,6 +323,7 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
             $externalHelp = FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_group_sources_help');
             $externalCanManage = \Fireball\VpnManagerV2\Support\Permissions::allows(\Fireball\VpnManagerV2\Support\Permissions::MANAGE_PLANS);
             $externalCanReorder = false;
+            $externalGroupEditor = true;
             require __DIR__ . '/partials/external-source-editor.php';
             ?>
         <?php else: ?>

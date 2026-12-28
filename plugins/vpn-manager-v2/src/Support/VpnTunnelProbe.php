@@ -39,9 +39,42 @@ final class VpnTunnelProbe
         }
     }
 
-    private function request(string $url, int $port, array $resolve): string
+    public function checkWarp(int $serverId, mixed $config): array
     {
-        $body = new BoundedResponseBody(128);
+        $probe = is_array($config) ? ($config[$serverId] ?? null) : null;
+        if ($probe === null) {
+            return ['state' => 'unverified'];
+        }
+        $mode = $probe['mode'] ?? '';
+        $port = filter_var($probe['socks_port'] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1024, 'max_range' => 65535],
+        ]);
+        if (!is_array($probe) || !in_array($mode, ['system', 'wireguard', 'other'], true) || $port === false) {
+            return ['state' => 'failed', 'error' => 'configuration'];
+        }
+
+        $url = 'https://www.cloudflare.com/cdn-cgi/trace';
+        $start = hrtime(true);
+        try {
+            $pinned = [];
+            if ($this->request === null) {
+                $guard = new NetworkTargetGuard();
+                $pinned = $guard->curlResolveEntries($url, $guard->validatedRequestAddresses($url, false));
+            }
+            $reply = ($this->request ?? $this->request(...))($url, $port, $pinned, 4096);
+            $result = ['mode' => $mode, 'latency_ms' => (int)round((hrtime(true) - $start) / 1_000_000)];
+            if (!is_string($reply) || strlen($reply) > 4096 || !preg_match('/^warp=(on|plus)\r?$/m', $reply)) {
+                return $result + ['state' => 'failed', 'error' => 'exit'];
+            }
+            return $result + ['state' => 'verified'];
+        } catch (\Throwable) {
+            return ['mode' => $mode, 'state' => 'failed', 'error' => 'request'];
+        }
+    }
+
+    private function request(string $url, int $port, array $resolve, int $maximumBytes = 128): string
+    {
+        $body = new BoundedResponseBody($maximumBytes);
         $curl = curl_init($url);
         $options = [
             CURLOPT_PROXY => '127.0.0.1:' . $port,

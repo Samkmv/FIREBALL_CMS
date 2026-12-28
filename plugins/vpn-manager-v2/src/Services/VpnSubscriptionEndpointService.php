@@ -115,7 +115,10 @@ final class VpnSubscriptionEndpointService
             $external = $this->externalSources ?? new ExternalVpnSourceService(fetchTimeout: 2);
             $attempted = false;
             try {
-                $attempted = $external->syncAll(2, $dependencies->collectEffectiveSubscriptionIds($subscription))['processed'] > 0;
+                $planId = (int)($subscription['plan_id'] ?? 0);
+                $groupPlans = $format === 'xray' && !empty($settings['xray_auto']['groups_enabled']) && $planId > 0
+                    ? [$planId] : [];
+                $attempted = $external->syncAll(2, $dependencies->collectEffectiveSubscriptionIds($subscription), $groupPlans)['processed'] > 0;
             } catch (\Throwable $exception) {
                 error_log('VPN Manager external source refresh: ' . $exception::class);
             }
