@@ -24,13 +24,15 @@ final class RoscomVpnRouting
     public function apply(array $profile, array $settings): array
     {
         $source = $this->source();
+        $preserve = !empty($settings['preserve_roscom_balancer']);
+        $balancers = $profile['routing']['balancers'];
         $profile['outbounds'][] = ['tag' => 'direct', 'protocol' => 'freedom',
             'settings' => ['domainStrategy' => 'UseIP', 'finalRules' => [[
                 'action' => 'block', 'ip' => [$source['RemoteDNSIP']], 'port' => '443',
             ]]]];
         // Even a client that injects a Direct rule for Google DNS cannot leak
         // it through freedom. The supported path remains the auto balancer.
-        $auto = ['balancerTag' => 'auto'];
+        $auto = ['balancerTag' => $preserve ? $balancers[0]['tag'] : 'auto'];
         $direct = ['outboundTag' => 'direct'];
         $block = ['outboundTag' => 'vpn-block'];
         $rule = static fn(array $target, array $conditions): array => ['type' => 'field'] + $conditions + $target;
@@ -46,7 +48,7 @@ final class RoscomVpnRouting
             }
         }
         $rules[] = $rule($auto, ['ip' => ['0.0.0.0/0', '::/0']]);
-        $profile['routing'] = ['domainStrategy' => 'IPIfNonMatch', 'rules' => $rules, 'balancers' => [[
+        $profile['routing'] = ['domainStrategy' => 'IPIfNonMatch', 'rules' => $rules, 'balancers' => $preserve ? $balancers : [[
             'tag' => 'auto', 'selector' => ['vpn-node-'], 'fallbackTag' => 'vpn-block', 'strategy' => ['type' => 'leastPing'],
         ]]];
         $profile['dns'] = ['hosts' => $source['DnsHosts'], 'queryStrategy' => 'UseIP', 'disableFallbackIfMatch' => true, 'servers' => [
@@ -57,9 +59,12 @@ final class RoscomVpnRouting
         foreach ($profile['outbounds'] as &$outbound) {
             if ($outbound['protocol'] === 'dns') $outbound['settings'] = ['nonIPQuery' => 'drop'];
         }
-        unset($outbound, $profile['burstObservatory']);
-        $profile['observatory'] = ['subjectSelector' => ['vpn-node-'], 'probeUrl' => $settings['probe_url'],
-            'probeInterval' => $settings['interval'] . 's', 'enableConcurrency' => true];
+        unset($outbound);
+        if (!$preserve) {
+            unset($profile['burstObservatory']);
+            $profile['observatory'] = ['subjectSelector' => ['vpn-node-'], 'probeUrl' => $settings['probe_url'],
+                'probeInterval' => $settings['interval'] . 's', 'enableConcurrency' => true];
+        }
         return $profile;
     }
 }

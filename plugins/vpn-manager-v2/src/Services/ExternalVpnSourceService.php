@@ -11,6 +11,7 @@ use Fireball\VpnManagerV2\Repositories\SubscriptionItemRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Support\SecretCipher;
+use Fireball\VpnManagerV2\Support\NetworkTargetGuard;
 use Fireball\VpnManagerV2\Support\VpnReconciliationLock;
 use Fireball\VpnManagerV2\Support\XrayProfileImport;
 use Fireball\VpnManagerV2\Support\XrayExtendedTransport;
@@ -44,9 +45,7 @@ final class ExternalVpnSourceService
         ?int $adminId = null
     ): int {
         $this->assertParent($parentId);
-        $url = $this->subscriptionUrl($url);
-        $diagnostics = null;
-        $uris = $this->extractUrisFromPayload($this->fetch($url), $diagnostics);
+        [$uris, $diagnostics, $url] = $this->readConfiguration('subscription_url', $url);
 
         return $this->store($parentId, 'subscription_url', $url, $uris, $name, $adminId, diagnostics: $diagnostics);
     }
@@ -159,6 +158,39 @@ final class ExternalVpnSourceService
         return implode(' ', $messages);
     }
 
+    public function checkGroupConnection(int $groupId, int $id): string
+    {
+        $item = $this->groupSource($groupId, $id);
+        $t = static fn(string $key): string => \FireballPluginVpnManagerV2::t('vpn_manager_v2_external_probe_' . $key);
+        if ($item['source_type'] !== 'connection_uri' || empty($item['is_enabled'])) {
+            return $t('unavailable');
+        }
+        $uri = $this->sources()->source($item);
+        $settings = (new SettingsService())->current()['xray_auto'];
+        if ((new XrayAutoConfigService())->peerIdentity($uri, $settings) === null) {
+            return $this->describeAutoSelectCompatibility($groupId, $id);
+        }
+        $parts = parse_url($uri);
+        parse_str($parts['query'] ?? '', $options);
+        if (in_array(strtolower($parts['scheme']), ['hysteria2', 'hy2'], true)
+            || in_array('h3', explode(',', $options['alpn'] ?? ''), true)) {
+            return $t('udp');
+        }
+
+        try {
+            $addresses = (new NetworkTargetGuard())->validatedRequestAddresses($uri, false);
+        } catch (\Fireball\VpnManagerV2\Exceptions\ThreeXuiTransportException) {
+            return $t('address');
+        }
+        $address = str_contains($addresses[0], ':') ? '[' . $addresses[0] . ']' : $addresses[0];
+        $connection = @stream_socket_client('tcp://' . $address . ':' . (int)$parts['port'], timeout: 1.5);
+        if (!is_resource($connection)) {
+            return $t('failed');
+        }
+        fclose($connection);
+        return $t('connected');
+    }
+
     /** Plan-owned sources shown read-only on the client's subscription. */
     public function planItemsForParent(int $parentId): array
     {
@@ -266,38 +298,38 @@ final class ExternalVpnSourceService
         if (!$item) {
             throw new \InvalidArgumentException('external_source_missing');
         }
-        if ($onlyDue && (empty($item['is_enabled'])
-            || strtotime((string)$item['updated_at']) > time() - ExternalSourceRepository::REFRESH_INTERVAL_SECONDS)) {
+        $interval = $this->forBalancer
+            ? (int)(new SettingsService())->current()['xray_auto']['group_source_interval']
+            : ExternalSourceRepository::REFRESH_INTERVAL_SECONDS;
+        $nextAttempt = max(strtotime((string)$item['updated_at']) + $interval, strtotime((string)($item['sync_retry_at'] ?? '')));
+        if ($onlyDue && (empty($item['is_enabled']) || $nextAttempt > time())) {
             return 0;
         }
         try {
-            $source = $this->sources()->source($item);
-            $diagnostics = null;
-            $uris = (string)$item['source_type'] === 'subscription_url'
-                ? $this->extractUrisFromPayload($this->fetch($this->subscriptionUrl($source)), $diagnostics)
-                : [$source];
-            foreach ($uris as $uri) {
-                $this->validateUri($uri);
-            }
-            $database = db();
-            $database->beginTransaction();
-            try {
-                $current = $this->sources()->find($parentId, $id, true);
-                if (!$current) {
-                    throw new \InvalidArgumentException('external_source_missing');
-                }
-                $this->sources()->updateSnapshot($id, $uris, $diagnostics);
-                $hash = hash('sha256', json_encode(array_values($uris), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-                if ((string)$current['encrypted_snapshot'] === '' || $hash !== (string)$current['snapshot_hash']) {
-                    $this->touch($parentId);
-                }
-                $database->commit();
-            } catch (\Throwable $exception) {
-                $database->rollBack();
-                throw $exception;
-            }
+            [$uris, $diagnostics] = $this->readConfiguration((string)$item['source_type'], $this->sources()->source($item));
         } catch (\Throwable $exception) {
-            $this->sources()->recordFailure($id, $this->safeError($exception));
+            $this->sources()->recordFailure($id, $item, $this->safeError($exception), $interval);
+            throw $exception;
+        }
+
+        $database = db();
+        $database->beginTransaction();
+        try {
+            $current = $this->sources()->find($parentId, $id, true);
+            if (!$current || $current['encrypted_source'] !== $item['encrypted_source']
+                || (bool)$current['is_enabled'] !== (bool)$item['is_enabled']) {
+                $database->commit();
+                return 0;
+            }
+            $this->sources()->updateSnapshot($id, $uris, $diagnostics);
+            $hash = hash('sha256', json_encode($uris, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+            if (!empty($current['is_enabled'])
+                && (empty($current['encrypted_snapshot']) || $hash !== (string)$current['snapshot_hash'])) {
+                $this->touch($parentId);
+            }
+            $database->commit();
+        } catch (\Throwable $exception) {
+            $database->rollBack();
             throw $exception;
         }
         $this->log('subscription.external_source_synced', $parentId, $id, $adminId, [
@@ -306,6 +338,157 @@ final class ExternalVpnSourceService
         ]);
 
         return count($uris);
+    }
+
+    /** Normalize and fetch a source once, using the same validator for previews and refreshes. */
+    private function readConfiguration(string $type, string $source, bool $requireGroupCompatibility = false): array
+    {
+        $diagnostics = null;
+        if ($type === 'subscription_url') {
+            $source = $this->subscriptionUrl($source);
+            $uris = $this->extractUrisFromPayload($this->fetch($source), $diagnostics);
+        } else {
+            $source = trim($source);
+            $this->validateUri($source);
+            $uris = [$source];
+        }
+        if ($this->forBalancer) {
+            $settings = (new SettingsService())->current()['xray_auto'];
+            $report = (new XrayAutoConfigService())->diagnose($uris, $settings);
+            $diagnostics = ($diagnostics ?? ['received' => 1, 'parsed' => 1]) + [
+                'compatible' => $report['compatible'],
+                'incompatible' => $report['total'] - $report['compatible'],
+                'reasons' => $report['reasons'],
+            ];
+            if (($type === 'subscription_url' || $requireGroupCompatibility) && $report['compatible'] === 0) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_external_edit_incompatible'));
+            }
+        }
+
+        return [$uris, $diagnostics, $source];
+    }
+
+    public function previewGroupEdit(int $groupId, int $id, string $name, string $newSource): array
+    {
+        $current = $this->groupSource($groupId, $id);
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 160) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_name'));
+        }
+        $before = $this->sources()->snapshotUris($current);
+        $configuration = $this->configuration($current);
+        $configuration['name'] = $name;
+        $after = $before;
+        if (trim($newSource) !== '') {
+            $type = (string)$current['source_type'];
+            [$after, $report, $source] = $this->readConfiguration($type, $newSource, true);
+            $json = json_encode($after, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $configuration = array_replace($configuration, [
+                'encrypted_source' => SecretCipher::encrypt($source),
+                'source_hash' => hash('sha256', $type . "\0" . $source),
+                'source_preview' => $this->preview($type, $source),
+                'encrypted_snapshot' => SecretCipher::encrypt($json),
+                'snapshot_hash' => hash('sha256', $json),
+                'config_count' => count($after),
+                'diagnostics_json' => json_encode($report, JSON_THROW_ON_ERROR),
+                'last_sync_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        return [
+            'version' => $this->configurationVersion($current),
+            'configuration' => $configuration,
+            'changes' => $this->summarizeChanges($before, $after),
+        ];
+    }
+
+    public function applyGroupEdit(int $groupId, int $id, array $preview, ?int $adminId = null): void
+    {
+        $this->updateGroupConfiguration($groupId, $id, $preview, $adminId);
+    }
+
+    public function restoreGroupConfiguration(int $groupId, int $id, ?int $adminId = null): void
+    {
+        $this->updateGroupConfiguration($groupId, $id, null, $adminId);
+    }
+
+    private function updateGroupConfiguration(int $groupId, int $id, ?array $preview, ?int $adminId): void
+    {
+        (new VpnReconciliationLock())->externalSource($id, function () use ($groupId, $id, $preview): void {
+            $database = db();
+            $database->beginTransaction();
+            try {
+                $current = $this->groupSource($groupId, $id, true);
+                if ($preview === null && !empty($current['previous_configuration'])) {
+                    $configuration = json_decode(SecretCipher::decrypt($current['previous_configuration']), true, 16, JSON_THROW_ON_ERROR);
+                } elseif ($preview !== null && hash_equals($this->configurationVersion($current), $preview['version'])) {
+                    $configuration = $preview['configuration'];
+                } else {
+                    throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_external_edit_stale'));
+                }
+                $original = $this->configuration($current);
+                if ($configuration !== $original) {
+                    $previous = SecretCipher::encrypt(json_encode($original, JSON_THROW_ON_ERROR));
+                    $this->sources()->replaceGroupConfiguration($current, $configuration, $previous);
+                    if (!empty($current['is_enabled']) && $configuration['snapshot_hash'] !== $original['snapshot_hash']) {
+                        $this->touch($groupId);
+                    }
+                }
+                $database->commit();
+            } catch (\Throwable $exception) {
+                $database->rollBack();
+                throw $exception;
+            }
+        });
+        $this->log($preview === null ? 'subscription.external_source_restored' : 'subscription.external_source_edited',
+            $groupId, $id, $adminId);
+    }
+
+    private function groupSource(int $groupId, int $id, bool $lock = false): array
+    {
+        $item = $this->forBalancer ? $this->sources()->find($groupId, $id, $lock) : null;
+        if (!$item) {
+            throw new \InvalidArgumentException('external_source_missing');
+        }
+        return $item;
+    }
+
+    private function configuration(array $item): array
+    {
+        return array_intersect_key($item, array_flip(['name', 'encrypted_source', 'source_hash', 'source_preview',
+            'encrypted_snapshot', 'snapshot_hash', 'config_count', 'diagnostics_json', 'last_sync_at']));
+    }
+
+    private function configurationVersion(array $item): string
+    {
+        return hash('sha256', json_encode([$item['name'], $item['encrypted_source'], $item['snapshot_hash']], JSON_THROW_ON_ERROR));
+    }
+
+    private function summarizeChanges(array $before, array $after): array
+    {
+        $key = $this->technicalKey(...);
+        $old = array_combine(array_map($key, $before), $before);
+        $new = array_combine(array_map($key, $after), $after);
+        $removed = array_diff_key($old, $new);
+        $added = array_diff_key($new, $old);
+        $modified = count(array_diff_assoc(array_intersect_key($old, $new), $new));
+
+        // Match changed credentials and transport parameters at the same endpoint without exposing them.
+        $endpoint = static function (string $uri): string {
+            $parts = parse_url($uri);
+            return strtolower(($parts['scheme'] ?? '') . '://' . ($parts['host'] ?? '') . ':' . ($parts['port'] ?? ''));
+        };
+        $removedEndpoints = array_count_values(array_map($endpoint, $removed));
+        foreach ($added as $uri) {
+            $address = $endpoint($uri);
+            if (!empty($removedEndpoints[$address])) {
+                $removedEndpoints[$address]--;
+                $modified++;
+                unset($added[$key($uri)]);
+            }
+        }
+
+        return ['added' => count($added), 'removed' => array_sum($removedEndpoints), 'changed' => $modified];
     }
 
     public function toggle(int $parentId, int $id, bool $enabled, ?int $adminId = null): bool
@@ -377,63 +560,56 @@ final class ExternalVpnSourceService
         }
     }
 
-    /** Refresh each inherited plan once, including plans of linked subscriptions. */
+    /** Force a refresh of inherited sources and the enabled groups assigned to the selected subscriptions. */
     public function syncForSubscriptions(array $subscriptionIds, ?int $adminId = null): array
     {
-        $owners = [];
+        $groupPlans = [];
         foreach ($subscriptionIds as $subscriptionId) {
-            $owners['subscriptions'][(int)$subscriptionId] = true;
-            $planId = $this->sources()->planIdForSubscription((int)$subscriptionId);
-            if ($planId > 0) {
-                $owners['plans'][$planId] = true;
-            }
-            $presetId = $this->sources()->presetIdForSubscription((int)$subscriptionId);
-            if ($presetId > 0) {
-                $owners['presets'][$presetId] = true;
+            $plan = $this->sources()->planIdForSubscription((int)$subscriptionId);
+            if ($plan > 0) {
+                $groupPlans[$plan] = $plan;
             }
         }
 
         $result = ['synced' => 0, 'failed' => 0];
-        foreach ($owners as $scope => $ids) {
-            $service = $scope === 'subscriptions' ? $this
-                : new self(revisions: $this->revisions, forPlan: $scope === 'plans', forPreset: $scope === 'presets', fetcher: $this->fetcher);
-            foreach (array_keys($ids) as $id) {
-                foreach ($service->itemsForParent($id) as $item) {
-                    if (empty($item['is_enabled']) || $item['source_type'] !== 'subscription_url') {
-                        continue;
-                    }
-                    try {
-                        $service->sync($id, (int)$item['id'], $adminId);
-                        $result['synced']++;
-                    } catch (\Throwable) {
-                        $result['failed']++;
-                    }
-                }
+        $cursor = 0;
+        do {
+            $items = $this->sources()->syncCandidates(100, $subscriptionIds, array_values($groupPlans), force: true, afterId: $cursor);
+            $batch = $this->refreshCandidates($items, false, $adminId);
+            $result['synced'] += $batch['synced'];
+            $result['failed'] += $batch['failed'];
+            if (count($items) === 100) {
+                $cursor = (int)end($items)['id'];
             }
-        }
+        } while (count($items) === 100);
 
         return $result;
     }
 
-    public function syncAll(int $limit = 20, ?array $subscriptionIds = null): array
+    public function syncAll(int $limit = 20, ?array $subscriptionIds = null, array $groupPlanIds = []): array
+    {
+        $interval = (int)(new SettingsService())->current()['xray_auto']['group_source_interval'];
+        return $this->refreshCandidates($this->sources()->syncCandidates($limit, $subscriptionIds, $groupPlanIds, $interval), true);
+    }
+
+    private function refreshCandidates(array $items, bool $onlyDue, ?int $adminId = null): array
     {
         $result = ['processed' => 0, 'synced' => 0, 'failed' => 0, 'configs' => 0];
-        foreach ($this->sources()->syncCandidates($limit, $subscriptionIds) as $item) {
+        foreach ($items as $item) {
             $result['processed']++;
+            $planId = (int)$item['plan_id'];
+            $presetId = (int)$item['preset_id'];
+            $balancerId = (int)$item['balancer_group_id'];
+            $forBalancer = $balancerId > 0;
+            $forPreset = $presetId > 0 && !$forBalancer;
+            $forPlan = $planId > 0 && !$forPreset && !$forBalancer;
+            $service = ($forPlan === $this->forPlan && $forPreset === $this->forPreset && $forBalancer === $this->forBalancer) ? $this
+                : new self(revisions: $this->revisions, forPlan: $forPlan, forPreset: $forPreset, fetcher: $this->fetcher,
+                    fetchTimeout: $this->fetchTimeout, forBalancer: $forBalancer);
             try {
-                $planId = (int)($item['plan_id'] ?? 0);
-                $presetId = (int)($item['preset_id'] ?? 0);
-                $balancerId = (int)($item['balancer_group_id'] ?? 0);
-                $forBalancer = $balancerId > 0;
-                $forPreset = $presetId > 0 && !$forBalancer;
-                $forPlan = $planId > 0 && !$forPreset && !$forBalancer;
-                $service = ($forPlan === $this->forPlan && $forPreset === $this->forPreset && $forBalancer === $this->forBalancer) ? $this
-                    : new self(revisions: $this->revisions, forPlan: $forPlan, forPreset: $forPreset, fetcher: $this->fetcher,
-                        fetchTimeout: $this->fetchTimeout, forBalancer: $forBalancer);
                 $count = $service->sync(
                     $balancerId ?: ($presetId ?: ($planId ?: (int)$item['parent_subscription_id'])),
-                    (int)$item['id'],
-                    onlyDue: true
+                    (int)$item['id'], $adminId, $onlyDue
                 );
                 if ($count > 0) {
                     $result['configs'] += $count;
@@ -600,6 +776,12 @@ final class ExternalVpnSourceService
         }
         if (mb_strlen($name) > 160) {
             throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_name'));
+        }
+        if ($this->forBalancer && $diagnostics === null) {
+            $settings = (new SettingsService())->current()['xray_auto'];
+            $report = (new XrayAutoConfigService())->diagnose($uris, $settings);
+            $diagnostics = ['received' => count($uris), 'parsed' => count($uris), 'compatible' => $report['compatible'],
+                'incompatible' => $report['total'] - $report['compatible'], 'reasons' => $report['reasons']];
         }
         $json = json_encode(array_values($uris), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $sourceHash = hash('sha256', $type . "\0" . $source);

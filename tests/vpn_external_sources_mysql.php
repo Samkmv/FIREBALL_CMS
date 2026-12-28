@@ -67,6 +67,8 @@ try {
     $pdo->exec('CREATE TABLE plugin_migrations (id INT AUTO_INCREMENT PRIMARY KEY, plugin_slug VARCHAR(191),
         migration VARCHAR(255), executed_at DATETIME, UNIQUE (plugin_slug, migration)) ENGINE=InnoDB');
     $pdo->exec('CREATE TABLE plugins (slug VARCHAR(191) PRIMARY KEY, version VARCHAR(30), updated_at DATETIME) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE plugin_settings (plugin_slug VARCHAR(191), setting_key VARCHAR(100),
+        setting_value LONGTEXT, updated_at DATETIME, PRIMARY KEY (plugin_slug, setting_key)) ENGINE=InnoDB');
     $pdo->exec("INSERT INTO plugins VALUES ('vpn-manager-v2', '4.0.0-dev.11', NOW())");
     $pending = \Fireball\VpnManagerV2\Services\VpnV2SchemaUpgradeService::ADDITIVE_MIGRATIONS;
     foreach (glob($migrations . '*.sql') as $file) {
@@ -83,6 +85,31 @@ try {
     $pdo->exec("INSERT INTO vpn_v2_subscriptions
         (id, user_id, plan_id, status, starts_at, subscription_token, created_by, created_at, updated_at)
         VALUES (12, 1, 9, 'active', NOW(), 'fixture-token', 1, NOW(), NOW())");
+
+    $pdo->exec("INSERT INTO vpn_v2_servers
+        (id, name, code, panel_url, is_enabled, created_at, updated_at)
+        VALUES (50, 'Legacy fixture', 'fixture-legacy', 'https://panel.example.test', 0, NOW(), NOW())");
+    $pdo->exec("INSERT INTO vpn_v2_inbounds
+        (id, server_id, remote_inbound_id, name, protocol, port, network, security,
+         settings_json, stream_settings_json, created_at, updated_at)
+        VALUES (50, 50, '193', 'Legacy inbound', 'vless', 8443, 'tcp', 'reality', '{}', '{}', NOW(), NOW())");
+    $pdo->exec("INSERT INTO vpn_v2_plans (id, name, created_at, updated_at) VALUES (50, 'Legacy plan', NOW(), NOW())");
+    $pdo->exec("INSERT INTO vpn_v2_subscriptions
+        (id, user_id, plan_id, status, starts_at, expires_at, traffic_limit_bytes, device_limit, subscription_token,
+         created_by, created_at, updated_at)
+        VALUES (50, 1, 50, 'active', NOW(), DATE_ADD(NOW(), INTERVAL 30 DAY), 19000, 3,
+         'synthetic-legacy-token', 1, NOW(), NOW())");
+    db()->query("INSERT INTO vpn_v2_subscription_nodes
+        (id, subscription_id, server_id, inbound_id, remote_client_id, client_uuid, encrypted_client_credential,
+         client_email, client_sub_id, protocol, network, security, flow, status,
+         traffic_used_bytes, created_at, updated_at)
+        VALUES (50, 50, 50, 50, 'remote-fixture', '00000000-0000-4000-8000-000000000050', ?,
+         'legacy@example.test', 'synthetic-subid', 'vless', 'tcp', 'reality', 'xtls-rprx-vision', 'active', 250,
+         NOW(), NOW())", [SecretCipher::encrypt('synthetic-credential')]);
+    $legacy = static fn(): array => array_map(static fn(string $table): array =>
+        db()->query("SELECT * FROM vpn_v2_{$table} WHERE id = 50")->getOne(),
+        ['subscriptions', 'subscription_nodes', 'inbounds', 'servers', 'plans']);
+    $legacySnapshot = $legacy();
 
     $check = static function (bool $valid, string $message): void {
         if (!$valid) {
@@ -104,6 +131,7 @@ try {
     }
     $apply();
     $apply();
+    $check($legacy() === $legacySnapshot, 'Additive migrations preserve legacy credentials, tokens, inbounds, limits and traffic.');
     $row = db()->query('SELECT subscription_token, plan_id, revision FROM vpn_v2_subscriptions WHERE id = 12')->getOne();
     $check((int)db()->query('SELECT COUNT(*) FROM plugin_migrations')->getColumn() === count(glob($migrations . '*.sql'))
         && $row['subscription_token'] === 'fixture-token' && (int)$row['plan_id'] === 9 && (int)$row['revision'] === 1,
@@ -230,6 +258,70 @@ try {
         'name' => 'Group A', 'members' => "source:$inherited\ngroup_source:$privateUrl\ngroup_source:$privateNode",
         'fallback' => 'specified', 'fallback_member' => 'group_source:' . $privateNode,
     ]));
+    $groupRepository = new ExternalSourceRepository(forBalancer: true);
+    $lastGood = $groupRepository->find($groupA, $privateUrl);
+    $revisionFor = static fn(int $id): int => (int)db()->query(
+        'SELECT revision FROM vpn_v2_subscriptions WHERE id = ?', [$id]
+    )->getColumn();
+    $groupRevision = $revisionFor(12);
+    db()->query('UPDATE vpn_v2_external_sources SET updated_at = ? WHERE id = ?', ['2000-01-01', $privateUrl]);
+    $check($dispatch->syncAll(2, [12])['synced'] === 0 && $dispatch->syncAll(2, [12], [999])['synced'] === 0,
+        'Legacy and unrelated plan requests do not refresh a private group.');
+    $check($dispatch->syncAll(2, [12], [9])['synced'] === 1 && $revisionFor(12) === $groupRevision,
+        'The assigned plan refreshes its private source and identical contents keep the revision.');
+    $inlineTarget = str_replace('192.0.2.15', '192.0.2.39', $node);
+    $inlineService = new ExternalVpnSourceService(fetcher: static fn(): string => $inlineTarget);
+    $inlineEndpoint = new \Fireball\VpnManagerV2\Services\VpnSubscriptionEndpointService(externalSources: $inlineService);
+    db()->query('UPDATE vpn_v2_external_sources SET updated_at = ? WHERE id = ?', ['2000-01-01', $privateUrl]);
+    $check(!str_contains($inlineEndpoint->respond($token, 'plain')->body, '192.0.2.39')
+        && $groupRepository->find($groupA, $privateUrl)['snapshot_hash'] === $lastGood['snapshot_hash'],
+        'Plain refresh does not access private group sources.');
+    $inlineProfiles = json_decode($inlineEndpoint->respond($token, 'xray')->body, true);
+    $check($contains($inlineProfiles[1], '192.0.2.39') && !$contains($inlineProfiles[0], '192.0.2.39')
+        && !$contains($inlineProfiles[2], '192.0.2.39'), 'A real Xray request refreshes only the authorized group.');
+    $groupSources->sync($groupA, $privateUrl);
+    $groupRevision = $revisionFor(12);
+    $groupPrivateBody = '';
+    db()->query('UPDATE vpn_v2_external_sources SET updated_at = ? WHERE id = ?', ['2000-01-01', $privateUrl]);
+    $failing = new ExternalVpnSourceService(fetcher: static fn(): string => '');
+    $check($failing->syncAll(2, [12], [9])['failed'] === 1 && $failing->syncAll(2, [12], [9])['processed'] === 0
+        && $groupRepository->find($groupA, $privateUrl)['snapshot_hash'] === $lastGood['snapshot_hash']
+        && $revisionFor(12) === $groupRevision && str_contains($export()->body, '192.0.2.33'),
+        'Failed refresh leaves the previous group available and schedules a bounded retry.');
+
+    $groupPrivateBody = str_replace('192.0.2.15', '192.0.2.35', $node);
+    $candidate = $groupSources->previewGroupEdit($groupA, $privateUrl, 'Updated source', 'https://updated.example.test/synthetic');
+    $check($candidate['changes'] === ['added' => 1, 'removed' => 1, 'changed' => 0]
+        && !str_contains(json_encode($candidate['changes']), '192.0.2.35')
+        && $groupRepository->find($groupA, $privateUrl)['name'] === 'Group URL', 'Preview returns a credential-free diff without writes.');
+    $groupBeforeEdit = $groupRecords->find($groupA);
+    $groupSources->applyGroupEdit($groupA, $privateUrl, $candidate);
+    $updated = $groupRepository->find($groupA, $privateUrl);
+    $check($updated['name'] === 'Updated source' && $updated['sort_order'] === $lastGood['sort_order']
+        && $groupRecords->find($groupA) === $groupBeforeEdit && str_contains($export()->body, '192.0.2.35'),
+        'Replacement retains membership, order, options and identity.');
+    try {
+        $groupSources->applyGroupEdit($groupA, $privateUrl, $candidate);
+        throw new LogicException('A stale preview must not overwrite the source.');
+    } catch (\Fireball\VpnManagerV2\Exceptions\ValidationException) {
+        $check($groupRepository->find($groupA, $privateUrl)['snapshot_hash'] === $updated['snapshot_hash'],
+            'A stale replacement keeps the newer configuration.');
+    }
+    $second = new PDO('mysql:unix_socket=' . $scratch . '/db.sock;charset=utf8mb4', 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $second->exec('USE ' . $fixture);
+    $second->query("SELECT GET_LOCK('vpn_v2:external_source:" . $privateUrl . "', 0)")->fetchColumn();
+    try {
+        $groupSources->sync($groupA, $privateUrl);
+        throw new LogicException('A second worker must not refresh an already locked source.');
+    } catch (\Fireball\VpnManagerV2\Exceptions\ProvisioningException) {
+        $check($groupRepository->find($groupA, $privateUrl)['snapshot_hash'] === $updated['snapshot_hash'],
+            'The advisory lock excludes a second concurrent refresh.');
+    } finally {
+        $second->query("SELECT RELEASE_LOCK('vpn_v2:external_source:" . $privateUrl . "')")->fetchColumn();
+    }
+    $groupSources->restoreGroupConfiguration($groupA, $privateUrl);
+    $check($groupRepository->find($groupA, $privateUrl)['source_hash'] === $lastGood['source_hash']
+        && str_contains($export()->body, '192.0.2.33'), 'Rollback restores the encrypted snapshot and source URL.');
     $check($groupSources->toggle($groupA, $privateUrl, false) && !str_contains($export()->body, '192.0.2.33')
         && $groupSources->toggle($groupA, $privateUrl, true) && str_contains($export()->body, '192.0.2.33'),
         'The source can be disabled or restored independently of its group.');
@@ -270,9 +362,37 @@ try {
         && !str_contains($only->body, '192.0.2.33') && !str_contains($export()->body, '192.0.2.34')
         && !str_contains($endpoint->respond($onlyToken, 'plain', refreshExternal: false)->body, '192.0.2.34'),
         'A subscription with no ordinary servers can still use its own group only.');
+    $routing = new \Fireball\VpnManagerV2\Services\XrayRoutingProfileService();
+    $routeId = $routing->save(0, ['name' => 'Fixture routes', 'rules' => [
+        ['target' => 'block', 'domains' => 'blocked.example.test'],
+        ['target' => 'group:' . $groupB, 'domains' => 'linked.example.test'],
+        ['target' => 'group:' . $onlyGroup, 'domains' => 'unauthorized.example.test'],
+    ]]);
+    $groups->change($groupA, 'save', array_replace($groupSettings, [
+        'name' => 'Group A', 'members' => "source:$inherited\ngroup_source:$privateUrl",
+        'group_routing_profile_id' => $routeId,
+    ]));
+    $routed = json_decode($export()->body, true, 64, JSON_THROW_ON_ERROR);
+    $check($contains($routed[1], 'blocked.example.test') && !$contains($routed[0], 'blocked.example.test')
+        && !$contains($routed[2], 'blocked.example.test'), 'A routing profile affects only the group referencing it.');
+    $linkedRules = $routed[1]['routing']['rules'];
+    $check($linkedRules[3]['balancerTag'] === 'vpn-group-' . $groupB && $linkedRules[4]['outboundTag'] === 'vpn-block'
+        && !str_contains($export()->body, '192.0.2.34'),
+        'Named group routing includes only authorized targets and blocks an inaccessible group.');
+    try {
+        $routing->save($routeId, ['name' => 'Stale edit', 'revision' => 0]);
+        throw new LogicException('Expected to reject a stale route edit.');
+    } catch (\Fireball\VpnManagerV2\Exceptions\ValidationException) {
+        $check($routing->load($routeId)['rules'][0]['domains'] === ['domain:blocked.example.test'],
+            'A stale routing edit does not overwrite active rules.');
+    }
+    $preserved = db()->query('SELECT subscription_token, plan_id, device_limit FROM vpn_v2_subscriptions WHERE id = 13')->getOne();
+    $check($preserved['subscription_token'] === $onlyToken && (int)$preserved['plan_id'] === 10
+        && (int)$preserved['device_limit'] === 0, 'Refresh and routing keep the token, plan and device limit.');
     $groups->change($onlyGroup, 'delete', []);
     $check((int)db()->query('SELECT COUNT(*) FROM vpn_v2_external_sources WHERE id = ?', [$extraSource])->getColumn() === 0,
         'Deleting a group removes its exclusive source records.');
+    $check($legacy() === $legacySnapshot, 'Operations in other plans leave legacy records unchanged.');
     echo "PASS: MySQL migrations, source attachment and refresh, inherited Xray JSON, isolated groups and rollback.\n";
 } finally {
     $pdo->exec('DROP DATABASE ' . $fixture);

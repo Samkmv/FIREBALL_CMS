@@ -4,6 +4,7 @@ namespace Fireball\VpnManagerV2\Repositories;
 
 use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Support\SecretCipher;
+use PDOException;
 
 final class ExternalSourceRepository
 {
@@ -56,6 +57,7 @@ final class ExternalSourceRepository
             'SELECT id, parent_subscription_id, source_type, name, source_preview, source_hash,
                     config_count, is_enabled, sort_order, sync_status, last_sync_at, last_error,
                     created_at, updated_at, diagnostics_json
+                    ' . ($this->forBalancer ? ', sync_retry_at, (previous_configuration IS NOT NULL) AS has_previous' : '') . '
              FROM vpn_v2_external_sources
              WHERE parent_subscription_id = ? AND deleted_at IS NULL
              ORDER BY sort_order ASC, id ASC',
@@ -197,22 +199,61 @@ final class ExternalSourceRepository
         $now = date('Y-m-d H:i:s');
         $this->ownedQuery(
             'UPDATE vpn_v2_external_sources
-             SET encrypted_snapshot = ?, snapshot_hash = ?, config_count = ?, sync_status = \'synced\',
-                 last_sync_at = ?, last_error = NULL, updated_at = ?, diagnostics_json = ?
+             SET encrypted_snapshot = ?, snapshot_hash = ?, config_count = ?,
+                 sync_status = IF(is_enabled = 1, \'synced\', \'disabled\'),
+                 last_sync_at = ?, last_error = NULL, updated_at = ?, diagnostics_json = ?,
+                 sync_failures = 0, sync_retry_at = NULL
              WHERE id = ? AND deleted_at IS NULL',
             [SecretCipher::encrypt($json), hash('sha256', $json), count($uris), $now, $now,
                 $diagnostics === null ? null : json_encode($diagnostics, JSON_THROW_ON_ERROR), $id]
         );
     }
 
-    public function recordFailure(int $id, string $error): void
+    public function recordFailure(int $id, array $original, string $error, int $interval): void
     {
+        $failures = min(12, (int)($original['sync_failures'] ?? 0) + 1);
+        $delay = $this->forBalancer ? max($interval, min(3600, $interval * (2 ** min(4, $failures - 1)))) : $interval;
+        $now = time();
         $this->ownedQuery(
-            'UPDATE vpn_v2_external_sources
-             SET sync_status = \'sync_error\', last_error = ?, updated_at = ?
-             WHERE id = ? AND deleted_at IS NULL',
-            [mb_substr(trim($error), 0, 1000), date('Y-m-d H:i:s'), $id]
+            "UPDATE vpn_v2_external_sources
+             SET sync_status = 'sync_error', last_error = ?, updated_at = ?, sync_failures = ?, sync_retry_at = ?
+             WHERE id = ? AND is_enabled = 1 AND deleted_at IS NULL AND encrypted_source = ?",
+            [mb_substr(trim($error), 0, 1000), date('Y-m-d H:i:s', $now), $failures,
+                $this->forBalancer ? date('Y-m-d H:i:s', $now + $delay) : null, $id, $original['encrypted_source']]
         );
+    }
+
+    /** The caller locks the source row before replacing it. */
+    public function replaceGroupConfiguration(array $current, array $configuration, ?string $previous): void
+    {
+        if ($current['encrypted_source'] === $configuration['encrypted_source']
+            && $current['snapshot_hash'] === $configuration['snapshot_hash']) {
+            db()->query(
+                'UPDATE vpn_v2_external_sources SET name = ?, previous_configuration = ? WHERE id = ?',
+                [$configuration['name'], $previous, $current['id']]
+            );
+            return;
+        }
+        try {
+            db()->query(
+                "UPDATE vpn_v2_external_sources
+                 SET name = ?, encrypted_source = ?, source_hash = ?, relation_key = ?, source_preview = ?,
+                     encrypted_snapshot = ?, snapshot_hash = ?, config_count = ?, diagnostics_json = ?,
+                     previous_configuration = ?, sync_retry_at = NULL, sync_failures = 0,
+                     last_error = NULL, last_sync_at = ?, updated_at = ?,
+                     sync_status = IF(is_enabled = 1, 'synced', 'disabled')
+                 WHERE id = ? AND balancer_group_id = ? AND deleted_at IS NULL",
+                [$configuration['name'], $configuration['encrypted_source'], $configuration['source_hash'],
+                    $configuration['source_hash'], $configuration['source_preview'], $configuration['encrypted_snapshot'],
+                    $configuration['snapshot_hash'], $configuration['config_count'], $configuration['diagnostics_json'],
+                    $previous, $configuration['last_sync_at'], date('Y-m-d H:i:s'), $current['id'], $current['balancer_group_id']]
+            );
+        } catch (PDOException $exception) {
+            if ((int)($exception->errorInfo[1] ?? 0) === 1062) {
+                throw new \InvalidArgumentException('external_source_duplicate');
+            }
+            throw $exception;
+        }
     }
 
     public function setEnabled(int $parentId, int $id, bool $enabled): bool
@@ -221,7 +262,7 @@ final class ExternalSourceRepository
             'UPDATE vpn_v2_external_sources
              SET is_enabled = ?,
                  sync_status = IF(? = 1, IF(encrypted_snapshot IS NULL, \'pending\', \'synced\'), \'disabled\'),
-                 updated_at = ?
+                 updated_at = ?, sync_retry_at = NULL, sync_failures = 0
              WHERE id = ? AND parent_subscription_id = ? AND deleted_at IS NULL',
             [$enabled ? 1 : 0, $enabled ? 1 : 0, date('Y-m-d H:i:s'), $id, $parentId]
         );
@@ -355,9 +396,24 @@ final class ExternalSourceRepository
         )->getColumn();
     }
 
-    public function syncCandidates(int $limit = 20, ?array $subscriptionIds = null): array
-    {
-        $parameters = [date('Y-m-d H:i:s', time() - self::REFRESH_INTERVAL_SECONDS)];
+    public function syncCandidates(
+        int $limit = 20,
+        ?array $subscriptionIds = null,
+        array $groupPlanIds = [],
+        int $groupInterval = self::REFRESH_INTERVAL_SECONDS,
+        bool $force = false,
+        int $afterId = 0,
+    ): array {
+        $now = time();
+        $parameters = [$afterId];
+        $due = '';
+        if (!$force) {
+            $due = ' AND (src.sync_retry_at IS NULL OR src.sync_retry_at <= ?)
+                AND src.updated_at <= CASE WHEN src.balancer_group_id IS NULL THEN ? ELSE ? END';
+            array_push($parameters, date('Y-m-d H:i:s', $now),
+                date('Y-m-d H:i:s', $now - self::REFRESH_INTERVAL_SECONDS),
+                date('Y-m-d H:i:s', $now - $groupInterval));
+        }
         $scope = '';
         if ($subscriptionIds !== null) {
             $subscriptionIds = array_values(array_unique(array_filter(array_map('intval', $subscriptionIds))));
@@ -365,21 +421,35 @@ final class ExternalSourceRepository
                 return [];
             }
             $ids = implode(',', array_fill(0, count($subscriptionIds), '?'));
-            $scope = " AND (parent_subscription_id IN ({$ids}) OR plan_id IN (
+            $scope = " AND (src.parent_subscription_id IN ({$ids}) OR src.plan_id IN (
                 SELECT plan_id FROM vpn_v2_subscriptions WHERE id IN ({$ids})
-            ) OR preset_id IN (
+            ) OR src.preset_id IN (
                 SELECT p.server_preset_id FROM vpn_v2_subscriptions s
                 INNER JOIN vpn_v2_plans p ON p.id = s.plan_id
                 WHERE s.id IN ({$ids}) AND p.server_preset_id IS NOT NULL
-            ))";
+            )";
             array_push($parameters, ...$subscriptionIds, ...$subscriptionIds, ...$subscriptionIds);
+            if ($groupPlanIds !== []) {
+                $plans = implode(',', array_fill(0, count($groupPlanIds), '?'));
+                $scope .= " OR EXISTS (
+                    SELECT 1 FROM vpn_v2_balancer_group_plans gp
+                    INNER JOIN vpn_v2_plans p ON p.id = gp.plan_id AND p.deleted_at IS NULL
+                    WHERE gp.group_id = src.balancer_group_id AND gp.plan_id IN ({$plans})
+                )";
+                array_push($parameters, ...$groupPlanIds);
+            }
+            $scope .= ')';
         }
 
         return db()->query(
-            "SELECT * FROM vpn_v2_external_sources
-             WHERE source_type = 'subscription_url' AND is_enabled = 1 AND deleted_at IS NULL
-               AND updated_at <= ?{$scope}
-             ORDER BY updated_at ASC, id ASC LIMIT " . max(1, min(200, $limit)),
+            "SELECT src.id, src.balancer_group_id, src.preset_id, src.plan_id, src.parent_subscription_id
+             FROM vpn_v2_external_sources src
+             WHERE src.id > ? AND src.source_type = 'subscription_url' AND src.is_enabled = 1 AND src.deleted_at IS NULL
+             AND (src.balancer_group_id IS NULL OR EXISTS (
+                SELECT 1 FROM vpn_v2_balancer_groups g WHERE g.id = src.balancer_group_id AND g.is_enabled = 1
+             )){$due}{$scope}
+             ORDER BY " . ($force ? 'src.id' : 'COALESCE(src.sync_retry_at, src.updated_at), src.id')
+                . ' LIMIT ' . max(1, min(200, $limit)),
             $parameters
         )->get() ?: [];
     }

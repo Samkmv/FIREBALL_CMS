@@ -1453,6 +1453,49 @@
         refresh();
     }
 
+    function setupRoutingForm(form) {
+        var list = form.querySelector('[data-vpn-route-rules]');
+        var template = form.querySelector('[data-vpn-route-template]');
+        var add = form.querySelector('[data-vpn-route-add]');
+        var next = list.children.length;
+
+        function updateButtons() {
+            add.disabled = list.children.length >= 50;
+            Array.from(list.children).forEach(function (row, index) {
+                row.querySelector('[data-vpn-route-action="up"]').disabled = index === 0;
+                row.querySelector('[data-vpn-route-action="down"]').disabled = index === list.children.length - 1;
+            });
+        }
+        add.addEventListener('click', function () {
+            if (add.disabled) return;
+            var row = template.content.firstElementChild.cloneNode(true);
+            row.querySelectorAll('[name]').forEach(function (field) {
+                field.name = field.name.replace('[NEW]', '[' + next + ']');
+            });
+            next++;
+            list.append(row);
+            updateButtons();
+            row.querySelector('[name$="[domains]"]').focus();
+        });
+        list.addEventListener('click', function (event) {
+            var button = event.target.closest('[data-vpn-route-action]');
+            var row = button && button.closest('[data-vpn-route-row]');
+            if (!row) return;
+            if (button.dataset.vpnRouteAction === 'remove') {
+                var nearby = row.nextElementSibling || row.previousElementSibling;
+                row.remove();
+                (nearby ? nearby.querySelector('[data-vpn-route-action="remove"]') : add).focus();
+            } else if (button.dataset.vpnRouteAction === 'up' && row.previousElementSibling) {
+                row.previousElementSibling.before(row);
+            } else if (button.dataset.vpnRouteAction === 'down' && row.nextElementSibling) {
+                row.nextElementSibling.after(row);
+            }
+            updateButtons();
+            if (button.disabled && row.isConnected) row.querySelector('[data-vpn-route-action="remove"]').focus();
+        });
+        updateButtons();
+    }
+
     function setupBalancerForm(form) {
         var editor = form.querySelector('[data-vpn-balancer-members]');
         var raw = editor.querySelector('[data-vpn-member-raw]');
@@ -1491,6 +1534,19 @@
 
         function updateStrategy() {
             var showCosts = strategy.value === 'leastLoad';
+            var priority = strategy.value === 'primaryReserve';
+            fallbackMode.querySelector('[value="first"]').disabled = priority;
+            if (priority && fallbackMode.value === 'first') {
+                fallbackMode.value = 'block';
+            }
+            if (fallback.options.length > 1) {
+                fallback.options[1].disabled = priority;
+                if (priority && fallback.selectedIndex === 1) {
+                    fallback.value = '';
+                    fallbackKey = '';
+                }
+            }
+            updateFallback();
             advanced.hidden = !showCosts;
             advanced.querySelectorAll('input').forEach(function (input) { input.disabled = !showCosts; });
             list.querySelectorAll('[data-vpn-member-weight]').forEach(function (label) {
@@ -1588,6 +1644,7 @@
             buttons.hidden = false;
         });
         document.querySelectorAll('[data-vpn-balancer-form]').forEach(setupBalancerForm);
+        document.querySelectorAll('[data-vpn-route-editor]').forEach(setupRoutingForm);
         document.querySelectorAll('[data-vpn-v2-plan-nodes]').forEach(setupPlanNodes);
         document.querySelectorAll('[data-vpn-v2-connection-order]').forEach(setupConnectionOrder);
         setupProfileCopy();

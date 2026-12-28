@@ -33,7 +33,7 @@ final class XrayProfileImport
                 }
                 continue;
             }
-            if (($outbound['protocol'] ?? null) !== 'vless' || isset($stream['finalmask'])) {
+            if (($outbound['protocol'] ?? null) !== 'vless') {
                 continue;
             }
             $params = $this->vlessParameters($stream, $extended);
@@ -115,6 +115,10 @@ final class XrayProfileImport
             return null;
         }
         if ($security === 'reality' && is_array($reality = $stream['realitySettings'] ?? null)) {
+            if (isset($stream['finalmask']) || array_diff(array_keys($reality),
+                ['serverName', 'fingerprint', 'password', 'publicKey', 'shortId', 'spiderX', 'mldsa65Verify', 'show']) !== []) {
+                return null;
+            }
             $params += [
                 'sni' => $reality['serverName'] ?? '', 'fp' => $reality['fingerprint'] ?? 'chrome',
                 'pbk' => $reality['password'] ?? $reality['publicKey'] ?? '', 'sid' => $reality['shortId'] ?? '',
@@ -138,6 +142,16 @@ final class XrayProfileImport
         if (!empty($tls['alpn'])) {
             $params['alpn'] = implode(',', $tls['alpn']);
         }
+        if (isset($tls['pinnedPeerCertSha256'])) {
+            $params['pcs'] = $tls['pinnedPeerCertSha256'];
+        }
+        if (isset($stream['finalmask'])) {
+            if (!in_array($type, ['xhttp', 'splithttp'], true) || ($tls['alpn'] ?? []) !== ['h3']
+                || XrayExtendedTransport::finalMask($stream['finalmask']) === null) {
+                return null;
+            }
+            $params['fm'] = json_encode($stream['finalmask'], JSON_THROW_ON_ERROR);
+        }
         return $params;
     }
 
@@ -155,15 +169,22 @@ final class XrayProfileImport
             return null;
         }
         $params = ['sni' => $tls['serverName'] ?? $address];
+        if (isset($tls['pinnedPeerCertSha256'])) {
+            $params['pinSHA256'] = $tls['pinnedPeerCertSha256'];
+        }
         if (isset($stream['finalmask'])) {
-            $mask = $stream['finalmask'];
-            $udp = $mask['udp'] ?? [];
-            if (!is_array($mask) || array_keys($mask) !== ['udp'] || !is_array($udp) || count($udp) !== 1
-                || ($udp[0]['type'] ?? null) !== 'salamander' || !is_array($udp[0]['settings'] ?? null)
-                || array_keys($udp[0]['settings']) !== ['password'] || !is_string($udp[0]['settings']['password'])) {
+            $mask = XrayExtendedTransport::finalMask($stream['finalmask']);
+            if ($mask === null) {
                 return null;
             }
-            $params += ['obfs' => 'salamander', 'obfs-password' => $udp[0]['settings']['password']];
+            $udp = $mask['udp'] ?? [];
+            if (($udp[0]['type'] ?? null) === 'salamander') {
+                $params += ['obfs' => 'salamander', 'obfs-password' => $udp[0]['settings']['password']];
+                unset($mask['udp']);
+            }
+            if ($mask !== []) {
+                $params['fm'] = json_encode($mask, JSON_THROW_ON_ERROR);
+            }
         }
         $uri = 'hysteria2://' . rawurlencode($hysteria['auth']) . '@' . $address . ':' . $port . '?'
             . http_build_query($params, '', '&', PHP_QUERY_RFC3986) . '#' . rawurlencode($label);
@@ -173,7 +194,8 @@ final class XrayProfileImport
     private function simpleTls(mixed $tls): bool
     {
         return is_array($tls) && empty($tls['allowInsecure'])
-            && array_diff(array_keys($tls), ['serverName', 'fingerprint', 'allowInsecure', 'alpn']) === []
+            && array_diff(array_keys($tls), ['serverName', 'fingerprint', 'allowInsecure', 'alpn', 'pinnedPeerCertSha256']) === []
+            && (!isset($tls['pinnedPeerCertSha256']) || is_string($tls['pinnedPeerCertSha256']))
             && (!isset($tls['serverName']) || is_string($tls['serverName']))
             && (!isset($tls['alpn']) || (is_array($tls['alpn']) && array_filter($tls['alpn'], 'is_string') === $tls['alpn']));
     }

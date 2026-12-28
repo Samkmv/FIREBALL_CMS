@@ -44,15 +44,21 @@ final class BalancerProfileService
         $presets = new ServerPresetRepository();
         $groupSources = new ExternalSourceRepository(forBalancer: true);
         $xray = new XrayAutoConfigService();
-        $profiles = $presetTargets = [];
+        $profiles = $routingIds = $wireFormats = $presetTargets = [];
         foreach ($groups as $row) {
             $group = BalancerGroupService::unpack($row);
             $members = $group['members'];
             $external = $this->externalSources($authorized, $members);
             $privateSources = $authorized === [] ? [] : $groupSources->activeByIds((int)$group['id'], $this->groupSourceIds($members));
             $settingsForGroup = array_replace($settings, $group['options']);
-            $ordered = $preferred = $fallbackIds = [];
-            foreach ($members as $member) {
+            $groupId = (int)$group['id'];
+            $wireFormats[$groupId] = !empty($settingsForGroup['flat_vless']);
+            if (($settingsForGroup['routing'] ?? 'none') !== 'roscomvpn' && (int)($settingsForGroup['routing_profile_id'] ?? 0) > 0) {
+                $routingIds[$groupId] = (int)$settingsForGroup['routing_profile_id'];
+            }
+            $settingsForGroup['routing_profile_id'] = 0;
+            $ordered = $preferred = $fallbackIds = $primaryIds = [];
+            foreach ($members as $index => $member) {
                 $id = (int)$member['id'];
                 $isFallback = ($settingsForGroup['fallback_member'] ?? '') === $member['kind'] . ':' . $id;
                 if (in_array($member['kind'], ['source', 'group_source'], true)) {
@@ -82,6 +88,9 @@ final class BalancerProfileService
                         if ($externalIndex === 0) {
                             $preferred[$key] ??= $entry;
                         }
+                        if ($index === 0) {
+                            $primaryIds[$key] = true;
+                        }
                         if ($isFallback) {
                             $fallbackIds[$key] = true;
                         }
@@ -91,10 +100,29 @@ final class BalancerProfileService
             $ordered = array_replace($ordered, $preferred);
             $costs = array_column($ordered, 'cost', 'uri');
             $settingsForGroup['fallback_uris'] = array_column(array_intersect_key($ordered, $fallbackIds), 'uri');
+            if ($settingsForGroup['strategy'] === 'primaryReserve') {
+                $settingsForGroup['primary_uris'] = array_column(array_intersect_key($ordered, $primaryIds), 'uri');
+            }
             $name = trim($group['icon'] . ' ' . $group['name']);
-            $profiles[] = $xray->build(array_column($ordered, 'uri'), $settingsForGroup, $name, $costs)['profile'];
+            $profiles[$groupId] = $xray->build(array_column($ordered, 'uri'), $settingsForGroup, $name, $costs)['profile'];
         }
-        return $profiles;
+        if ($routingIds === []) {
+            return array_values($profiles);
+        }
+        $original = $profiles;
+        $routing = new XrayRoutingProfileService();
+        $configurations = [];
+        foreach ($routingIds as $groupId => $routingId) {
+            if (!array_key_exists($routingId, $configurations)) {
+                $configurations[$routingId] = $routing->load($routingId);
+            }
+            if ($configurations[$routingId] !== null) {
+                $compatible = array_filter($wireFormats, static fn(bool $flat): bool => $flat === $wireFormats[$groupId]);
+                $profiles[$groupId] = $routing->apply($profiles[$groupId], $configurations[$routingId],
+                    array_intersect_key($original, $compatible), $groupId);
+            }
+        }
+        return array_values($profiles);
     }
 
     private function groupSourceIds(array $members): array

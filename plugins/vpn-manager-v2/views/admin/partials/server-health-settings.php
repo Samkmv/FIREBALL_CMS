@@ -1,10 +1,12 @@
 <?php
 $healthT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_' . $key));
+$warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_warp_' . $key));
 ?>
 <section class="border rounded-5 p-3 p-md-4 mb-4" id="server-health">
     <h3 class="h6 mb-3"><?= $healthT('health_title') ?></h3>
     <?= $switch('smart_connect_health_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_enabled'), FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_help')) ?>
     <p class="small text-body-secondary mt-3 mb-0"><?= $healthT('health_scope') ?></p>
+    <p class="small text-body-secondary mt-2 mb-0"><?= $warpT('setup') ?></p>
     <?php if (isset($healthReady) && !$healthReady): ?>
         <div class="alert alert-warning rounded-4 mt-3 mb-0"><?= $healthT('migration_required') ?></div>
     <?php elseif (!empty($serverHealth)): ?>
@@ -45,6 +47,20 @@ $healthT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::
                                 · <?= (int)$snapshot['tunnel']['latency_ms'] ?> ms
                             <?php endif; ?>
                         </div>
+                        <?php $warp = $snapshot['warp'] ?? []; ?>
+                        <?php if (in_array($warp['state'] ?? '', ['verified', 'failed'], true)): ?>
+                            <div class="border rounded-3 p-2 small mt-3">
+                                <strong>Cloudflare WARP</strong> · <?= $warpT($warp['state']) ?>
+                                <?php if (in_array($warp['mode'] ?? '', ['system', 'wireguard', 'other'], true)): ?>
+                                    · <?= $warpT('mode_' . $warp['mode']) ?>
+                                <?php endif; ?>
+                                <?php if (isset($warp['latency_ms'])): ?> · <?= (int)$warp['latency_ms'] ?> ms<?php endif; ?>
+                                <?php if (in_array($warp['error'] ?? '', ['configuration', 'request', 'exit'], true)): ?>
+                                    <div><?= $warpT('error_' . $warp['error']) ?></div>
+                                <?php endif; ?>
+                                <div class="text-body-secondary"><?= $warpT('scope') ?></div>
+                            </div>
+                        <?php endif; ?>
                         <?php if (!empty($healthRow['history'])): ?>
                             <details class="small mt-2">
                                 <summary><?= $healthT('history') ?></summary>
@@ -54,7 +70,11 @@ $healthT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::
                                 <ul class="mb-0">
                                     <?php foreach (array_slice($healthRow['history'], 0, 10) as $entry): ?>
                                         <li><?= htmlSC($entry['checked_at']) ?> · <?= $healthT('health_' . $entry['state']) ?>
-                                            · <?= $healthT('tunnel_' . $entry['tunnel']) ?></li>
+                                            · <?= $healthT('tunnel_' . $entry['tunnel']) ?>
+                                            <?php if (in_array($entry['warp'] ?? '', ['verified', 'failed'], true)): ?>
+                                                · WARP: <?= $warpT($entry['warp']) ?>
+                                            <?php endif; ?>
+                                        </li>
                                     <?php endforeach; ?>
                                 </ul>
                             </details>

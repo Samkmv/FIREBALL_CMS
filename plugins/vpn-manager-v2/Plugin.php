@@ -364,7 +364,7 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
             ],
             'vpn_v2_sync_external_sources' => [
                 'class' => VpnV2SyncExternalSourcesJob::class,
-                'schedule' => '*/5 * * * *',
+                'schedule' => '* * * * *',
                 'plugin' => self::SLUG,
             ],
             'vpn_v2_full_reconcile' => [
@@ -388,6 +388,7 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
             'inbounds' => ['vpn_manager_v2_tab_inbounds', '/admin/plugins/vpn-manager-v2/inbounds', 'ci-log-in'],
             'plans' => ['vpn_manager_v2_tab_plans', '/admin/plugins/vpn-manager-v2/plans', 'ci-package'],
             'balancers' => ['vpn_manager_v2_tab_balancers', '/admin/plugins/vpn-manager-v2/balancers', 'ci-sliders'],
+            'routing' => ['vpn_manager_v2_tab_routing', '/admin/plugins/vpn-manager-v2/routing', 'ci-share-2'],
             'subscriptions' => ['vpn_manager_v2_tab_subscriptions', '/admin/plugins/vpn-manager-v2/subscriptions', 'ci-link'],
             'online' => ['vpn_manager_v2_tab_online', '/admin/plugins/vpn-manager-v2/online', 'ci-activity'],
             'connections' => ['vpn_manager_v2_tab_connections', '/admin/plugins/vpn-manager-v2/connections', 'ci-share-2'],
@@ -399,7 +400,7 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
         ];
         $tabs = [];
         foreach ($items as $key => $item) {
-            if ($key === 'balancers' && !Permissions::allows(Permissions::MANAGE_SETTINGS)) {
+            if (in_array($key, ['balancers', 'routing'], true) && !Permissions::allows(Permissions::MANAGE_SETTINGS)) {
                 continue;
             }
             $tabs[] = [

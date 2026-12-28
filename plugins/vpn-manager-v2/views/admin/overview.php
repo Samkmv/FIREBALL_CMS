@@ -23,9 +23,10 @@ $pendingMigrations = is_array($overviewMigrations['pending'] ?? null) ? $overvie
 $diagnosticsAvailable = !empty($overview['available']);
 $canApplyMigrations = $diagnosticsAvailable && $missingTables === []
     && array_diff($pendingMigrations, VpnV2SchemaUpgradeService::ADDITIVE_MIGRATIONS) === []
-    && ($pendingMigrations !== [] || array_intersect($missingSchemaTables, ['vpn_v2_balancer_groups', 'vpn_v2_balancer_group_plans'])
+    && ($pendingMigrations !== [] || array_intersect($missingSchemaTables, ['vpn_v2_balancer_groups', 'vpn_v2_balancer_group_plans', 'vpn_v2_routing_profiles'])
         || array_intersect($missingColumns, ['vpn_v2_external_sources.preset_id', 'vpn_v2_external_sources.diagnostics_json',
-            'vpn_v2_external_sources.balancer_group_id']))
+            'vpn_v2_external_sources.balancer_group_id', 'vpn_v2_external_sources.sync_retry_at',
+            'vpn_v2_external_sources.sync_failures', 'vpn_v2_external_sources.previous_configuration']))
     && Permissions::allows(Permissions::MANAGE_SETTINGS);
 $isReady = !empty($migrationStatus['is_ready']) && !empty($overview['is_ready']);
 $metric = static fn(mixed $value): string => $value === null ? '—' : (string)(int)$value;

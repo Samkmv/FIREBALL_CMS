@@ -14,6 +14,8 @@ final class VpnV2SchemaUpgradeService
         '028_add_xray_balancer_groups.sql',
         '029_add_external_source_diagnostics.sql',
         '030_add_balancer_external_sources.sql',
+        '031_add_external_source_refresh_state.sql',
+        '032_add_routing_profiles.sql',
     ];
 
     public function ensureCurrent(): void

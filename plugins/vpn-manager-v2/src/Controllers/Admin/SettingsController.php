@@ -16,6 +16,12 @@ final class SettingsController
         Permissions::authorize(Permissions::MANAGE_SETTINGS);
         $settings = (new SettingsService())->current();
         $health = [];
+        $routingProfiles = [];
+        try {
+            $routingProfiles = (new \Fireball\VpnManagerV2\Repositories\RoutingProfileRepository())->choices();
+        } catch (\PDOException) {
+            // The settings page remains available while a site is waiting for migration.
+        }
         $healthReady = true;
         try {
             $health = (new \Fireball\VpnManagerV2\Repositories\ServerHealthRepository())->all();
@@ -37,6 +43,7 @@ final class SettingsController
                 'settings' => $settings,
                 'xrayServers' => (new \Fireball\VpnManagerV2\Repositories\ServerRepository())->all(),
                 'serverHealth' => $health,
+                'routingProfiles' => $routingProfiles,
                 'healthReady' => $healthReady,
                 'mailEnabled' => $mailEnabled,
                 'reminderAdministrators' => (new NotificationRepository())->expirationAdministrators(),

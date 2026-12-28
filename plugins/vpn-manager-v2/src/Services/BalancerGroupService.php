@@ -9,6 +9,7 @@ use Fireball\VpnManagerV2\Support\XrayAutoSettings;
 
 final class BalancerGroupService
 {
+    public const STRATEGIES = ['leastPing', 'leastLoad', 'roundRobin', 'random', 'primaryReserve'];
     public const OPTIONS = ['strategy', 'fallback', 'probe_url', 'interval', 'timeout'];
 
     public function __construct(private readonly BalancerGroupRepository $groups = new BalancerGroupRepository())
@@ -79,9 +80,28 @@ final class BalancerGroupService
         if ($explicitFallback) {
             $rawOptions['fallback'] = 'block';
         }
+        $strategy = $rawOptions['strategy'] ?? 'leastPing';
+        if (!in_array($strategy, self::STRATEGIES, true)) {
+            $this->invalid();
+        }
+        unset($rawOptions['strategy']);
         $checked = XrayAutoSettings::normalize($rawOptions, true);
         $options = array_intersect_key($checked, array_flip(self::OPTIONS));
-        if ($options['strategy'] === 'leastLoad') {
+        $options['strategy'] = $strategy;
+        $routing = $this->integer($input['group_routing_profile_id'] ?? 0, -1, 4294967295);
+        if ($routing > 0 && (new \Fireball\VpnManagerV2\Repositories\RoutingProfileRepository())->find($routing) === null) {
+            $this->invalid();
+        }
+        if ($routing !== 0) {
+            $options['routing_profile_id'] = $routing;
+        }
+        if (filter_var($input['flat_vless'] ?? false, FILTER_VALIDATE_BOOL)) {
+            $options['flat_vless'] = true;
+        }
+        if (filter_var($input['preserve_roscom_balancer'] ?? false, FILTER_VALIDATE_BOOL)) {
+            $options['preserve_roscom_balancer'] = true;
+        }
+        if ($strategy === 'leastLoad') {
             $options += [
                 'expected' => $this->integer($input['expected'] ?? 1, 1, 50),
                 'max_rtt' => $this->integer($input['max_rtt'] ?? 0, 0, 30000),
@@ -91,9 +111,12 @@ final class BalancerGroupService
         }
         $members = $this->members($input['members'] ?? '');
         $fallback = $input['fallback_member'] ?? '';
+        if ($strategy === 'primaryReserve' && ($members === [] || ($input['fallback'] ?? '') === 'first')) {
+            $this->invalid();
+        }
         if ($explicitFallback) {
             $keys = array_map(static fn(array $member): string => $member['kind'] . ':' . $member['id'], $members);
-            if (!in_array($fallback, $keys, true)) {
+            if (!in_array($fallback, $keys, true) || ($strategy === 'primaryReserve' && $fallback === $keys[0])) {
                 $this->invalid();
             }
             $options['fallback_member'] = $fallback;

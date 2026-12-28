@@ -20,9 +20,15 @@ use Fireball\VpnManagerV2\Controllers\Admin\SubscriptionDeviceController;
 use Fireball\VpnManagerV2\Controllers\Admin\ConnectionController;
 use Fireball\VpnManagerV2\Controllers\Admin\SettingsController;
 use Fireball\VpnManagerV2\Controllers\Admin\BalancerGroupController;
+use Fireball\VpnManagerV2\Controllers\Admin\RoutingProfileController;
 use Fireball\VpnManagerV2\Controllers\Admin\SyncController;
 
 /** @var \FBL\Router $router */
+
+$router->get('/admin/plugins/vpn-manager-v2/routing(?:/(?P<id>\d+))?/?', [RoutingProfileController::class, 'index'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/routing(?:/(?P<id>\d+))?/?', [RoutingProfileController::class, 'save'])
+    ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [BalancerGroupController::class, 'index'])
     ->middleware(['auth', 'admin']);
@@ -30,7 +36,7 @@ $router->post('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [Bal
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/balancers/(?P<id>\d+)/external/(?P<operation>subscription|connection)/?', [BalancerGroupController::class, 'external'])
     ->middleware(['auth', 'admin']);
-$router->post('/admin/plugins/vpn-manager-v2/balancers/(?P<id>\d+)/external/(?P<source>\d+)/(?P<operation>sync|auto-select|toggle|detach)/?', [BalancerGroupController::class, 'external'])
+$router->post('/admin/plugins/vpn-manager-v2/balancers/(?P<id>\d+)/external/(?P<source>\d+)/(?P<operation>sync|auto-select|probe|toggle|detach|preview|replace|restore)/?', [BalancerGroupController::class, 'external'])
     ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/online', [OnlineController::class, 'index'])
