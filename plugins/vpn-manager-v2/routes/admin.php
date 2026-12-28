@@ -28,6 +28,10 @@ $router->get('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [Bala
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/balancers(?:/(?P<id>\d+))?/?', [BalancerGroupController::class, 'change'])
     ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/balancers/(?P<id>\d+)/external/(?P<operation>subscription|connection)/?', [BalancerGroupController::class, 'external'])
+    ->middleware(['auth', 'admin']);
+$router->post('/admin/plugins/vpn-manager-v2/balancers/(?P<id>\d+)/external/(?P<source>\d+)/(?P<operation>sync|auto-select|toggle|detach)/?', [BalancerGroupController::class, 'external'])
+    ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/online', [OnlineController::class, 'index'])
     ->middleware(['auth', 'admin']);

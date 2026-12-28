@@ -2,6 +2,7 @@
 
 namespace Fireball\VpnManagerV2\Repositories;
 
+use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Support\SecretCipher;
 
 final class ExternalSourceRepository
@@ -11,8 +12,9 @@ final class ExternalSourceRepository
     public function __construct(
         private readonly bool $forPlan = false,
         private readonly bool $forPreset = false,
+        private readonly bool $forBalancer = false,
     ) {
-        if ($forPlan && $forPreset) {
+        if ((int)$forPlan + (int)$forPreset + (int)$forBalancer > 1) {
             throw new \InvalidArgumentException('external_source_scope_invalid');
         }
     }
@@ -20,7 +22,12 @@ final class ExternalSourceRepository
     /** Scope is internal, never an SQL identifier supplied by a request. */
     private function ownedQuery(string $sql, array $parameters = []): object
     {
-        $column = $this->forPlan ? 'plan_id' : ($this->forPreset ? 'preset_id' : 'parent_subscription_id');
+        $column = match (true) {
+            $this->forPlan => 'plan_id',
+            $this->forPreset => 'preset_id',
+            $this->forBalancer => 'balancer_group_id',
+            default => 'parent_subscription_id',
+        };
         return db()->query($column === 'parent_subscription_id' ? $sql : str_replace('parent_subscription_id', $column, $sql), $parameters);
     }
 
@@ -87,6 +94,14 @@ final class ExternalSourceRepository
             $database->beginTransaction();
         }
         try {
+            $group = $balancers = null;
+            if ($this->forBalancer) {
+                $balancers = new BalancerGroupRepository();
+                $group = $balancers->find($parentId, lock: true);
+                if ($group === null) {
+                    throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_invalid'));
+                }
+            }
             if ($this->forPreset) {
                 // Serialize attachment with preset deletion after the external link has been fetched.
                 (new ServerPresetRepository())->requirePreset($parentId);
@@ -114,6 +129,9 @@ final class ExternalSourceRepository
                      WHERE id = ? AND parent_subscription_id = ? AND deleted_at IS NULL',
                     [$encryptedSource, $encryptedSnapshot, $snapshotHash, $configCount, $now, $now, $report, $id, $parentId]
                 );
+                if ($group !== null) {
+                    $balancers->changeSourceMembership($group, $id, true);
+                }
                 if ($ownTransaction) {
                     $database->commit();
                 }
@@ -152,6 +170,9 @@ final class ExternalSourceRepository
                 ]
             );
             $id = (int)$database->getInsertId();
+            if ($group !== null) {
+                $balancers->changeSourceMembership($group, $id, true);
+            }
             if ($ownTransaction) {
                 $database->commit();
             }
@@ -305,7 +326,8 @@ final class ExternalSourceRepository
     public function choices(): array
     {
         return db()->query('SELECT id, name, source_type FROM vpn_v2_external_sources
-            WHERE deleted_at IS NULL ORDER BY id')->get() ?: [];
+            WHERE deleted_at IS NULL AND (parent_subscription_id IS NOT NULL OR plan_id IS NOT NULL OR preset_id IS NOT NULL)
+            ORDER BY id')->get() ?: [];
     }
 
     public function snapshotUris(array $row): array
@@ -319,13 +341,17 @@ final class ExternalSourceRepository
         return is_array($snapshot) ? array_values(array_filter($snapshot, 'is_string')) : [];
     }
 
-    public function activeConfigCount(int $parentId): int
+    public function activeConfigCount(int $parentId, ?array $ids = null): int
     {
+        if ($ids === []) {
+            return 0;
+        }
         return (int)$this->ownedQuery(
             'SELECT COALESCE(SUM(config_count), 0) FROM vpn_v2_external_sources
              WHERE parent_subscription_id = ? AND is_enabled = 1 AND deleted_at IS NULL
-               AND encrypted_snapshot IS NOT NULL AND encrypted_snapshot <> \'\'',
-            [$parentId]
+               AND encrypted_snapshot IS NOT NULL AND encrypted_snapshot <> \'\''
+                . ($ids === null ? '' : ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'),
+            [$parentId, ...($ids ?? [])]
         )->getColumn();
     }
 

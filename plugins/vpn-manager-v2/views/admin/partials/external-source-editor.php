@@ -53,7 +53,8 @@ foreach ($externalSourceItems as $sourceItem) {
     ];
 }
 ?>
-<section class="border rounded-5 p-3 p-md-4 mt-4 mb-4" id="<?= htmlSC($externalSectionId ?? 'external-sources') ?>" data-vpn-v2-plan-external>
+<section class="<?= htmlSC($externalSectionClass ?? 'border rounded-5 p-3 p-md-4 mt-4 mb-4') ?>"
+         id="<?= htmlSC($externalSectionId ?? 'external-sources') ?>" data-vpn-v2-plan-external>
     <div class="d-flex flex-wrap align-items-baseline gap-2 mb-1">
         <h2 class="h6 mb-0"><?= htmlSC($externalHeading) ?></h2>
         <span class="badge rounded-pill text-bg-secondary"><?= htmlSC(sprintf($externalT('vpn_manager_v2_external_sources_count'), count($externalSourceItems))) ?></span>
@@ -64,7 +65,7 @@ foreach ($externalSourceItems as $sourceItem) {
             <?php foreach (['subscription', 'connection'] as $externalType): ?>
                 <?php $isExternalSubscription = $externalType === 'subscription'; $externalInputId = 'vpnV2External' . ucfirst($externalType) . (int)$externalOwnerId; ?>
                 <div class="col-xl-6">
-                    <form class="border rounded-4 p-3 h-100" method="post" action="<?= htmlSC(base_href($externalActionBase . '/' . $externalType)) ?>">
+                    <form class="fb-vpn-external-import border rounded-4 p-3 h-100" method="post" action="<?= htmlSC(base_href($externalActionBase . '/' . $externalType)) ?>">
                         <?= get_csrf_field() ?>
                         <label class="form-label fw-semibold" for="<?= $externalInputId ?>"><?= htmlSC($externalT($isExternalSubscription ? 'vpn_manager_v2_add_external_subscription' : 'vpn_manager_v2_add_external_connection')) ?></label>
                         <label class="visually-hidden" for="<?= $externalInputId ?>Name"><?= htmlSC($externalT('vpn_manager_v2_col_name')) ?></label>
@@ -80,7 +81,7 @@ foreach ($externalSourceItems as $sourceItem) {
                 </div>
             <?php endforeach; ?>
         </div>
-        <?php if (count($externalSourceItems) > 1): ?>
+        <?php if (($externalCanReorder ?? true) && count($externalSourceItems) > 1): ?>
             <form class="border rounded-4 p-3 mb-4" method="post" action="<?= htmlSC(base_href($externalActionBase . '/order')) ?>" data-vpn-v2-connection-order>
                 <?= get_csrf_field() ?>
                 <div class="d-flex flex-wrap justify-content-between gap-3 mb-3">

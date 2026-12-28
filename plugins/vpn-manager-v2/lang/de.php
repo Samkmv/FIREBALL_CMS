@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_group_source_attached' => 'Die Quelle wurde der Lastverteilergruppe hinzugefügt.',
+    'vpn_manager_v2_balancer_group_source_detached' => 'Die Quelle wurde aus der Lastverteilergruppe entfernt.',
+    'vpn_manager_v2_balancer_group_sources' => 'Externe Quellen der Gruppe',
+    'vpn_manager_v2_balancer_group_sources_help' => 'Hier hinzugefügte Verbindungen werden nur in diesem Profil zur automatischen Auswahl für die zugewiesenen Tarife verwendet.',
+    'vpn_manager_v2_balancer_group_sources_save_first' => 'Speichern Sie die neue Gruppe, um externe Abonnements und Verbindungen hinzuzufügen.',
+    'vpn_manager_v2_balancer_kind_group_source' => 'Quellen dieser Gruppe',
+    'vpn_manager_v2_balancer_member_limit' => 'Eine Gruppe kann bis zu 100 Mitglieder enthalten.',
     'vpn_manager_v2_balancer_position_increase' => 'Gruppenposition erhöhen',
     'vpn_manager_v2_balancer_position_decrease' => 'Gruppenposition verringern',
     'vpn_manager_v2_balancer_name_example' => 'Zum Beispiel Europa',
@@ -18,9 +25,9 @@ return [
     'vpn_manager_v2_balancer_remove_member' => 'Aus der Gruppe entfernen',
     'vpn_manager_v2_balancer_policy' => 'Lastverteilung und Prüfungen',
     'vpn_manager_v2_balancer_empty_plans' => 'Keine Tarife zur Auswahl.',
-    'vpn_manager_v2_overview_migration_apply' => 'VPN-Migrationen 027–029 anwenden',
+    'vpn_manager_v2_overview_migration_apply' => 'VPN-Migrationen 027–030 anwenden',
     'vpn_manager_v2_overview_migration_help' => 'Ergänzt Felder und Tabellen für Vorlagen, Lastverteiler und die Diagnose externer Abonnements.',
-    'vpn_manager_v2_overview_migration_applied' => 'VPN-Migrationen 027–029 wurden angewendet. Das Schema ist bereit.',
+    'vpn_manager_v2_overview_migration_applied' => 'VPN-Migrationen 027–030 wurden angewendet. Das Schema ist bereit.',
     'vpn_manager_v2_overview_migration_prerequisites' => 'Wenden Sie zuerst die früheren VPN-Migrationen mit dem regulären Update an.',
     'vpn_manager_v2_overview_migration_incomplete' => 'Das VPN-Schema ist weiterhin unvollständig. Prüfen Sie die Diagnose und das Serverprotokoll.',
     'vpn_manager_v2_balancer_kind_inbound' => 'Eingehende Verbindungen',

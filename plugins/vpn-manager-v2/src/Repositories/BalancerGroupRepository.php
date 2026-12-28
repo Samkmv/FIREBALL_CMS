@@ -2,8 +2,12 @@
 
 namespace Fireball\VpnManagerV2\Repositories;
 
+use Fireball\VpnManagerV2\Exceptions\ValidationException;
+
 final class BalancerGroupRepository
 {
+    public const MEMBER_LIMIT = 100;
+
     public function all(): array
     {
         return db()->query('SELECT * FROM vpn_v2_balancer_groups ORDER BY sort_order, id')->get() ?: [];
@@ -58,5 +62,29 @@ final class BalancerGroupRepository
     public function delete(int $id): void
     {
         db()->query('DELETE FROM vpn_v2_balancer_groups WHERE id = ?', [$id]);
+    }
+
+    /** The caller locks the group row before changing source membership. */
+    public function changeSourceMembership(array $group, int $sourceId, bool $attach): void
+    {
+        $members = json_decode($group['members_json'], true, 16, JSON_THROW_ON_ERROR);
+        $key = 'group_source:' . $sourceId;
+        $remaining = array_values(array_filter($members, static fn(array $member): bool =>
+            $member['kind'] . ':' . $member['id'] !== $key));
+        if ($attach) {
+            if (count($members) !== count($remaining)) {
+                return;
+            }
+            if (count($members) >= self::MEMBER_LIMIT) {
+                throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_member_limit'));
+            }
+            $remaining[] = ['kind' => 'group_source', 'id' => $sourceId, 'cost' => null];
+        }
+        $options = json_decode($group['options_json'], true, 16, JSON_THROW_ON_ERROR);
+        if (!$attach && ($options['fallback_member'] ?? null) === $key) {
+            unset($options['fallback_member']);
+        }
+        db()->query('UPDATE vpn_v2_balancer_groups SET members_json = ?, options_json = ? WHERE id = ?',
+            [json_encode($remaining, JSON_THROW_ON_ERROR), json_encode($options, JSON_THROW_ON_ERROR), (int)$group['id']]);
     }
 }

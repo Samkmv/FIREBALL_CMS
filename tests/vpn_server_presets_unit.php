@@ -121,7 +121,7 @@ CREATE TABLE vpn_v2_subscription_items (id INTEGER PRIMARY KEY, parent_subscript
  connection_id INTEGER, is_enabled INTEGER, deleted_at TEXT);
 CREATE TABLE vpn_v2_events (id INTEGER PRIMARY KEY, event_type TEXT, subscription_id INTEGER REFERENCES vpn_v2_subscriptions(id), node_id INTEGER, server_id INTEGER,
  user_id INTEGER, admin_id INTEGER, context_json TEXT, created_at TEXT);
-CREATE TABLE vpn_v2_external_sources (id INTEGER PRIMARY KEY, preset_id INTEGER, plan_id INTEGER, parent_subscription_id INTEGER, source_type TEXT, name TEXT,
+CREATE TABLE vpn_v2_external_sources (id INTEGER PRIMARY KEY, preset_id INTEGER, plan_id INTEGER, parent_subscription_id INTEGER, balancer_group_id INTEGER, source_type TEXT, name TEXT,
  encrypted_source TEXT, source_hash TEXT, source_preview TEXT, encrypted_snapshot TEXT, snapshot_hash TEXT, config_count INTEGER,
  is_enabled INTEGER, sort_order INTEGER, sync_status TEXT, last_sync_at TEXT, last_error TEXT, relation_key TEXT, created_by INTEGER,
  created_at TEXT, updated_at TEXT, deleted_at TEXT, diagnostics_json TEXT, UNIQUE(preset_id, relation_key));
@@ -439,11 +439,16 @@ if (getenv('VPN_PRESET_FIXTURE_DIR')) {
         ]);
         file_put_contents($directory . '/' . $screen . '.html', $render($screen, $viewData));
     }
+    $onlyGroup = new ExternalVpnSourceService(forBalancer: true);
+    $onlyGroup->attachConnection($groupB, str_replace(':443?', ':9443?', $providerUri), 'Только в балансировщике');
+    $exclusiveSources = $onlyGroup->itemsForParent($groupB);
     $balancerData = [
         'title' => 'Балансировщики', 'groups' => $groupRepo->all(),
         'plans' => $plans->choices(), 'groupExportEnabled' => true,
         'choices' => ['server' => $plans->serversForForm(), 'inbound' => $plans->inboundsForForm(),
-            'preset' => $presets->all(), 'source' => (new \Fireball\VpnManagerV2\Repositories\ExternalSourceRepository())->choices()],
+            'preset' => $presets->all(), 'source' => (new \Fireball\VpnManagerV2\Repositories\ExternalSourceRepository())->choices(),
+            'group_source' => $exclusiveSources],
+        'groupExternalSources' => $exclusiveSources,
     ];
     foreach (['balancers' => BalancerGroupService::unpack($groupRepo->find($groupB)), 'balancers-new' => []] as $screen => $group) {
         $balancerHtml = $render('balancers', FireballPluginVpnManagerV2::viewData('balancers', $balancerData

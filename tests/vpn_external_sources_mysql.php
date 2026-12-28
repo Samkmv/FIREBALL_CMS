@@ -184,8 +184,21 @@ try {
     db()->query('UPDATE vpn_v2_external_sources SET encrypted_snapshot = ? WHERE id = ?', ['corrupt', $direct]);
     $groups = new \Fireball\VpnManagerV2\Services\BalancerGroupService();
     $groupSettings = ['is_enabled' => '1', 'plans' => [9], 'members' => 'source:' . $inherited];
-    $groups->change(0, 'save', ['name' => 'Group A'] + $groupSettings);
-    $groups->change(0, 'save', ['name' => 'Group B'] + $groupSettings);
+    $groupA = $groups->change(0, 'save', ['name' => 'Group A'] + $groupSettings);
+    $groupB = $groups->change(0, 'save', ['name' => 'Group B'] + $groupSettings);
+    $groupPrivateBody = base64_encode(str_replace('192.0.2.15', '192.0.2.31', $node));
+    $groupSources = new ExternalVpnSourceService(fetcher: static function () use (&$groupPrivateBody): string {
+        return $groupPrivateBody;
+    }, forBalancer: true);
+    $privateUrl = $groupSources->attachSubscription($groupA, 'https://group.example.test/example-only', 'Group URL');
+    $privateNode = $groupSources->attachConnection($groupA, str_replace('192.0.2.15', '192.0.2.32', $node), 'Group Node');
+    $groupRecords = new \Fireball\VpnManagerV2\Repositories\BalancerGroupRepository();
+    $groupConfig = $groups::unpack($groupRecords->find($groupA));
+    $check(array_column($groupConfig['members'], 'id') === [$inherited, $privateUrl, $privateNode],
+        'Each new source joins its owner group at the end of the ordered members.');
+    $groups->change($groupB, 'save', array_replace($groupSettings, [
+        'name' => 'Group B', 'members' => 'source:' . $inherited . "\ngroup_source:" . $privateUrl,
+    ]));
     $apply();
     $vpnSettings = ['xray_auto' => ['enabled' => true, 'groups_enabled' => true]];
     cache()->set('vpn-v2:settings:v1', $vpnSettings, 300);
@@ -197,9 +210,35 @@ try {
         && $profiles[1]['remarks'] === 'Group A' && $profiles[2]['remarks'] === 'Group B'
         && str_contains($reply->body, '192.0.2.15'),
         'The actual endpoint exports the inherited external source and both groups despite a damaged sibling snapshot.');
+    $contains = static fn(array $profile, string $address): bool => str_contains(json_encode($profile, JSON_THROW_ON_ERROR), $address);
+    foreach (['192.0.2.31', '192.0.2.32'] as $address) {
+        $check($contains($profiles[1], $address) && !$contains($profiles[0], $address) && !$contains($profiles[2], $address),
+            'A group-only source stays in its own profile, even if another group names its ID.');
+        $check(!str_contains($endpoint->respond($token, 'plain', refreshExternal: false)->body, $address)
+            && !str_contains(base64_decode($endpoint->respond($token, 'base64', refreshExternal: false)->body), $address),
+            'A group-only source is excluded from plain and Base64 subscriptions.');
+    }
     db()->query('UPDATE vpn_v2_subscriptions SET device_limit = 1 WHERE id = 12');
     $check($export()->status === 404 && $export()->body === '', 'An HWID-required subscription without HWID exposes no group data.');
     db()->query('UPDATE vpn_v2_subscriptions SET device_limit = 0 WHERE id = 12');
+    $groupPrivateBody = base64_encode(str_replace('192.0.2.15', '192.0.2.33', $node));
+    db()->query("UPDATE vpn_v2_external_sources SET updated_at = '2000-01-01' WHERE id = ?", [$privateUrl]);
+    $dispatch = new ExternalVpnSourceService(fetcher: static fn(): string => $groupPrivateBody);
+    $check($dispatch->syncAll()['synced'] === 1 && str_contains($export()->body, '192.0.2.33')
+        && !str_contains($export()->body, '192.0.2.31'), 'Scheduled refresh publishes changes only through the group source scope.');
+    $groups->change($groupA, 'save', array_replace($groupSettings, [
+        'name' => 'Group A', 'members' => "source:$inherited\ngroup_source:$privateUrl\ngroup_source:$privateNode",
+        'fallback' => 'specified', 'fallback_member' => 'group_source:' . $privateNode,
+    ]));
+    $check($groupSources->toggle($groupA, $privateUrl, false) && !str_contains($export()->body, '192.0.2.33')
+        && $groupSources->toggle($groupA, $privateUrl, true) && str_contains($export()->body, '192.0.2.33'),
+        'The source can be disabled or restored independently of its group.');
+    $check(!$groupSources->detach($groupB, $privateNode) && $groupSources->detach($groupA, $privateNode),
+        'Only the owner group can remove the source.');
+    $groupConfig = $groups::unpack($groupRecords->find($groupA));
+    $check(array_column($groupConfig['members'], 'id') === [$inherited, $privateUrl]
+        && !isset($groupConfig['options']['fallback_member']) && !str_contains($export()->body, '192.0.2.32'),
+        'Removing a group source cleans up its member and fallback in the same transaction.');
     $before = $revision();
     $actualBody = base64_encode(str_replace('192.0.2.15', '192.0.2.16', $node));
     $presetExternal->sync(9, $inherited);
@@ -214,9 +253,26 @@ try {
             && str_contains($export()->body, '192.0.2.16'), 'A failed source keeps its last snapshot and saves a sanitized error.');
     }
     cache()->set('vpn-v2:settings:v1', ['xray_auto' => ['enabled' => true, 'groups_enabled' => true, 'include_external' => false]], 300);
-    $check(!str_contains($export()->body, '192.0.2.16'), 'include_external applies to base and grouped JSON.');
+    $check(!str_contains($export()->body, '192.0.2.16') && !str_contains($export()->body, '192.0.2.33'),
+        'include_external applies to inherited and exclusive group sources.');
     cache()->set('vpn-v2:settings:v1', ['xray_auto' => ['enabled' => true]], 300);
     $check(count(json_decode($export()->body, true)) === 1, 'Disabling groups restores the single legacy profile.');
+    $pdo->exec("INSERT INTO vpn_v2_plans (id, name, created_at, updated_at) VALUES (10, 'Group only plan', NOW(), NOW())");
+    $onlyToken = str_repeat('b', 64);
+    db()->query("INSERT INTO vpn_v2_subscriptions
+        (id, user_id, plan_id, status, starts_at, subscription_token, subscription_token_hash, device_limit, created_by, created_at, updated_at)
+        VALUES (13, 1, 10, 'active', NOW(), ?, ?, 0, 1, NOW(), NOW())", [$onlyToken, hash('sha256', $onlyToken)]);
+    cache()->set('vpn-v2:settings:v1', $vpnSettings, 300);
+    $onlyGroup = $groups->change(0, 'save', ['is_enabled' => '1', 'plans' => [10], 'name' => 'Group only']);
+    $extraSource = $groupSources->attachConnection($onlyGroup, str_replace('192.0.2.15', '192.0.2.34', $node));
+    $only = $endpoint->respond($onlyToken, 'xray', refreshExternal: false);
+    $check(($only->headers['X-Fireball-VPN-Status'] ?? null) === 'active' && str_contains($only->body, '192.0.2.34')
+        && !str_contains($only->body, '192.0.2.33') && !str_contains($export()->body, '192.0.2.34')
+        && !str_contains($endpoint->respond($onlyToken, 'plain', refreshExternal: false)->body, '192.0.2.34'),
+        'A subscription with no ordinary servers can still use its own group only.');
+    $groups->change($onlyGroup, 'delete', []);
+    $check((int)db()->query('SELECT COUNT(*) FROM vpn_v2_external_sources WHERE id = ?', [$extraSource])->getColumn() === 0,
+        'Deleting a group removes its exclusive source records.');
     echo "PASS: MySQL migrations, source attachment and refresh, inherited Xray JSON, isolated groups and rollback.\n";
 } finally {
     $pdo->exec('DROP DATABASE ' . $fixture);

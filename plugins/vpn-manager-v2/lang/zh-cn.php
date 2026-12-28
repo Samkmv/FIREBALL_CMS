@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_group_source_attached' => '来源已添加到负载均衡组。',
+    'vpn_manager_v2_balancer_group_source_detached' => '来源已从负载均衡组中移除。',
+    'vpn_manager_v2_balancer_group_sources' => '组的外部来源',
+    'vpn_manager_v2_balancer_group_sources_help' => '在此添加的连接仅用于已分配套餐的此自动选择配置。',
+    'vpn_manager_v2_balancer_group_sources_save_first' => '请先保存新组，再添加外部订阅和连接。',
+    'vpn_manager_v2_balancer_kind_group_source' => '此组专用来源',
+    'vpn_manager_v2_balancer_member_limit' => '每组最多可以包含 100 个成员。',
     'vpn_manager_v2_balancer_position_increase' => '增大组的位置',
     'vpn_manager_v2_balancer_position_decrease' => '减小组的位置',
     'vpn_manager_v2_balancer_name_example' => '例如：欧洲',
@@ -18,9 +25,9 @@ return [
     'vpn_manager_v2_balancer_remove_member' => '从组中移除',
     'vpn_manager_v2_balancer_policy' => '负载均衡与检查',
     'vpn_manager_v2_balancer_empty_plans' => '没有可分配的套餐。',
-    'vpn_manager_v2_overview_migration_apply' => '应用 VPN 迁移 027–029',
+    'vpn_manager_v2_overview_migration_apply' => '应用 VPN 迁移 027–030',
     'vpn_manager_v2_overview_migration_help' => '新增预设、负载均衡组和外部订阅诊断所需的字段与表。',
-    'vpn_manager_v2_overview_migration_applied' => 'VPN 迁移 027–029 已应用，架构可用。',
+    'vpn_manager_v2_overview_migration_applied' => 'VPN 迁移 027–030 已应用，架构可用。',
     'vpn_manager_v2_overview_migration_prerequisites' => '请先通过标准更新应用更早的 VPN 迁移。',
     'vpn_manager_v2_overview_migration_incomplete' => 'VPN 架构仍不完整。请检查诊断信息和服务器日志。',
     'vpn_manager_v2_balancer_kind_inbound' => '入站连接',

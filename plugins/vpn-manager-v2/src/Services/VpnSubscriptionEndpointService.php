@@ -78,7 +78,9 @@ final class VpnSubscriptionEndpointService
         $maintenanceOnly = $hasMaintenance && $effectiveNodes === [];
         if ($effectiveNodes === [] && (new ExternalVpnSourceService())->configCountForSubscriptions(
             $dependencies->collectEffectiveSubscriptionIds($subscription)
-        ) === 0) {
+        ) === 0 && !($format === 'xray' && !empty($settings['xray_auto']['groups_enabled'])
+            && !empty($settings['xray_auto']['include_external'])
+            && (new BalancerProfileService())->hasGroupSources((int)($subscription['plan_id'] ?? 0)))) {
             return $this->inactiveResponse(
                 $subscription, $settings, $format, $headers,
                 $maintenanceOnly ? 'maintenance' : 'no_servers', $maintenanceNodes
@@ -349,8 +351,9 @@ final class VpnSubscriptionEndpointService
     {
         $name = \FireballPluginVpnManagerV2::t('vpn_manager_v2_xray_name');
         $result = (new XrayAutoConfigService())->buildProfiles($uris, $settings['xray_auto'], $name, $manualUris);
+        $hasGroupNodes = array_filter($groupProfiles, static fn(array $profile): bool => !empty($profile['routing']['balancers'])) !== [];
         $roscom = ($settings['xray_auto']['routing'] ?? 'none') === 'roscomvpn'
-            && ($result['count'] > 0 || $result['manual_count'] > 0);
+            && ($result['count'] > 0 || $result['manual_count'] > 0 || $hasGroupNodes);
         $headers['Vary'] = 'User-Agent, X-Client';
         if ($roscom && $incy) {
             $headers['Content-Type'] = 'application/json; charset=utf-8';
@@ -365,12 +368,14 @@ final class VpnSubscriptionEndpointService
             $headers['X-Fireball-VPN-Routing'] = 'RoscomVPN';
         }
         if ($result['count'] === 0) {
-            $state = $state === 'active' ? 'unsupported' : $state;
-            $notice = \FireballPluginVpnManagerV2::t($state === 'unsupported'
+            $notice = \FireballPluginVpnManagerV2::t($state === 'active'
                 ? 'vpn_manager_v2_xray_no_nodes' : 'vpn_manager_v2_subscription_notice_' . $state);
             $result['profile']['remarks'] = $notice;
             $result['profiles'][0]['remarks'] = $notice;
-            $headers['announce'] = 'base64:' . base64_encode($notice);
+            if (!$hasGroupNodes) {
+                $state = $state === 'active' ? 'unsupported' : $state;
+                $headers['announce'] = 'base64:' . base64_encode($notice);
+            }
         }
         $metadata = $this->metadata ?? new VpnSubscriptionMetadataService();
         $headers += array_intersect_key(

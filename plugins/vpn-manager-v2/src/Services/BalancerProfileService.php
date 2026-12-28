@@ -8,6 +8,21 @@ use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 
 final class BalancerProfileService
 {
+    public function hasGroupSources(int $planId): bool
+    {
+        if ($planId <= 0) {
+            return false;
+        }
+        $sources = new ExternalSourceRepository(forBalancer: true);
+        foreach ((new BalancerGroupRepository())->forPlan($planId) as $row) {
+            $group = BalancerGroupService::unpack($row);
+            if ($sources->activeConfigCount((int)$group['id'], $this->groupSourceIds($group['members'])) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** $nodes and $allowExternal are determined by the endpoint's HWID gate. */
     public function profiles(
         array $subscription,
@@ -27,19 +42,21 @@ final class BalancerProfileService
         $nodes = XrayAutoConfigService::eligibleNodes($nodes, $settings);
         $authorized = $allowExternal ? $dependencies->collectEffectiveSubscriptionIds($subscription) : [];
         $presets = new ServerPresetRepository();
+        $groupSources = new ExternalSourceRepository(forBalancer: true);
         $xray = new XrayAutoConfigService();
         $profiles = $presetTargets = [];
         foreach ($groups as $row) {
             $group = BalancerGroupService::unpack($row);
             $members = $group['members'];
             $external = $this->externalSources($authorized, $members);
+            $privateSources = $authorized === [] ? [] : $groupSources->activeByIds((int)$group['id'], $this->groupSourceIds($members));
             $settingsForGroup = array_replace($settings, $group['options']);
             $ordered = $preferred = $fallbackIds = [];
             foreach ($members as $member) {
                 $id = (int)$member['id'];
                 $isFallback = ($settingsForGroup['fallback_member'] ?? '') === $member['kind'] . ':' . $id;
-                if ($member['kind'] === 'source') {
-                    $externalUris = $external['sources'][$id] ?? [];
+                if (in_array($member['kind'], ['source', 'group_source'], true)) {
+                    $externalUris = ($member['kind'] === 'group_source' ? $privateSources : $external['sources'])[$id] ?? [];
                     $managedUris = [];
                 } else {
                     $kind = $member['kind'];
@@ -78,6 +95,11 @@ final class BalancerProfileService
             $profiles[] = $xray->build(array_column($ordered, 'uri'), $settingsForGroup, $name, $costs)['profile'];
         }
         return $profiles;
+    }
+
+    private function groupSourceIds(array $members): array
+    {
+        return array_column(array_filter($members, static fn(array $member): bool => $member['kind'] === 'group_source'), 'id');
     }
 
     private function externalSources(array $authorized, array $members): array

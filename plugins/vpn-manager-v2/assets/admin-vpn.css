@@ -242,8 +242,7 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
 }
 
 .fb-balancer-button,
-.fb-balancer-switch,
-.fb-balancer-member-actions {
+.fb-balancer-switch {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -456,21 +455,43 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
 
 .fb-balancer-member-actions {
     grid-column: 4;
-    align-self: end;
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: .125rem;
 }
 
-.fb-balancer-member-actions .btn {
+.fb-balancer-member-actions > button {
     display: inline-grid;
     place-items: center;
-    inline-size: 2.75rem;
-    block-size: 2.75rem;
+    flex: none;
+    inline-size: 2rem;
+    block-size: 2rem;
     padding: 0;
+    border: 0;
+    border-radius: var(--fb-radius-sm);
+    color: var(--fb-color-text-secondary);
+    background: transparent;
 }
 
-.fb-balancer-member-actions .btn > svg {
+.fb-balancer-member-actions > button:enabled:hover {
+    color: var(--fb-color-text);
+    background: var(--fb-color-surface-elevated);
+}
+
+.fb-balancer-member-actions > button:focus-visible {
+    outline: 2px solid var(--fb-color-primary);
+    outline-offset: -2px;
+}
+
+.fb-balancer-member-actions > button:disabled {
+    opacity: .35;
+}
+
+.fb-balancer-member-actions > button > svg {
     display: block;
-    inline-size: 1.25rem;
-    block-size: 1.25rem;
+    inline-size: 1rem;
+    block-size: 1rem;
     pointer-events: none;
 }
 
@@ -479,11 +500,13 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
     line-height: 1;
 }
 
-.fb-balancer-remove:hover,
-.fb-balancer-remove:focus-visible {
+.fb-balancer-member-actions > .fb-balancer-remove {
+    margin-inline-start: .25rem;
+}
+
+.fb-balancer-member-actions > .fb-balancer-remove:enabled:hover {
     color: var(--fb-color-danger);
     background: var(--fb-color-danger-soft);
-    border-color: var(--fb-color-danger);
 }
 
 .fb-balancer-empty {
@@ -494,6 +517,20 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
     border-radius: .75rem;
     background: var(--fb-color-surface-secondary);
     text-align: center;
+}
+
+#balancer-external-sources {
+    scroll-margin-top: calc(var(--fb-topbar-height) + 1rem);
+}
+
+#balancer-external-sources .fb-vpn-external-import {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+#balancer-external-sources .fb-vpn-external-import > button {
+    margin-top: auto;
 }
 
 .fb-balancer-plan {
@@ -575,10 +612,20 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
 
     .fb-balancer-member {
         grid-template-columns: auto minmax(0, 1fr) auto;
-        gap: .5rem;
+        gap: .375rem;
+        padding-inline: .5rem;
     }
 
-    .fb-balancer-member-identity {
+    .fb-balancer-member-position {
+        inline-size: 1.75rem;
+        block-size: 1.75rem;
+    }
+
+    .fb-balancer-member-name {
+        font-size: .9375rem;
+    }
+
+    .fb-balancer-member:has(> .fb-balancer-member-cost:not([hidden])) > .fb-balancer-member-identity {
         grid-column: 2 / -1;
     }
 
@@ -590,7 +637,6 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
 
     .fb-balancer-member-actions {
         grid-column: 3;
-        justify-self: end;
     }
 
     .fb-balancer-field .form-control,

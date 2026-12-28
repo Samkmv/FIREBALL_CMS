@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_group_source_attached' => 'The source was added to the balancer group.',
+    'vpn_manager_v2_balancer_group_source_detached' => 'The source was removed from the balancer group.',
+    'vpn_manager_v2_balancer_group_sources' => 'Group external sources',
+    'vpn_manager_v2_balancer_group_sources_help' => 'Connections added here are used only by this Auto Select profile for the assigned plans.',
+    'vpn_manager_v2_balancer_group_sources_save_first' => 'Save the new group to add external subscriptions and connections.',
+    'vpn_manager_v2_balancer_kind_group_source' => 'Sources owned by this group',
+    'vpn_manager_v2_balancer_member_limit' => 'A group can contain up to 100 members.',
     'vpn_manager_v2_balancer_position_increase' => 'Increase group position',
     'vpn_manager_v2_balancer_position_decrease' => 'Decrease group position',
     'vpn_manager_v2_balancer_name_example' => 'For example, Europe',
@@ -18,9 +25,9 @@ return [
     'vpn_manager_v2_balancer_remove_member' => 'Remove from group',
     'vpn_manager_v2_balancer_policy' => 'Balancing and checks',
     'vpn_manager_v2_balancer_empty_plans' => 'No plans available to assign.',
-    'vpn_manager_v2_overview_migration_apply' => 'Apply VPN migrations 027–029',
+    'vpn_manager_v2_overview_migration_apply' => 'Apply VPN migrations 027–030',
     'vpn_manager_v2_overview_migration_help' => 'Adds fields and tables for presets, balancers and external subscription diagnostics.',
-    'vpn_manager_v2_overview_migration_applied' => 'VPN migrations 027–029 applied. The schema is ready.',
+    'vpn_manager_v2_overview_migration_applied' => 'VPN migrations 027–030 applied. The schema is ready.',
     'vpn_manager_v2_overview_migration_prerequisites' => 'Use the standard update to apply earlier VPN migrations first.',
     'vpn_manager_v2_overview_migration_incomplete' => 'The VPN schema is still incomplete. Check the diagnostics and the server log.',
     'vpn_manager_v2_balancer_kind_inbound' => 'Inbounds',

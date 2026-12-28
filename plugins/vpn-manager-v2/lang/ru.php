@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'vpn_manager_v2_balancer_group_source_attached' => 'Источник добавлен в группу балансировки.',
+    'vpn_manager_v2_balancer_group_source_detached' => 'Источник удалён из группы балансировки.',
+    'vpn_manager_v2_balancer_group_sources' => 'Внешние источники группы',
+    'vpn_manager_v2_balancer_group_sources_help' => 'Добавленные здесь подключения используются только в этом профиле автовыбора для назначенных тарифов.',
+    'vpn_manager_v2_balancer_group_sources_save_first' => 'Сохраните новую группу, чтобы добавить внешние подписки и подключения.',
+    'vpn_manager_v2_balancer_kind_group_source' => 'Источники этой группы',
+    'vpn_manager_v2_balancer_member_limit' => 'В группу можно добавить не более 100 участников.',
     'vpn_manager_v2_balancer_position_increase' => 'Увеличить позицию группы',
     'vpn_manager_v2_balancer_position_decrease' => 'Уменьшить позицию группы',
     'vpn_manager_v2_balancer_name_example' => 'Например, Европа',
@@ -18,9 +25,9 @@ return [
     'vpn_manager_v2_balancer_remove_member' => 'Убрать из группы',
     'vpn_manager_v2_balancer_policy' => 'Балансировка и проверка',
     'vpn_manager_v2_balancer_empty_plans' => 'Нет тарифов для назначения.',
-    'vpn_manager_v2_overview_migration_apply' => 'Применить миграции VPN 027–029',
+    'vpn_manager_v2_overview_migration_apply' => 'Применить миграции VPN 027–030',
     'vpn_manager_v2_overview_migration_help' => 'Действие добавляет поля и таблицы для пресетов, балансировщиков и диагностики внешних подписок.',
-    'vpn_manager_v2_overview_migration_applied' => 'Миграции VPN 027–029 применены. Схема готова.',
+    'vpn_manager_v2_overview_migration_applied' => 'Миграции VPN 027–030 применены. Схема готова.',
     'vpn_manager_v2_overview_migration_prerequisites' => 'Для этой базы сначала требуется штатное обновление более ранних миграций VPN.',
     'vpn_manager_v2_overview_migration_incomplete' => 'Схема VPN всё ещё неполна. Проверьте раздел диагностики и журнал сервера.',
     'vpn_manager_v2_balancer_kind_inbound' => 'Входящие подключения',

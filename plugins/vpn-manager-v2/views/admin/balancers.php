@@ -40,19 +40,19 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                    title="<?= $t('balancer_cost_help') ?>" data-vpn-member-cost>
         </label>
         <div class="fb-balancer-member-actions" role="group" aria-label="<?= $t('balancer_member_actions') ?>">
-            <button type="button" class="btn btn-outline-secondary" data-vpn-member-move="-1" aria-label="<?= $t('balancer_up') ?>" title="<?= $t('balancer_up') ?>">
+            <button type="button" data-vpn-member-move="-1" aria-label="<?= $t('balancer_up') ?>" title="<?= $t('balancer_up') ?>">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 10l7-7 7 7M12 3v18"/>
+                    <path d="m5 15 7-7 7 7"/>
                 </svg>
             </button>
-            <button type="button" class="btn btn-outline-secondary" data-vpn-member-move="1" aria-label="<?= $t('balancer_down') ?>" title="<?= $t('balancer_down') ?>">
+            <button type="button" data-vpn-member-move="1" aria-label="<?= $t('balancer_down') ?>" title="<?= $t('balancer_down') ?>">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 14l7 7 7-7M12 21V3"/>
+                    <path d="m5 9 7 7 7-7"/>
                 </svg>
             </button>
-            <button type="button" class="btn btn-outline-secondary fb-balancer-remove" data-vpn-member-remove
+            <button type="button" class="fb-balancer-remove" data-vpn-member-remove
                     aria-label="<?= $t('balancer_remove_member') ?>" title="<?= $t('balancer_remove_member') ?>">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" aria-hidden="true">
@@ -148,7 +148,12 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
             <section class="fb-card fb-balancer-card" data-vpn-balancer-members aria-labelledby="vpn-balancer-members-title">
                 <div class="fb-balancer-heading">
                     <h2 class="h6 mb-0" id="vpn-balancer-members-title"><?= $t('balancer_members') ?></h2>
-                    <span class="fb-balancer-count" data-vpn-member-count hidden aria-live="polite"></span>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="fb-balancer-count" data-vpn-member-count hidden aria-live="polite"></span>
+                        <?php if ($id): ?>
+                            <a class="btn btn-sm btn-outline-secondary" href="#balancer-external-sources"><?= $t('balancer_group_sources') ?></a>
+                        <?php endif; ?>
+                    </div>
                 </div>
                 <div class="fb-balancer-add" data-vpn-member-tools hidden>
                     <select class="form-select" data-vpn-member-choice aria-label="<?= $t('balancer_choose_member') ?>">
@@ -282,6 +287,22 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                 <i class="ci-save" aria-hidden="true"></i><?= $t('save') ?>
             </button>
         </div>
+        <?php if ($id): ?>
+            <?php
+            $externalOwnerId = $id;
+            $externalBase = '/admin/plugins/vpn-manager-v2/balancers/' . $id . '/external';
+            $externalSectionId = 'balancer-external-sources';
+            $externalSectionClass = 'fb-card fb-balancer-card';
+            $externalSourceItems = $groupExternalSources ?? [];
+            $externalHeading = FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_group_sources');
+            $externalHelp = FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_group_sources_help');
+            $externalCanManage = \Fireball\VpnManagerV2\Support\Permissions::allows(\Fireball\VpnManagerV2\Support\Permissions::MANAGE_PLANS);
+            $externalCanReorder = false;
+            require __DIR__ . '/partials/external-source-editor.php';
+            ?>
+        <?php else: ?>
+            <p class="form-text mb-0"><?= $t('balancer_group_sources_save_first') ?></p>
+        <?php endif; ?>
     </div>
 </div>
 </div>

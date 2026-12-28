@@ -30,6 +30,11 @@ final class BalancerGroupService
                 $this->groups->delete($id);
             } elseif ($action === 'copy' && $stored) {
                 $group = self::unpack($stored);
+                $group['members'] = array_values(array_filter($group['members'], static fn(array $member): bool =>
+                    $member['kind'] !== 'group_source'));
+                if (str_starts_with($group['options']['fallback_member'] ?? '', 'group_source:')) {
+                    unset($group['options']['fallback_member']);
+                }
                 $suffix = ' ' . \FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_copy_suffix');
                 $group['name'] = mb_substr($group['name'], 0, 120 - mb_strlen($suffix)) . $suffix;
                 $group['is_enabled'] = false;
@@ -113,8 +118,8 @@ final class BalancerGroupService
             if ($line === '') {
                 continue;
             }
-            if (!preg_match('/\A(server|inbound|preset|source):([1-9][0-9]{0,9})(?::([0-9]{1,3}(?:\.[0-9]{1,2})?))?\z/D', $line, $match)
-                || count($members) >= 100) {
+            if (!preg_match('/\A(server|inbound|preset|source|group_source):([1-9][0-9]{0,9})(?::([0-9]{1,3}(?:\.[0-9]{1,2})?))?\z/D', $line, $match)
+                || count($members) >= BalancerGroupRepository::MEMBER_LIMIT) {
                 $this->invalid();
             }
             $id = $this->integer($match[2], 1, 4294967295);

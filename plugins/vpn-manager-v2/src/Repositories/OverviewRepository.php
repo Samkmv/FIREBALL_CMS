@@ -44,6 +44,7 @@ final class OverviewRepository
         'vpn_v2_external_sources.plan_id',
         'vpn_v2_external_sources.preset_id',
         'vpn_v2_external_sources.diagnostics_json',
+        'vpn_v2_external_sources.balancer_group_id',
         'vpn_v2_plans.deleted_at',
         'vpn_v2_notifications.occurrence_key',
     ];
