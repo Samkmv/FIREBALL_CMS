@@ -29,14 +29,7 @@ $canApplyMigrations = $diagnosticsAvailable && $missingTables === []
             'vpn_v2_external_sources.sync_failures', 'vpn_v2_external_sources.previous_configuration']))
     && Permissions::allows(Permissions::MANAGE_SETTINGS);
 $isReady = !empty($migrationStatus['is_ready']) && !empty($overview['is_ready']);
-$metric = static fn(mixed $value): string => $value === null ? '—' : (string)(int)$value;
 $t = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key));
-$summary = [
-    'servers' => ['ci-server', 'is-blue'],
-    'subscriptions' => ['ci-link', 'is-purple'],
-    'connections' => ['ci-share-2', 'is-green'],
-    'plans' => ['ci-package', 'is-primary'],
-];
 $actions = '<a class="btn btn-outline-secondary d-inline-flex align-items-center gap-2" href="'
     . htmlSC(base_href('/admin/plugins/vpn-manager-v2/sync-logs')) . '"><i class="ci-list" aria-hidden="true"></i>'
     . $t('tab_sync_logs') . '</a>';
@@ -73,28 +66,7 @@ $actions .= '<a class="btn btn-primary d-inline-flex align-items-center gap-2" h
     </ul>
 </section>
 
-<section class="row g-2 mb-3" aria-label="<?= $t('overview_primary_title') ?>">
-    <?php foreach ($summary as $key => [$icon, $variant]): ?>
-        <?php $item = $overviewData[$key] ?? []; ?>
-        <div class="col-6 col-xl-3">
-            <a class="fb-card fb-stat-card fb-vpn-summary-card h-100 <?= htmlSC($variant) ?>"
-               href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/' . $key)) ?>">
-                <span class="fb-stat-icon"><i class="<?= htmlSC($icon) ?>" aria-hidden="true"></i></span>
-                <span class="fb-stat-copy">
-                    <span class="small text-body-secondary text-break"><?= $t('overview_' . $key) ?></span>
-                    <span class="d-flex flex-wrap align-items-baseline column-gap-1">
-                        <strong class="fb-stat-value"><?= htmlSC($metric($item['active'] ?? null)) ?></strong>
-                        <span class="small text-body-secondary">/ <?= htmlSC($metric($item['total'] ?? null)) ?></span>
-                        <span class="visually-hidden"><?= $t(in_array($key, ['subscriptions', 'connections'], true) ? 'overview_available_current' : 'overview_active_total') ?></span>
-                    </span>
-                    <?php if ((int)($item['errors'] ?? 0) > 0): ?>
-                        <span class="small text-warning-emphasis"><?= $t('overview_errors') ?> <?= (int)$item['errors'] ?></span>
-                    <?php endif; ?>
-                </span>
-            </a>
-        </div>
-    <?php endforeach; ?>
-</section>
+<?php require __DIR__ . '/partials/infrastructure-dashboard.php'; ?>
 
 <section class="mb-3" aria-labelledby="vpnV2ServerLoadTitle"
          data-vpn-v2-server-metrics
@@ -257,4 +229,5 @@ $actions .= '<a class="btn btn-primary d-inline-flex align-items-center gap-2" h
     </div>
 </details>
 
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

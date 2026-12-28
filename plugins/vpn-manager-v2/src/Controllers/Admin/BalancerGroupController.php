@@ -7,15 +7,20 @@ use Fireball\VpnManagerV2\Exceptions\VpnManagerV2Exception;
 use Fireball\VpnManagerV2\Repositories\BalancerGroupRepository;
 use Fireball\VpnManagerV2\Repositories\ExternalSourceRepository;
 use Fireball\VpnManagerV2\Repositories\PlanRepository;
+use Fireball\VpnManagerV2\Repositories\RoutingProfileRepository;
 use Fireball\VpnManagerV2\Repositories\ServerPresetRepository;
 use Fireball\VpnManagerV2\Services\BalancerGroupService;
 use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
 use Fireball\VpnManagerV2\Services\SettingsService;
+use Fireball\VpnManagerV2\Services\RoscomVpnRouting;
+use Fireball\VpnManagerV2\Services\XrayRoutingProfileService;
+use Fireball\VpnManagerV2\Support\BalancerAdminStatus;
 use Fireball\VpnManagerV2\Support\Permissions;
 
 final class BalancerGroupController
 {
     private const SOURCE_PREVIEW = 'vpn_v2_group_source_preview';
+    private const PANELS = ['connections', 'settings', 'external', 'routing', 'plans'];
     private const PATH = '/admin/plugins/vpn-manager-v2/balancers';
 
     public function index(): string
@@ -27,14 +32,45 @@ final class BalancerGroupController
         if ($id > 0 && !$group) {
             abort('', 404);
         }
+        $creating = $group === null && !empty($_GET['new']) && Permissions::allows(Permissions::MANAGE_PLANS);
+        $editing = $creating || $group !== null;
         $plans = new PlanRepository();
-        $inbounds = $plans->inboundsForForm();
-        foreach ($inbounds as &$inbound) {
-            $inbound['name'] = $inbound['server_name'] . ' · ' . $inbound['name'];
-        }
-        unset($inbound);
-        $groupSources = $group ? (new ExternalVpnSourceService(forBalancer: true))->itemsForParent($id) : [];
+        $availablePlans = $plans->choices();
+        $planNames = array_column($availablePlans, 'name', 'id');
+        $assignments = $repository->planAssignments();
         $settings = (new SettingsService())->current()['xray_auto'];
+        $routing = new RoutingProfileRepository();
+        $routingProfiles = $routing->choices();
+        $profileNames = array_column($routingProfiles, 'name', 'id');
+        $groups = [];
+        foreach ($repository->all() as $row) {
+            $item = BalancerGroupService::unpack($row);
+            $planIds = $assignments[(int)$row['id']] ?? [];
+            $groups[] = $item + [
+                'status' => BalancerAdminStatus::effective($item['options'], $settings, $profileNames),
+                'planNames' => array_values(array_intersect_key($planNames, array_fill_keys($planIds, true))),
+            ];
+        }
+        $group = $group === null ? [] : BalancerGroupService::unpack($group);
+        $status = BalancerAdminStatus::effective($group['options'] ?? [], $settings, $profileNames);
+        $groupSources = $id > 0 ? (new ExternalVpnSourceService(forBalancer: true))->itemsForParent($id) : [];
+        $choices = [];
+        if ($editing) {
+            $inbounds = $plans->inboundsForForm();
+            foreach ($inbounds as &$inbound) {
+                $inbound['name'] = $inbound['server_name'] . ' · ' . $inbound['name'];
+            }
+            unset($inbound);
+            $choices = [
+                'server' => $plans->serversForForm(),
+                'inbound' => $inbounds,
+                'preset' => (new ServerPresetRepository())->all(),
+                'source' => (new ExternalSourceRepository())->choices(),
+                'group_source' => $groupSources,
+            ];
+        }
+        $configuredPanel = $_GET['panel'] ?? '';
+        $panel = in_array($configuredPanel, self::PANELS, true) ? $configuredPanel : ($creating ? 'settings' : 'connections');
         $editId = (int)($_GET['edit_source'] ?? 0);
         $editSource = null;
         $preview = null;
@@ -52,19 +88,12 @@ final class BalancerGroupController
         }
         return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/balancers', \FireballPluginVpnManagerV2::viewData('balancers', [
             'title' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_balancers'),
-            'groups' => $repository->all(),
-            'group' => $group ? BalancerGroupService::unpack($group) : [],
-            'selectedPlans' => $group ? $repository->plans($id) : [],
-            'plans' => $plans->choices(),
-            'choices' => [
-                'server' => $plans->serversForForm(),
-                'inbound' => $inbounds,
-                'preset' => (new ServerPresetRepository())->all(),
-                'source' => (new ExternalSourceRepository())->choices(),
-                'group_source' => $groupSources,
-            ],
-            'groupExternalSources' => $groupSources,
-            'routingProfiles' => (new \Fireball\VpnManagerV2\Repositories\RoutingProfileRepository())->choices(),
+            'groups' => $groups, 'editing' => $editing, 'initialPanel' => $panel,
+            'group' => $group, 'groupStatus' => $status, 'globalSettings' => $settings,
+            'selectedPlans' => $assignments[$id] ?? [], 'plans' => $availablePlans,
+            'choices' => $choices, 'groupExternalSources' => $groupSources, 'routingProfiles' => $routingProfiles,
+            'routingPolicy' => !$editing ? null : ($status['roscom'] ? (new RoscomVpnRouting())->source()
+                : (new XrayRoutingProfileService($routing))->load($status['profileId'])),
             'groupExportEnabled' => $settings['groups_enabled'],
             'groupSourceInterval' => $settings['group_source_interval'],
             'groupSourceEdit' => $editSource,
@@ -77,10 +106,15 @@ final class BalancerGroupController
         Permissions::authorize(Permissions::MANAGE_SETTINGS);
         Permissions::authorize(Permissions::MANAGE_PLANS);
         $id = (int)get_route_param('id');
-        $destination = $id > 0 ? '/' . $id : '';
+        $destination = $id > 0 ? '/' . $id : '?new=1';
+        $panelQuery = '';
         try {
             $input = request()->getData();
             $action = is_string($input['action'] ?? null) ? $input['action'] : '';
+            $panel = $input['ui_panel'] ?? null;
+            if ($action === 'save' && in_array($panel, self::PANELS, true)) {
+                $panelQuery = 'panel=' . $panel;
+            }
             $id = (new BalancerGroupService())->change($id, $action, $input);
             $destination = $action === 'delete' ? '' : '/' . $id;
             session()->setFlash('success', \FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_saved'));
@@ -89,6 +123,9 @@ final class BalancerGroupController
         } catch (\Throwable $exception) {
             error_log('VPN Manager balancer update: ' . $exception::class);
             session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_save_generic'));
+        }
+        if ($panelQuery !== '') {
+            $destination .= str_contains($destination, '?') ? '&' . $panelQuery : '?' . $panelQuery;
         }
         response()->redirect(base_href(self::PATH . $destination));
     }

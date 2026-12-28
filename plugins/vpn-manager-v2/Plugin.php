@@ -383,33 +383,47 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
     public static function tabs(string $active): array
     {
         $items = [
-            'overview' => ['vpn_manager_v2_tab_overview', '/admin/plugins/vpn-manager-v2', 'ci-layout'],
-            'servers' => ['vpn_manager_v2_tab_servers', '/admin/plugins/vpn-manager-v2/servers', 'ci-server'],
-            'inbounds' => ['vpn_manager_v2_tab_inbounds', '/admin/plugins/vpn-manager-v2/inbounds', 'ci-log-in'],
-            'plans' => ['vpn_manager_v2_tab_plans', '/admin/plugins/vpn-manager-v2/plans', 'ci-package'],
-            'balancers' => ['vpn_manager_v2_tab_balancers', '/admin/plugins/vpn-manager-v2/balancers', 'ci-sliders'],
-            'routing' => ['vpn_manager_v2_tab_routing', '/admin/plugins/vpn-manager-v2/routing', 'ci-share-2'],
-            'subscriptions' => ['vpn_manager_v2_tab_subscriptions', '/admin/plugins/vpn-manager-v2/subscriptions', 'ci-link'],
-            'online' => ['vpn_manager_v2_tab_online', '/admin/plugins/vpn-manager-v2/online', 'ci-activity'],
-            'connections' => ['vpn_manager_v2_tab_connections', '/admin/plugins/vpn-manager-v2/connections', 'ci-share-2'],
-            'discrepancies' => ['vpn_manager_v2_discrepancies_title', '/admin/plugins/vpn-manager-v2/discrepancies', 'ci-activity'],
-            'operations' => ['vpn_manager_v2_tab_operations', '/admin/plugins/vpn-manager-v2/operations', 'ci-refresh-cw'],
-            'conflicts' => ['vpn_manager_v2_tab_conflicts', '/admin/plugins/vpn-manager-v2/conflicts', 'ci-alert-triangle'],
-            'sync-logs' => ['vpn_manager_v2_tab_sync_logs', '/admin/plugins/vpn-manager-v2/sync-logs', 'ci-list'],
-            'settings' => ['vpn_manager_v2_tab_settings', '/admin/plugins/vpn-manager-v2/settings', 'ci-settings'],
+            'management' => [
+                'overview' => ['tab_overview', '', 'ci-layout'],
+                'servers' => ['control_servers', '/servers', 'ci-server'],
+                'inbounds' => ['tab_inbounds', '/inbounds', 'ci-log-in', 'servers'],
+                'subscriptions' => ['control_subscriptions', '/subscriptions', 'ci-link'],
+                'connections' => ['tab_connections', '/connections', 'ci-share-2', 'subscriptions'],
+                'plans' => ['control_plans', '/plans', 'ci-package'],
+                'presets' => ['presets_title', '/servers/presets', 'ci-layers', 'plans'],
+                'online' => ['tab_online', '/online', 'ci-activity'],
+            ],
+            'network' => [
+                'balancers' => ['tab_balancers', '/balancers', 'ci-sliders', null, Permissions::MANAGE_SETTINGS],
+                'routing' => ['tab_routing', '/routing', 'ci-share-2', null, Permissions::MANAGE_SETTINGS],
+                'external-sources' => ['control_external', '/external-sources', 'ci-link'],
+                'native-xray' => ['control_native', '/native-xray', 'ci-terminal', null, Permissions::MANAGE_SERVERS],
+            ],
+            'maintenance' => [
+                'monitoring' => ['control_monitoring', '/monitoring', 'ci-activity', null, Permissions::MANAGE_SETTINGS],
+                'recovery' => ['control_recovery', '/recovery', 'ci-refresh-cw'],
+                'discrepancies' => ['discrepancies_title', '/discrepancies', 'ci-alert-triangle', 'recovery'],
+                'backups' => ['control_backups', '/backups', 'ci-archive', null, Permissions::MANAGE_BACKUPS],
+                'operations' => ['control_operations', '/operations', 'ci-list'],
+                'conflicts' => ['tab_conflicts', '/conflicts', 'ci-alert-triangle', 'operations'],
+                'sync-logs' => ['tab_sync_logs', '/sync-logs', 'ci-list', 'operations', Permissions::VIEW_EVENTS],
+                'settings' => ['tab_settings', '/settings', 'ci-settings', null, Permissions::MANAGE_SETTINGS],
+            ],
         ];
         $tabs = [];
-        foreach ($items as $key => $item) {
-            if (in_array($key, ['balancers', 'routing'], true) && !Permissions::allows(Permissions::MANAGE_SETTINGS)) {
-                continue;
+        foreach ($items as $section => $entries) {
+            foreach ($entries as $key => $item) {
+                [$label, $path, $icon] = $item;
+                if (!Permissions::allows($item[4] ?? Permissions::VIEW)) {
+                    continue;
+                }
+                $tabs[] = [
+                    'key' => $key, 'section' => $section, 'parent' => $item[3] ?? null,
+                    'label' => self::t('vpn_manager_v2_' . $label),
+                    'href' => base_href('/admin/plugins/vpn-manager-v2' . $path),
+                    'icon' => $icon, 'active' => $active === $key,
+                ];
             }
-            $tabs[] = [
-                'key' => $key,
-                'label' => self::t($item[0]),
-                'href' => base_href($item[1]),
-                'icon' => $item[2],
-                'active' => $active === $key,
-            ];
         }
 
         return $tabs;

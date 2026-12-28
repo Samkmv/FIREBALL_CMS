@@ -396,6 +396,36 @@ final class ExternalSourceRepository
         )->getColumn();
     }
 
+    /** Read-only admin inventory. Only metadata and authorized owner rows are selected. */
+    public function inventory(array $owners, int $offset, int $limit = 31): array
+    {
+        $parts = [];
+        foreach ($owners as $owner) {
+            $join = match ($owner) {
+                'groups' => ['vpn_v2_balancer_groups', 'balancer_group_id', 'o.is_enabled'],
+                'plans' => ['vpn_v2_plans', 'plan_id', '1'],
+                'presets' => ['vpn_v2_server_presets', 'preset_id', '1'],
+                default => null,
+            };
+            if ($join === null) {
+                continue;
+            }
+            [$table, $column, $ownerEnabled] = $join;
+            $activeOwner = $owner === 'plans' ? ' AND o.deleted_at IS NULL' : '';
+            $parts[] = "SELECT s.id, s.name, s.source_type, s.sync_status, s.config_count, s.is_enabled,
+                       s.last_sync_at, s.sync_retry_at, s.updated_at, s.last_error, s.diagnostics_json,
+                       o.id AS owner_id, o.name AS owner_name, '{$owner}' AS owner_type, {$ownerEnabled} AS owner_enabled
+                FROM vpn_v2_external_sources s INNER JOIN {$table} o ON o.id = s.{$column}
+                WHERE s.deleted_at IS NULL{$activeOwner}";
+        }
+        if ($parts === []) {
+            return [];
+        }
+
+        return db()->query(implode(' UNION ALL ', $parts) . ' ORDER BY id DESC LIMIT '
+            . max(1, min(101, $limit)) . ' OFFSET ' . max(0, $offset))->get() ?: [];
+    }
+
     public function syncCandidates(
         int $limit = 20,
         ?array $subscriptionIds = null,

@@ -410,4 +410,5 @@ $selectedPresetId = (int)($plan['server_preset_id'] ?? 0);
     </section>
 <?php endif; ?>
 
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

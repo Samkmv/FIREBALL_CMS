@@ -1,52 +1,70 @@
 <?php
-$tabs = is_array($tabs ?? null) ? $tabs : [];
-$primaryKeys = ['overview', 'servers', 'plans', 'subscriptions', 'online', 'discrepancies'];
-$primaryTabs = array_values(array_filter(
-    $tabs,
-    static fn(array $tab): bool => in_array((string)($tab['key'] ?? ''), $primaryKeys, true)
-));
-$secondaryTabs = array_values(array_filter(
-    $tabs,
-    static fn(array $tab): bool => !in_array((string)($tab['key'] ?? ''), $primaryKeys, true)
-));
-$activeSecondary = null;
-foreach ($secondaryTabs as $tab) {
+$vpnControlTabs = is_array($tabs ?? null) ? $tabs : [];
+if ($vpnControlTabs === []) {
+    return;
+}
+
+$vpnControlT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key));
+$vpnControlSections = $vpnControlChildren = [];
+$vpnControlActive = null;
+foreach ($vpnControlTabs as $tab) {
+    if ($tab['parent'] ?? null) {
+        $vpnControlChildren[$tab['parent']][] = $tab;
+    } else {
+        $vpnControlSections[$tab['section'] ?? 'management'][] = $tab;
+    }
     if (!empty($tab['active'])) {
-        $activeSecondary = $tab;
-        break;
+        $vpnControlActive = $tab;
     }
 }
-?>
-<?php if ($tabs !== []): ?>
-    <nav class="fb-vpn-nav nav nav-underline flex-wrap column-gap-2 column-gap-sm-3 row-gap-0 border-bottom mb-3" aria-label="<?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_navigation_label')) ?>">
-        <?php foreach ($primaryTabs as $tab): ?>
-            <a class="nav-link d-inline-flex align-items-center gap-2<?= !empty($tab['active']) ? ' active' : '' ?>"
-               <?= !empty($tab['active']) ? 'aria-current="page"' : '' ?>
-               href="<?= htmlSC((string)$tab['href']) ?>">
-                <i class="<?= htmlSC((string)$tab['icon']) ?>" aria-hidden="true"></i>
-                <span><?= htmlSC((string)$tab['label']) ?></span>
-            </a>
+$vpnActiveArea = $vpnControlActive['parent'] ?? $vpnControlActive['key'] ?? '';
+$renderVpnControl = static function (bool $mobile) use ($vpnControlSections, $vpnControlChildren, $vpnActiveArea, $vpnControlT): void { ?>
+    <nav aria-label="<?= $vpnControlT('navigation_label') ?>">
+        <?php foreach ($vpnControlSections as $section => $entries): ?>
+            <div class="fb-vpn-control-nav-heading"><?= $vpnControlT('control_' . $section) ?></div>
+            <ul class="fb-vpn-control-nav-list list-unstyled mb-0">
+                <?php foreach ($entries as $entry):
+                    $activeArea = $entry['key'] === $vpnActiveArea; ?>
+                    <li>
+                        <a class="fb-vpn-control-nav-link<?= $activeArea ? ' is-active' : '' ?>" href="<?= htmlSC($entry['href']) ?>"
+                           <?= $entry['active'] ? 'aria-current="page"' : '' ?>>
+                            <i class="<?= htmlSC($entry['icon']) ?>" aria-hidden="true"></i><span><?= htmlSC($entry['label']) ?></span>
+                        </a>
+                        <?php if (($mobile || $activeArea) && !empty($vpnControlChildren[$entry['key']])): ?>
+                            <ul class="fb-vpn-control-nav-children list-unstyled">
+                                <?php foreach ($vpnControlChildren[$entry['key']] as $child): ?>
+                                    <li><a href="<?= htmlSC($child['href']) ?>" class="fb-vpn-control-nav-link<?= $child['active'] ? ' is-active' : '' ?>"
+                                           <?= $child['active'] ? 'aria-current="page"' : '' ?>><?= htmlSC($child['label']) ?></a></li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
         <?php endforeach; ?>
-        <?php if ($secondaryTabs !== []): ?>
-            <div class="dropdown">
-                <button class="nav-link d-inline-flex align-items-center gap-2 dropdown-toggle<?= $activeSecondary !== null ? ' active' : '' ?>"
-                        type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                    <i class="<?= htmlSC((string)($activeSecondary['icon'] ?? 'ci-menu')) ?>" aria-hidden="true"></i>
-                    <span><?= htmlSC((string)($activeSecondary['label'] ?? FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_more'))) ?></span>
-                </button>
-                <ul class="dropdown-menu dropdown-menu-sm-start dropdown-menu-end shadow-sm rounded-4 p-2">
-                    <?php foreach ($secondaryTabs as $tab): ?>
-                        <li>
-                            <a class="dropdown-item rounded-3 d-flex align-items-center gap-2 <?= !empty($tab['active']) ? 'active' : '' ?>"
-                               <?= !empty($tab['active']) ? 'aria-current="page"' : '' ?>
-                               href="<?= htmlSC((string)$tab['href']) ?>">
-                                <i class="<?= htmlSC((string)$tab['icon']) ?>" aria-hidden="true"></i>
-                                <span><?= htmlSC((string)$tab['label']) ?></span>
-                            </a>
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
-        <?php endif; ?>
     </nav>
-<?php endif; ?>
+<?php }; ?>
+<div class="fb-vpn-control">
+    <div class="fb-vpn-control-frame">
+        <aside class="fb-card fb-vpn-control-side" data-vpn-desktop-nav>
+            <?php $renderVpnControl(false); ?>
+        </aside>
+        <details class="fb-card fb-vpn-control-mobile" data-vpn-mobile-nav>
+            <summary>
+                <i class="ci-menu" aria-hidden="true"></i>
+                <span><?= htmlSC($vpnControlActive['label'] ?? FireballPluginVpnManagerV2::t('vpn_manager_v2_navigation_label')) ?></span>
+                <i class="ci-chevron-down" aria-hidden="true"></i>
+            </summary>
+            <?php $renderVpnControl(true); ?>
+        </details>
+        <div class="fb-vpn-control-content">
+            <?php if (!empty($vpnControlChildren[$vpnActiveArea])): ?>
+                <?php $areaLinks = array_values(array_filter($vpnControlTabs, static fn(array $tab): bool =>
+                    $tab['key'] === $vpnActiveArea || ($tab['parent'] ?? null) === $vpnActiveArea)); ?>
+                <nav class="fb-vpn-area-nav nav nav-pills flex-wrap mb-3" aria-label="<?= $vpnControlT('control_area_pages') ?>">
+                    <?php foreach ($areaLinks as $link): ?>
+                        <a class="nav-link<?= $link['active'] ? ' active' : '' ?>" href="<?= htmlSC($link['href']) ?>"
+                           <?= $link['active'] ? 'aria-current="page"' : '' ?>><?= htmlSC($link['label']) ?></a>
+                    <?php endforeach; ?>
+                </nav>
+            <?php endif; ?>

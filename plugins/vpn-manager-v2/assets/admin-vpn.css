@@ -650,3 +650,325 @@ details[open] > .fb-vpn-server-summary .fb-vpn-server-chevron {
         width: 100%;
     }
 }
+
+.fb-vpn-control {
+    container: fb-vpn-control / inline-size;
+    min-inline-size: 0;
+}
+
+.fb-vpn-control-frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+.fb-vpn-control-content {
+    min-inline-size: 0;
+}
+
+.fb-vpn-control-side {
+    display: none;
+    padding: .55rem;
+}
+
+.fb-vpn-control-mobile {
+    min-inline-size: 0;
+}
+
+.fb-vpn-control-mobile > summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .7rem;
+    padding: .75rem 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.fb-vpn-control-mobile > summary::-webkit-details-marker {
+    display: none;
+}
+
+.fb-vpn-control-mobile[open] > summary i:last-child {
+    transform: rotate(180deg);
+}
+
+.fb-vpn-control-mobile > nav {
+    padding: .25rem .75rem .75rem;
+    border-top: 1px solid var(--fb-color-border);
+}
+
+.fb-vpn-control-nav-heading {
+    padding: .56rem .55rem .28rem;
+    color: var(--fb-color-text-secondary);
+    font-size: .73rem;
+    font-weight: 600;
+}
+
+.fb-vpn-control-nav-link {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    padding: .43rem .55rem;
+    min-block-size: 2rem;
+    border-radius: .55rem;
+    color: var(--fb-color-text);
+    font-size: .84rem;
+    line-height: 1.25;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.fb-vpn-control-nav-link > i {
+    flex: none;
+    font-size: .95rem;
+}
+
+.fb-vpn-control-nav-link:hover {
+    color: var(--fb-color-text);
+    background-color: var(--fb-color-surface-secondary);
+}
+
+.fb-vpn-control-nav-link.is-active {
+    background: var(--fb-color-primary-soft);
+    color: var(--fb-color-text);
+    font-weight: 650;
+}
+
+.fb-vpn-control-nav-link.is-active i {
+    color: var(--fb-color-primary);
+}
+
+.fb-vpn-control-nav-children {
+    margin: .15rem 0 .25rem 1rem;
+    padding-left: .35rem;
+    border-inline-start: 1px solid var(--fb-color-border);
+}
+
+.fb-vpn-area-nav {
+    gap: .25rem;
+}
+
+.fb-vpn-area-nav .nav-link {
+    padding: .35rem .7rem;
+    font-size: .875rem;
+}
+
+@container fb-vpn-control (min-width: 57rem) {
+    .fb-vpn-control-frame {
+        grid-template-columns: minmax(0, 12.5rem) minmax(0, 1fr);
+    }
+
+    .fb-vpn-control-side {
+        display: block;
+    }
+
+    .fb-vpn-control-mobile {
+        display: none;
+    }
+
+    .fb-vpn-area-nav {
+        display: none;
+    }
+}
+
+.fb-vpn-control-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: .75rem;
+}
+
+.fb-vpn-control-target {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .75rem;
+    padding: .8rem 1rem;
+    color: var(--fb-color-text);
+    text-decoration: none;
+}
+
+.fb-vpn-control-target:is(:hover, :focus-visible) {
+    color: var(--fb-color-text);
+    border-color: var(--fb-color-primary);
+}
+
+.fb-vpn-control-target-icon {
+    color: var(--fb-color-primary);
+    background-color: var(--fb-color-primary-soft);
+    padding: .6rem;
+    border-radius: .6rem;
+}
+
+.fb-vpn-dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+    gap: .75rem;
+}
+
+.fb-vpn-dashboard-card {
+    display: flex;
+    align-items: flex-start;
+    gap: .6rem;
+    padding: .8rem;
+    min-inline-size: 0;
+    color: var(--fb-color-text);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+a.fb-vpn-dashboard-card:is(:hover, :focus-visible) {
+    border-color: var(--fb-color-primary);
+    color: var(--fb-color-text);
+}
+
+.fb-vpn-dashboard-card .fb-stat-icon {
+    flex: none;
+}
+
+.fb-vpn-dashboard-card .fb-stat-value.is-unavailable {
+    font-size: .95rem;
+}
+
+.fb-vpn-dashboard-list > li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .4rem .8rem;
+    flex-wrap: wrap;
+    padding-block: .45rem;
+}
+
+.fb-vpn-dashboard-list > li + li {
+    border-top: 1px solid var(--fb-color-border);
+}
+
+.fb-vpn-group-card {
+    display: block;
+    padding: 1rem;
+    color: var(--fb-color-text);
+    text-decoration: none;
+    min-inline-size: 0;
+}
+
+.fb-vpn-group-card:is(:hover, :focus-visible) {
+    color: var(--fb-color-text);
+    border-color: var(--fb-color-primary);
+}
+
+.fb-vpn-roscom-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: .65rem .9rem;
+    gap: .45rem;
+}
+
+.fb-vpn-roscom-strip i {
+    color: var(--fb-color-primary);
+    margin-inline-end: .25rem;
+}
+
+.fb-vpn-group-panel {
+    display: grid;
+    gap: 1rem;
+    min-inline-size: 0;
+    scroll-margin-top: 6rem;
+}
+
+.fb-vpn-group-panel[hidden],
+.fb-vpn-group-navigation[hidden],
+[data-vpn-group-save][hidden] {
+    display: none !important;
+}
+
+.fb-vpn-group-navigation {
+    padding: .5rem;
+}
+
+.fb-vpn-group-tabs {
+    gap: .25rem;
+}
+
+.fb-vpn-group-tabs .nav-link {
+    color: var(--fb-color-text);
+    padding: .45rem .65rem;
+    font-size: .86rem;
+    text-align: start;
+}
+
+.fb-vpn-group-tabs .nav-link.active {
+    background-color: var(--fb-color-primary-soft);
+    color: var(--fb-color-text);
+    font-weight: 650;
+}
+
+.fb-vpn-group-picker {
+    display: none;
+}
+
+.fb-vpn-group-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .65rem;
+}
+
+.fb-vpn-group-facts > div {
+    padding: .6rem .75rem;
+    border-radius: .55rem;
+    background: var(--fb-color-surface-secondary);
+    border: 1px solid var(--fb-color-border);
+    overflow-wrap: anywhere;
+}
+
+.fb-vpn-group-facts dt {
+    font-size: .78rem;
+    color: var(--fb-color-text-secondary);
+}
+
+.fb-vpn-group-facts dd {
+    margin: .2rem 0 0;
+    font-weight: 600;
+}
+
+@container fb-balancers (max-width: 35rem) {
+    .fb-vpn-group-tabs {
+        display: none;
+    }
+
+    .fb-vpn-group-picker {
+        display: block;
+    }
+}
+
+.fb-vpn-settings-panel {
+    margin-bottom: .75rem;
+    min-inline-size: 0;
+}
+
+.fb-vpn-settings-panel > summary {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .8rem 1rem;
+    cursor: pointer;
+}
+
+.fb-vpn-settings-panel > summary::-webkit-details-marker {
+    display: none;
+}
+
+.fb-vpn-settings-panel > summary i:last-child {
+    margin-inline-start: auto;
+}
+
+.fb-vpn-settings-panel[open] > summary i:last-child {
+    transform: rotate(180deg);
+}
+
+.fb-vpn-settings-panel-body {
+    border-top: 1px solid var(--fb-color-border);
+    padding: 1rem;
+}

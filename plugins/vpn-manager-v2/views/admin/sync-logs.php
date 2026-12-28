@@ -74,4 +74,5 @@ foreach ($logs as $log) {
     'empty_text' => FireballPluginVpnManagerV2::t('vpn_manager_v2_empty_sync_logs'),
 ]) ?>
 </div>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

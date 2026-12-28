@@ -100,4 +100,5 @@ $recoveryUrl = $id > 0 ? base_href('/admin/plugins/vpn-manager-v2/servers/' . $i
     <span><?= $t('obsolete_help') ?></span>
     <a class="btn btn-sm btn-outline-secondary" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/plans')) ?>"><?= $t('open_plans') ?></a>
 </div>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

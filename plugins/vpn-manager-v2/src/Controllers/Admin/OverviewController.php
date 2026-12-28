@@ -6,6 +6,9 @@ use App\Services\SchemaMigration;
 use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Repositories\OverviewRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
+use Fireball\VpnManagerV2\Repositories\ServerHealthRepository;
+use Fireball\VpnManagerV2\Repositories\OperationQueueRepository;
+use Fireball\VpnManagerV2\Services\SettingsService;
 use Fireball\VpnManagerV2\Services\MigrationStatusService;
 use Fireball\VpnManagerV2\Services\VpnV2SchemaUpgradeService;
 use Fireball\VpnManagerV2\Support\Permissions;
@@ -40,11 +43,33 @@ final class OverviewController
             $overview = OverviewRepository::unavailable();
         }
 
+        $dashboard = (new OverviewRepository())->dashboard();
+        $dashboard['groups_export'] = (new SettingsService())->current()['xray_auto']['groups_enabled'];
+        $dashboard['warp'] = ['verified' => 0, 'failed' => 0, 'last_check' => null];
+        try {
+            foreach ((new ServerHealthRepository())->latest() as $health) {
+                $sample = json_decode((string)($health['snapshot_json'] ?? ''), true);
+                $state = $sample['warp']['state'] ?? '';
+                if (in_array($state, ['verified', 'failed'], true)) {
+                    $dashboard['warp'][$state]++;
+                    $dashboard['warp']['last_check'] = max((string)$dashboard['warp']['last_check'], $health['last_check_at']);
+                }
+            }
+        } catch (\PDOException) {
+            // Missing health data is rendered as unavailable.
+        }
+        try {
+            $dashboard['operations'] = (new OperationQueueRepository())->recent(5);
+        } catch (\PDOException) {
+            $dashboard['operations'] = null;
+        }
+
         return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/overview', \FireballPluginVpnManagerV2::viewData('overview', [
             'title' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_title'),
             'subtitle' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_subtitle'),
             'migrationStatus' => $migrationStatus->toArray(),
             'overview' => $overview,
+            'dashboard' => $dashboard,
             'servers' => (new ServerRepository())->all(),
             'permissions' => \FireballPluginVpnManagerV2::permissions(),
         ]));

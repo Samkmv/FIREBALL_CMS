@@ -86,6 +86,8 @@ __pycache__/
 !/tests/vpn_server_removal_unit.php
 !/tests/vpn_server_presets_unit.php
 !/tests/vpn_external_sources_mysql.php
+!/tests/vpn_admin_control_fixture.php
+!/tests/vpn_admin_control_browser.mjs
 !/tests/vpn_routing_view_fixture.php
 !/tests/vpn_routing_browser.mjs
 !/tests/vpn_roscomvpn_unit.php

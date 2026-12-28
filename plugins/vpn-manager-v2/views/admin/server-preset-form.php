@@ -46,4 +46,5 @@ $action = $base . ($preset ? '/' . (int)$preset['id'] : '/create');
 <?php else: ?>
     <div class="alert alert-info mt-4 mb-0"><?= $t('preset_external_create_help') ?></div>
 <?php endif; ?>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

@@ -28,11 +28,10 @@ $switch = static function (string $key, string $label, string $help = '') use ($
 <form action="<?= base_href('/admin/plugins/vpn-manager-v2/settings') ?>" method="post" data-vpn-v2-settings-form>
     <?= get_csrf_field() ?>
 
-    <section class="border rounded-5 p-3 p-md-4 mb-4">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <i class="ci-image fs-4 text-body-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_branding')) ?></h2>
-        </div>
+    <details class="fb-card fb-vpn-settings-panel">
+        <summary><i class="ci-image fs-4 text-body-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_branding')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <div class="row g-3">
             <div class="col-12 col-lg-6">
                 <label class="form-label" for="vpnV2ServiceName"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_service_name')) ?></label>
@@ -62,13 +61,13 @@ $switch = static function (string $key, string $label, string $help = '') use ($
                 ) ?>
             </div>
         </div>
-    </section>
-
-    <section class="border rounded-5 p-3 p-md-4 mb-4">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <i class="ci-bell fs-4 text-body-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_notifications')) ?></h2>
         </div>
+    </details>
+
+    <details class="fb-card fb-vpn-settings-panel">
+        <summary><i class="ci-bell fs-4 text-body-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_notifications')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <div class="row g-3">
             <?php if (!$mailEnabled): ?>
                 <div class="col-12">
@@ -122,13 +121,13 @@ $switch = static function (string $key, string $label, string $help = '') use ($
                 <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_expiration_recipients_help')) ?>
             </div>
         </div>
-    </section>
-
-    <section class="border rounded-5 p-3 p-md-4 mb-4">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <i class="ci-link fs-4 text-body-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_subscription')) ?></h2>
         </div>
+    </details>
+
+    <details class="fb-card fb-vpn-settings-panel">
+        <summary><i class="ci-link fs-4 text-body-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_subscription')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <div class="row g-3">
             <div class="col-12">
                 <label class="form-label" for="vpnV2SubscriptionName"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_subscription_name')) ?></label>
@@ -148,12 +147,14 @@ $switch = static function (string $key, string $label, string $help = '') use ($
                        value="<?= (int)($settings['qr_cache_ttl_seconds'] ?? 3600) ?>">
             </div>
         </div>
-    </section>
+        </div>
+    </details>
 
-    <?php require __DIR__ . '/partials/server-health-settings.php'; ?>
+    <?php $healthSettingsOnly = true; require __DIR__ . '/partials/server-health-settings.php'; ?>
 
-    <section class="border rounded-5 p-3 p-md-4 mb-4" id="happ-routing">
-        <h2 class="h5 mb-3"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_happ_title')) ?></h2>
+    <details class="fb-card fb-vpn-settings-panel" id="happ-routing">
+        <summary><span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_happ_title')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <div class="vstack gap-3">
             <?= $switch('happ_routing_enabled',
                 FireballPluginVpnManagerV2::t('vpn_manager_v2_happ_enabled'),
@@ -176,22 +177,24 @@ $switch = static function (string $key, string $label, string $help = '') use ($
                 <?php require __DIR__ . '/../partials/happ-routing-link.php'; ?>
             <?php endif; ?>
         </div>
-    </section>
+        </div>
+    </details>
 
-    <section class="border rounded-5 p-3 p-md-4 mb-4" id="incy-routing">
-        <h2 class="h5 mb-3"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_incy_routing_title')) ?></h2>
+    <details class="fb-card fb-vpn-settings-panel" id="incy-routing">
+        <summary><span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_incy_routing_title')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <?= $switch('incy_routing_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_incy_routing_enabled')) ?>
         <label class="form-label mt-3" for="vpnV2IncyRouting"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_incy_routing_field')) ?></label>
         <textarea class="form-control font-monospace" id="vpnV2IncyRouting" name="incy_routing_link"
                   rows="4" maxlength="65536" spellcheck="false" placeholder="incy://routing/onadd/…"><?= htmlSC((string)($settings['incy_routing_link'] ?? '')) ?></textarea>
         <div class="form-text"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_incy_routing_help')) ?></div>
-    </section>
-
-    <section class="border rounded-5 p-3 p-md-4 mb-4">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <i class="ci-refresh-cw fs-4 text-body-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_sync')) ?></h2>
         </div>
+    </details>
+
+    <details class="fb-card fb-vpn-settings-panel">
+        <summary><i class="ci-refresh-cw fs-4 text-body-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_sync')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <div class="row g-3 align-items-end">
             <div class="col-12"><?= $switch('sync_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_sync_enabled')) ?></div>
             <div class="col-12 col-lg-4">
@@ -210,13 +213,13 @@ $switch = static function (string $key, string $label, string $help = '') use ($
                        value="<?= (int)($settings['settings_cache_ttl_seconds'] ?? 300) ?>">
             </div>
         </div>
-    </section>
-
-    <section class="border rounded-5 p-3 p-md-4 mb-4">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <i class="ci-shield fs-4 text-body-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_security')) ?></h2>
         </div>
+    </details>
+
+    <details class="fb-card fb-vpn-settings-panel">
+        <summary><i class="ci-shield fs-4 text-body-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_security')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <div class="vstack gap-3">
             <?= $switch('hide_sensitive_data', FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_hide_sensitive_data')) ?>
             <?= $switch('mask_subscription_links', FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_mask_subscription_links')) ?>
@@ -239,13 +242,13 @@ $switch = static function (string $key, string $label, string $help = '') use ($
                 <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_secrets_unchanged')) ?>
             </div>
         </div>
-    </section>
-
-    <section class="border rounded-5 p-3 p-md-4 mb-4">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <i class="ci-user fs-4 text-body-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mb-0"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_profile')) ?></h2>
         </div>
+    </details>
+
+    <details class="fb-card fb-vpn-settings-panel">
+        <summary><i class="ci-user fs-4 text-body-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_profile')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
         <div class="row g-3">
             <div class="col-12"><?= $switch('public_account_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_public_account')) ?></div>
             <div class="col-12"><?= $switch('show_qr_in_profile', FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_profile_qr')) ?></div>
@@ -266,7 +269,8 @@ $switch = static function (string $key, string $label, string $help = '') use ($
                 <div class="form-text"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_profile_info_text_help')) ?></div>
             </div>
         </div>
-    </section>
+        </div>
+    </details>
 
     <?php require __DIR__ . '/partials/xray-auto-settings.php'; ?>
     <button class="btn btn-dark rounded-pill d-inline-flex align-items-center gap-2" type="submit">
@@ -275,4 +279,5 @@ $switch = static function (string $key, string $label, string $help = '') use ($
     </button>
 </form>
 
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

@@ -113,7 +113,7 @@ final class NativeXrayController
             abort('', 404);
         }
         return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/native-xray',
-            \FireballPluginVpnManagerV2::viewData('servers', [
+            \FireballPluginVpnManagerV2::viewData('native-xray', [
                 'title' => $server['name'] . ' · Xray-core', 'server' => $server,
                 'result' => $result, 'error' => $error, 'inboundResult' => $inboundResult,
             ]));

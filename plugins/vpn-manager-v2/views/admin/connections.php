@@ -112,4 +112,5 @@ foreach ($connections as $connection) {
     </div>
 <?php endif; ?>
 
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

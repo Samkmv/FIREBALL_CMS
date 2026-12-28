@@ -53,6 +53,11 @@ final class OverviewRepository
         'vpn_v2_notifications.occurrence_key',
     ];
 
+    private const AVAILABLE_SUBSCRIPTION = "sub.status IN ('active', 'partial_sync', 'sync_error')
+            AND sub.starts_at <= NOW() AND (sub.expires_at IS NULL OR sub.expires_at > NOW())
+            AND (sub.traffic_limit_bytes IS NULL OR sub.traffic_limit_bytes = 0
+                 OR COALESCE(sub.traffic_used_bytes, 0) < sub.traffic_limit_bytes)";
+
     public function diagnostics(): array
     {
         $presentTables = $this->presentTables();
@@ -110,6 +115,34 @@ final class OverviewRepository
             ],
             'data' => self::emptyDataSummary(),
         ];
+    }
+
+    public function dashboard(): array
+    {
+        $active = self::AVAILABLE_SUBSCRIPTION;
+        return [
+            'traffic' => $this->safeCount("SELECT COALESCE(SUM(sub.traffic_used_bytes), 0)
+                FROM vpn_v2_subscriptions sub WHERE {$active}"),
+            'groups' => $this->readRows('SELECT COUNT(*) AS total,
+                COALESCE(SUM(is_enabled = 1), 0) AS enabled FROM vpn_v2_balancer_groups')[0] ?? null,
+            'external_errors' => $this->safeCount("SELECT COUNT(*) FROM vpn_v2_external_sources
+                WHERE deleted_at IS NULL AND is_enabled = 1 AND sync_status = 'sync_error'"),
+            'operation_errors' => $this->safeCount("SELECT COUNT(*) FROM vpn_v2_operations
+                WHERE status IN ('failed', 'retrying', 'remote_unavailable')"),
+            'expiring' => $this->readRows("SELECT sub.id, sub.expires_at, sub.client_display_name, u.name AS user_name
+                FROM vpn_v2_subscriptions sub LEFT JOIN users u ON u.id = sub.user_id
+                WHERE {$active} AND sub.expires_at <= DATE_ADD(NOW(), INTERVAL 7 DAY)
+                ORDER BY sub.expires_at, sub.id LIMIT 5"),
+        ];
+    }
+
+    private function readRows(string $sql): ?array
+    {
+        try {
+            return db()->query($sql)->get() ?: [];
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function presentTables(): array
@@ -238,10 +271,7 @@ final class OverviewRepository
                 'errors' => null,
             ];
         }
-        $availableSubscription = "sub.status IN ('active', 'partial_sync', 'sync_error')
-            AND sub.starts_at <= NOW() AND (sub.expires_at IS NULL OR sub.expires_at > NOW())
-            AND (sub.traffic_limit_bytes IS NULL OR sub.traffic_limit_bytes = 0
-                 OR COALESCE(sub.traffic_used_bytes, 0) < sub.traffic_limit_bytes)";
+        $availableSubscription = self::AVAILABLE_SUBSCRIPTION;
         if (in_array('vpn_v2_subscriptions', $presentTables, true)) {
             $data['subscriptions'] = [
                 'total' => $this->safeCount("SELECT COUNT(*) FROM vpn_v2_subscriptions WHERE status <> 'deleted'"),

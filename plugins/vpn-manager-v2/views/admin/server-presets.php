@@ -75,4 +75,5 @@ foreach ($presets as $preset) {
     'rows' => $rows, 'mobile_cards' => $mobileCards,
     'empty_text' => FireballPluginVpnManagerV2::t('vpn_manager_v2_presets_empty'),
 ]) ?>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

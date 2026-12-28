@@ -389,6 +389,21 @@ try {
     $preserved = db()->query('SELECT subscription_token, plan_id, device_limit FROM vpn_v2_subscriptions WHERE id = 13')->getOne();
     $check($preserved['subscription_token'] === $onlyToken && (int)$preserved['plan_id'] === 10
         && (int)$preserved['device_limit'] === 0, 'Refresh and routing keep the token, plan and device limit.');
+    $inventory = (new ExternalSourceRepository())->inventory(['groups', 'presets', 'plans'], 0);
+    $inventoryById = array_column($inventory, null, 'id');
+    $check($inventoryById[$privateUrl]['owner_type'] === 'groups'
+        && $inventoryById[$privateUrl]['owner_name'] === 'Group A'
+        && $inventoryById[$inherited]['owner_type'] === 'presets'
+        && !array_key_exists('encrypted_source', $inventoryById[$privateUrl])
+        && !array_key_exists('encrypted_snapshot', $inventoryById[$privateUrl]),
+        'The admin source inventory distinguishes owners and selects only safe metadata.');
+    $check(!in_array($privateUrl, array_column((new ExternalSourceRepository())->inventory(['plans', 'presets'], 0), 'id'), true),
+        'An inventory query without authorized group scope excludes the group data.');
+    $check(in_array(9, $groupRecords->planAssignments()[$groupA], true),
+        'The group directory uses the existing tariff relation.');
+    $dashboard = (new \Fireball\VpnManagerV2\Repositories\OverviewRepository())->dashboard();
+    $check((int)$dashboard['groups']['total'] === 3 && $dashboard['traffic'] !== null && $dashboard['expiring'] !== null,
+        'The overview reads the real table counts and traffic without provisioning.');
     $groups->change($onlyGroup, 'delete', []);
     $check((int)db()->query('SELECT COUNT(*) FROM vpn_v2_external_sources WHERE id = ?', [$extraSource])->getColumn() === 0,
         'Deleting a group removes its exclusive source records.');

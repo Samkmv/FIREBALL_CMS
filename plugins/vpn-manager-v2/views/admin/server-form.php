@@ -172,4 +172,5 @@ $secretPlaceholder = static function (string $key) use ($server): string {
     </div>
 </form>
 
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>
