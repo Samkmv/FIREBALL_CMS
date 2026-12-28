@@ -15,18 +15,11 @@ final class SettingsController
     {
         Permissions::authorize(Permissions::MANAGE_SETTINGS);
         $settings = (new SettingsService())->current();
-        $health = [];
         $routingProfiles = [];
         try {
             $routingProfiles = (new \Fireball\VpnManagerV2\Repositories\RoutingProfileRepository())->choices();
         } catch (\PDOException) {
             // The settings page remains available while a site is waiting for migration.
-        }
-        $healthReady = true;
-        try {
-            $health = (new \Fireball\VpnManagerV2\Repositories\ServerHealthRepository())->all();
-        } catch (\Throwable) {
-            $healthReady = false; // Migration is applied by install/update, never by this HTTP request.
         }
         try {
             $mailEnabled = (new MailService())->isEnabled();
@@ -42,9 +35,7 @@ final class SettingsController
                 'subtitle' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_subtitle'),
                 'settings' => $settings,
                 'xrayServers' => (new \Fireball\VpnManagerV2\Repositories\ServerRepository())->all(),
-                'serverHealth' => $health,
                 'routingProfiles' => $routingProfiles,
-                'healthReady' => $healthReady,
                 'mailEnabled' => $mailEnabled,
                 'reminderAdministrators' => (new NotificationRepository())->expirationAdministrators(),
                 'templateVariables' => SettingsValidator::TEMPLATE_VARIABLES,

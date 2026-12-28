@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.16",
+  "version": "4.0.0-dev.17",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,9 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Organize VPN administration into an adaptive control center with grouped navigation and an infrastructure dashboard.",
+    "Separate balancer settings into tabs and show the effective RoscomVPN, routing and fallback policy.",
+    "Add an external source inventory and entry points for monitoring, Native Xray, recovery and backups.",
     "Refresh group-owned external sources and replace them in place with a preview and encrypted rollback.",
     "Add native Xray strategies, routing profiles, optional RoscomVPN compatibility and a modern VLESS export format.",
     "Import validated QUIC, XICMP and TLS pins, and verify WARP egress through dedicated health probes.",

@@ -72,4 +72,5 @@ $base = '/admin/plugins/vpn-manager-v2/servers/' . (int)$server['id'] . '/xray';
     <?php endif; ?>
 </section>
 <?php endif; ?>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

@@ -271,4 +271,5 @@ foreach ($subscriptions as $subscription) {
         <div class="small text-body-secondary"><?= htmlSC(sprintf(FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_dependencies'), (int)$dependencies['plan_nodes'], (int)$dependencies['subscription_nodes'])) ?></div>
     </section>
 </div>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

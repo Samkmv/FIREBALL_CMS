@@ -52,7 +52,8 @@ final class ServerRecoveryController
         $canManageBackups = Permissions::allows(Permissions::MANAGE_BACKUPS);
         $targets = $repository->targets($id);
         $inbounds = (new InboundRepository())->forServer($id);
-        return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/server-recovery', \FireballPluginVpnManagerV2::viewData('servers', [
+        $section = $canManageBackups && ($_GET['section'] ?? '') === 'backups' ? 'backups' : 'recovery';
+        return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/server-recovery', \FireballPluginVpnManagerV2::viewData($section, [
             'title' => sprintf(\FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_title'), $server['name']),
             'subtitle' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_recovery_help'),
             'server' => $server,

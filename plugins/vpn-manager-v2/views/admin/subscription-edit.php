@@ -75,4 +75,5 @@ $returnQuery = \Fireball\VpnManagerV2\Support\AdminTableState::sanitize($returnQ
         </a>
     </div>
 </form>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

@@ -177,4 +177,5 @@ foreach ($plans as $plan) {
     ]) ?>
 </div>
 
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

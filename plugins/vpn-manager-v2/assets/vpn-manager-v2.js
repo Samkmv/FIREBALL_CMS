@@ -1453,6 +1453,46 @@
         refresh();
     }
 
+    function setupSettingsPanels(form) {
+        function openPanel(target) {
+            var panel = target && target.closest('.fb-vpn-settings-panel');
+            if (panel && form.contains(panel)) panel.open = true;
+        }
+
+        function openHash() {
+            if (!location.hash) return;
+            var target = document.getElementById(location.hash.slice(1));
+            openPanel(target);
+        }
+
+        form.addEventListener('invalid', function (event) { openPanel(event.target); }, true);
+        window.addEventListener('hashchange', openHash);
+        openHash();
+    }
+
+    function setupDashboardPresence(card) {
+        var value = card.querySelector('[data-vpn-online-value]');
+        var hint = card.querySelector('[data-vpn-online-hint]');
+        fetch(card.dataset.url, {credentials: 'same-origin', headers: {Accept: 'application/json'}})
+            .then(function (response) {
+                if (!response.ok) throw new Error('Presence unavailable');
+                return response.json();
+            })
+            .then(function (data) {
+                var state = data.summary;
+                if (!state || !Number.isInteger(state.users) || (state.total_servers > 0 && state.checked === 0)) {
+                    throw new Error('Presence unavailable');
+                }
+                value.textContent = state.users;
+                value.classList.remove('is-unavailable');
+                hint.textContent = state.unavailable > 0 ? card.dataset.partial.replace('%d', state.unavailable) : (data.updated_at || '');
+            })
+            .catch(function () {
+                value.textContent = card.dataset.unavailable;
+                hint.textContent = '';
+            });
+    }
+
     function setupRoutingForm(form) {
         var list = form.querySelector('[data-vpn-route-rules]');
         var template = form.querySelector('[data-vpn-route-template]');
@@ -1496,6 +1536,78 @@
         updateButtons();
     }
 
+    function setupGroupPanels(editor) {
+        var navigation = editor.querySelector('[data-vpn-group-navigation]');
+        var tabs = Array.from(navigation.querySelectorAll('[data-vpn-group-tab]'));
+        var select = navigation.querySelector('[data-vpn-group-select]');
+        var panels = Array.from(editor.querySelectorAll('[data-vpn-group-panel]'));
+        var save = editor.querySelector('[data-vpn-group-save]');
+        var form = editor.querySelector('[data-vpn-balancer-form]');
+        var panelField = form.elements.ui_panel;
+        var activePanel;
+
+        function show(key) {
+            if (!panels.some(function (panel) { return panel.dataset.vpnGroupPanel === key; })) return;
+            activePanel = key;
+            panels.forEach(function (panel) {
+                panel.hidden = panel.dataset.vpnGroupPanel !== key;
+                panel.setAttribute('role', 'tabpanel');
+                panel.setAttribute('aria-labelledby', 'vpn-group-tab-' + panel.dataset.vpnGroupPanel);
+            });
+            tabs.forEach(function (tab) {
+                var current = tab.dataset.vpnGroupTab === key;
+                tab.classList.toggle('active', current);
+                tab.setAttribute('aria-selected', current ? 'true' : 'false');
+                tab.tabIndex = current ? 0 : -1;
+            });
+            if (save) save.hidden = key === 'external';
+            select.value = key;
+            panelField.value = key;
+        }
+
+        function openLinkedPanel() {
+            if (!location.hash) return false;
+            var target = document.getElementById(location.hash.slice(1));
+            var panel = target && target.closest('[data-vpn-group-panel]');
+            if (!panel || !editor.contains(panel)) return false;
+            show(panel.dataset.vpnGroupPanel);
+            if (target !== panel) requestAnimationFrame(function () { target.scrollIntoView({block: 'nearest'}); });
+            return true;
+        }
+
+        function activate(key) {
+            show(key);
+            var active = panels.find(function (panel) { return panel.dataset.vpnGroupPanel === key; });
+            history.replaceState(null, '', '#' + active.id);
+        }
+
+        tabs.forEach(function (tab, index) {
+            tab.addEventListener('click', function () { activate(tab.dataset.vpnGroupTab); });
+            tab.addEventListener('keydown', function (event) {
+                var next = {ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                    ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1}[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                activate(tabs[next].dataset.vpnGroupTab);
+                tabs[next].focus();
+            });
+        });
+        select.addEventListener('change', function () { activate(select.value); });
+        form.addEventListener('invalid', function (event) {
+            var panel = event.target.closest('[data-vpn-group-panel]');
+            if (panel && panel.dataset.vpnGroupPanel !== activePanel) {
+                // Keep the first invalid control visible while the browser focuses it.
+                var first = Array.from(form.elements).find(function (field) {
+                    return field.willValidate && !field.validity.valid;
+                });
+                if (first === event.target) show(panel.dataset.vpnGroupPanel);
+            }
+        }, true);
+        window.addEventListener('hashchange', openLinkedPanel);
+        navigation.hidden = false;
+        if (!openLinkedPanel()) show(editor.dataset.initialPanel);
+    }
+
     function setupBalancerForm(form) {
         var editor = form.querySelector('[data-vpn-balancer-members]');
         var raw = editor.querySelector('[data-vpn-member-raw]');
@@ -1526,10 +1638,22 @@
             add.disabled = !choice.value || list.children.length >= 100;
         }
 
+        function updateMemberRoles() {
+            Array.from(list.children).forEach(function (row, index) {
+                var badge = row.querySelector('[data-vpn-member-role]');
+                if (!badge) return;
+                var reserve = fallbackMode.value === 'specified' && fallback.value === row.dataset.vpnMemberKey;
+                var primary = strategy.value === 'primaryReserve' && index === 0;
+                badge.hidden = !reserve && !primary;
+                badge.textContent = reserve ? badge.dataset.reserve : primary ? badge.dataset.primary : '';
+            });
+        }
+
         function updateFallback() {
             fallbackWrap.hidden = fallbackMode.value !== 'specified';
             fallback.disabled = fallbackWrap.hidden;
             fallback.required = !fallbackWrap.hidden;
+            updateMemberRoles();
         }
 
         function updateStrategy() {
@@ -1617,7 +1741,7 @@
         choice.addEventListener('change', updateAdd);
         strategy.addEventListener('change', updateStrategy);
         fallbackMode.addEventListener('change', updateFallback);
-        fallback.addEventListener('change', function () { fallbackKey = fallback.value; });
+        fallback.addEventListener('change', function () { fallbackKey = fallback.value; updateMemberRoles(); });
         form.addEventListener('submit', serialize);
         raw.hidden = true;
         fallbackRaw.hidden = true;
@@ -1643,7 +1767,10 @@
             control.classList.add('is-enhanced');
             buttons.hidden = false;
         });
+        document.querySelectorAll('[data-vpn-v2-settings-form]').forEach(setupSettingsPanels);
+        document.querySelectorAll('[data-vpn-dashboard-online]').forEach(setupDashboardPresence);
         document.querySelectorAll('[data-vpn-balancer-form]').forEach(setupBalancerForm);
+        document.querySelectorAll('[data-vpn-group-editor]').forEach(setupGroupPanels);
         document.querySelectorAll('[data-vpn-route-editor]').forEach(setupRoutingForm);
         document.querySelectorAll('[data-vpn-v2-plan-nodes]').forEach(setupPlanNodes);
         document.querySelectorAll('[data-vpn-v2-connection-order]').forEach(setupConnectionOrder);

@@ -60,4 +60,5 @@ $t = static fn(string $key): string => FireballPluginVpnManagerV2::t('vpn_manage
         </div>
     </section>
 </div>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

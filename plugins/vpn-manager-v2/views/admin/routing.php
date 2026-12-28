@@ -154,4 +154,5 @@ $renderRule = static function (array $rule, string $index) use ($t, $groupTarget
         </section>
     </div>
 </div>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

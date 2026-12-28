@@ -12,8 +12,9 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
         margin: .125rem 0 0;
     }
 </style>
-<section class="border rounded-5 p-3 p-md-4 mb-4" aria-labelledby="vpnXrayTitle">
-    <h2 class="h5" id="vpnXrayTitle"><?= $xrayT('settings') ?></h2>
+<details class="fb-card fb-vpn-settings-panel" aria-labelledby="vpnXrayTitle">
+    <summary><span class="fw-semibold" id="vpnXrayTitle"><?= $xrayT('settings') ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+    <div class="fb-vpn-settings-panel-body">
     <p class="text-body-secondary"><?= $xrayT('settings_help') ?></p>
     <div class="row g-3">
         <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles',
@@ -102,4 +103,5 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
             </div>
         </fieldset>
     </div>
-</section>
+    </div>
+</details>

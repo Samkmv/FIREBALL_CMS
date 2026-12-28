@@ -26,8 +26,9 @@ final class OnlineController
         }
         try {
             $snapshot = (new SubscriptionPresenceService())->snapshot();
-            $data = ['html' => plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/partials/online-results',
-                ['snapshot' => $snapshot], false)];
+            $data = ($_GET['view'] ?? '') === 'summary'
+                ? ['summary' => $snapshot['summary'], 'updated_at' => $snapshot['updated_at']]
+                : ['html' => plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/partials/online-results', ['snapshot' => $snapshot], false)];
         } catch (\Throwable $exception) {
             error_log('VPN online list failed: ' . $exception::class);
             http_response_code(503);

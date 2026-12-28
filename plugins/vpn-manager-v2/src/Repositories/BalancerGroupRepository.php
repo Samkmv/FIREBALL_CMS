@@ -37,6 +37,17 @@ final class BalancerGroupRepository
         )->get() ?: [], 'plan_id'));
     }
 
+    public function planAssignments(): array
+    {
+        $assignments = [];
+        $rows = db()->query('SELECT group_id, plan_id FROM vpn_v2_balancer_group_plans ORDER BY group_id, plan_id')->get() ?: [];
+        foreach ($rows as $row) {
+            $assignments[(int)$row['group_id']][] = (int)$row['plan_id'];
+        }
+
+        return $assignments;
+    }
+
     public function save(int $id, array $group, array $plans): int
     {
         $values = [

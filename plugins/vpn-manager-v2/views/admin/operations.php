@@ -99,4 +99,5 @@ foreach ($operations as $operation) {
     'pagination' => $pagination,
 ]) ?>
 </div>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

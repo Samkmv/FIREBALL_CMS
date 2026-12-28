@@ -46,4 +46,5 @@ $tr = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vp
         </form>
     <?php endif; ?>
 </section>
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

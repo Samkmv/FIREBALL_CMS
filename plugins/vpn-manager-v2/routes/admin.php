@@ -8,6 +8,7 @@ $router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/xray/adopt', [N
 $router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/xray/inbound-preview', [NativeXrayController::class, 'inboundPreview'])->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/xray/inbound-apply', [NativeXrayController::class, 'inboundApply'])->middleware(['auth', 'admin']);
 
+use Fireball\VpnManagerV2\Controllers\Admin\ControlCenterController;
 use Fireball\VpnManagerV2\Controllers\Admin\OverviewController;
 use Fireball\VpnManagerV2\Controllers\Admin\OnlineController;
 use Fireball\VpnManagerV2\Controllers\Admin\InboundController;
@@ -24,6 +25,9 @@ use Fireball\VpnManagerV2\Controllers\Admin\RoutingProfileController;
 use Fireball\VpnManagerV2\Controllers\Admin\SyncController;
 
 /** @var \FBL\Router $router */
+
+$router->get('/admin/plugins/vpn-manager-v2/(?P<section>external-sources|native-xray|monitoring|recovery|backups)/?',
+    [ControlCenterController::class, 'show'])->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/routing(?:/(?P<id>\d+))?/?', [RoutingProfileController::class, 'index'])
     ->middleware(['auth', 'admin']);

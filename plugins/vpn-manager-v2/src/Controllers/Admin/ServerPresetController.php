@@ -16,7 +16,7 @@ final class ServerPresetController
     public function index(): string
     {
         Permissions::authorize(Permissions::VIEW);
-        return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/server-presets', \FireballPluginVpnManagerV2::viewData('servers', [
+        return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/server-presets', \FireballPluginVpnManagerV2::viewData('presets', [
             'title' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_presets_title'),
             'presets' => (new ServerPresetRepository())->all(),
         ]));
@@ -32,7 +32,7 @@ final class ServerPresetController
             abort('', 404);
         }
         $plans = new PlanRepository();
-        return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/server-preset-form', \FireballPluginVpnManagerV2::viewData('servers', [
+        return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/server-preset-form', \FireballPluginVpnManagerV2::viewData('presets', [
             'title' => \FireballPluginVpnManagerV2::t($preset ? 'vpn_manager_v2_preset_edit' : 'vpn_manager_v2_preset_add'),
             'preset' => $preset,
             'selectedNodes' => $preset ? $presets->nodes($id) : [],

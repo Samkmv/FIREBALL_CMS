@@ -98,7 +98,11 @@ foreach ($externalSourceItems as $sourceItem) {
         <?php require __DIR__ . '/group-source-edit.php'; ?>
     <?php endif; ?>
     <?php if ($externalCanManage): ?>
-        <div class="row g-3 mb-4">
+        <?php if (!empty($externalFoldImport)): ?>
+            <details class="border rounded-4 p-3 mb-3">
+                <summary class="fw-semibold"><?= htmlSC($externalT('vpn_manager_v2_control_add_external')) ?></summary>
+        <?php endif; ?>
+        <div class="row g-3 <?= empty($externalFoldImport) ? 'mb-4' : 'mt-1' ?>">
             <?php foreach (['subscription', 'connection'] as $externalType): ?>
                 <?php $isExternalSubscription = $externalType === 'subscription'; $externalInputId = 'vpnV2External' . ucfirst($externalType) . (int)$externalOwnerId; ?>
                 <div class="col-xl-6">
@@ -118,6 +122,7 @@ foreach ($externalSourceItems as $sourceItem) {
                 </div>
             <?php endforeach; ?>
         </div>
+        <?php if (!empty($externalFoldImport)): ?></details><?php endif; ?>
         <?php if (($externalCanReorder ?? true) && count($externalSourceItems) > 1): ?>
             <form class="border rounded-4 p-3 mb-4" method="post" action="<?= htmlSC(base_href($externalActionBase . '/order')) ?>" data-vpn-v2-connection-order>
                 <?= get_csrf_field() ?>
@@ -154,6 +159,7 @@ foreach ($externalSourceItems as $sourceItem) {
             ['label' => $externalT('vpn_manager_v2_col_status')], ['label' => $externalT('vpn_manager_v2_external_config_count')],
             ['label' => $externalT('vpn_manager_v2_col_last_sync')], ['label' => $externalT('vpn_manager_v2_col_actions'), 'class' => 'text-end'],
         ],
+        'mobile_breakpoint' => !empty($externalGroupEditor) ? 'xl' : 'md',
         'rows' => $externalSourceRows, 'mobile_cards' => $externalSourceCards,
         'empty_text' => $externalT('vpn_manager_v2_external_sources_empty'),
     ]) ?>

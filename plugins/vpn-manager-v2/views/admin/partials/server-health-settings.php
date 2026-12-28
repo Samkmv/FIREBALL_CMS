@@ -4,10 +4,23 @@ $warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
 ?>
 <section class="border rounded-5 p-3 p-md-4 mb-4" id="server-health">
     <h3 class="h6 mb-3"><?= $healthT('health_title') ?></h3>
-    <?= $switch('smart_connect_health_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_enabled'), FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_help')) ?>
+    <?php if (!empty($healthReadOnly)): ?>
+        <a class="btn btn-sm btn-outline-secondary" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/settings#server-health')) ?>">
+            <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_settings')) ?>
+        </a>
+        <?php if (empty($settings['smart_connect_health_enabled'])): ?>
+            <p class="form-text"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_control_health_off')) ?></p>
+        <?php endif; ?>
+    <?php else: ?>
+        <?= $switch('smart_connect_health_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_enabled'), FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_help')) ?>
+    <?php endif; ?>
     <p class="small text-body-secondary mt-3 mb-0"><?= $healthT('health_scope') ?></p>
     <p class="small text-body-secondary mt-2 mb-0"><?= $warpT('setup') ?></p>
-    <?php if (isset($healthReady) && !$healthReady): ?>
+    <?php if (!empty($healthSettingsOnly)): ?>
+        <a class="btn btn-sm btn-outline-secondary mt-3" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/monitoring')) ?>">
+            <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_control_monitoring')) ?>
+        </a>
+    <?php elseif (isset($healthReady) && !$healthReady): ?>
         <div class="alert alert-warning rounded-4 mt-3 mb-0"><?= $healthT('migration_required') ?></div>
     <?php elseif (!empty($serverHealth)): ?>
         <div class="row g-3 mt-1">

@@ -41,10 +41,15 @@ final class ServerHealthRepository
         }
     }
 
+    public function latest(): array
+    {
+        return db()->query('SELECT h.*, s.name AS server_name FROM vpn_v2_server_health h
+            INNER JOIN vpn_v2_servers s ON s.id = h.server_id AND s.status <> \'archived\' ORDER BY s.id')->get() ?: [];
+    }
+
     public function all(): array
     {
-        $rows = db()->query('SELECT h.*, s.name AS server_name FROM vpn_v2_server_health h
-            INNER JOIN vpn_v2_servers s ON s.id = h.server_id AND s.status <> \'archived\' ORDER BY s.id')->get() ?: [];
+        $rows = $this->latest();
         foreach ($rows as &$row) {
             $checks = db()->query('SELECT state, checked_at, snapshot_json FROM vpn_v2_server_health_checks
                 WHERE server_id = ? ORDER BY id DESC LIMIT 50', [(int)$row['server_id']])->get() ?: [];

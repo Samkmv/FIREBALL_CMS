@@ -151,4 +151,5 @@ $preselectedUserId = max(0, (int)($preselectedUserId ?? 0));
 })();
 </script>
 
+<?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>
