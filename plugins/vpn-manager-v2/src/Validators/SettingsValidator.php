@@ -169,6 +169,15 @@ final class SettingsValidator
             $incyLink,
             XrayAutoSettings::normalize($data['xray_auto'] ?? XrayAutoSettings::defaults(), $strict),
             $incyEnabled || $incyLink !== '' || $this->boolean($data['incy_routing_managed'] ?? false),
+            statisticsMode: $this->choice(
+                is_string($data['statistics_mode'] ?? null) ? $data['statistics_mode'] : '',
+                ['background', 'on_demand', 'manual'],
+                'background',
+                'vpn_manager_v2_statistics_invalid',
+                $strict && array_key_exists('statistics_mode', $data)
+            ),
+            statisticsIntervalMinutes: $this->integer($data['statistics_interval_minutes'] ?? 10, 1, 1440, 10, 'vpn_manager_v2_statistics_invalid', $strict),
+            statisticsCacheSeconds: $this->integer($data['statistics_cache_seconds'] ?? 10, 10, 300, 10, 'vpn_manager_v2_statistics_invalid', $strict),
             expirationAdminRecipientIds: $this->recipientIds($data['expiration_admin_recipient_ids'] ?? [], $strict),
         );
     }

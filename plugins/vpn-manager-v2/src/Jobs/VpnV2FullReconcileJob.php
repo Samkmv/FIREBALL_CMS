@@ -5,6 +5,7 @@ namespace Fireball\VpnManagerV2\Jobs;
 use Fireball\VpnManagerV2\Repositories\PlanReconciliationRepository;
 use Fireball\VpnManagerV2\Services\ConfigurationSyncService;
 use Fireball\VpnManagerV2\Services\RemoteOperationProcessor;
+use Fireball\VpnManagerV2\Services\SettingsService;
 use Fireball\VpnManagerV2\Services\VpnPlanSubscriptionReconciler;
 use Fireball\VpnManagerV2\Services\VpnV2SubscriptionDependencyService;
 use Fireball\VpnManagerV2\Services\ExternalVpnSourceService;
@@ -14,7 +15,9 @@ final class VpnV2FullReconcileJob
     public function handle(): array
     {
         $manual = (new RemoteOperationProcessor())->processNext(['full_reconcile']);
-        $configuration = (new ConfigurationSyncService())->syncAllPages(1000, 100, 'reconciliation');
+        $configuration = (new SettingsService())->current()['statistics_mode'] === 'background'
+            ? (new ConfigurationSyncService())->syncAllPages(1000, 100, 'reconciliation')
+            : ['skipped' => true];
         $plans = db()->query(
             'SELECT id FROM vpn_v2_plans WHERE is_active = 1 AND deleted_at IS NULL ORDER BY id ASC'
         )->get() ?: [];

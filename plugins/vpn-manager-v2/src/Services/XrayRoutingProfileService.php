@@ -111,6 +111,19 @@ final class XrayRoutingProfileService
         return $profile;
     }
 
+    public function roscomRules(array $configuration, array $proxy): array
+    {
+        $rules = [];
+        foreach ($configuration['rules'] ?? [] as $rule) {
+            if (empty($rule['enabled']) || !in_array($rule['target'], ['vpn', 'block'], true)) {
+                continue;
+            }
+            $target = $rule['target'] === 'vpn' ? $proxy : ['outboundTag' => 'vpn-block'];
+            $rules[] = ['type' => 'field', 'inboundTag' => ['vpn-socks']] + $target + $this->conditions($rule);
+        }
+        return $rules;
+    }
+
     private function groupTarget(array &$profile, string $target, array $groups, int $currentGroup, array &$links): array
     {
         $id = (int)substr($target, strlen('group:'));
@@ -127,7 +140,7 @@ final class XrayRoutingProfileService
     {
         $balancer = $target['routing']['balancers'][0] ?? null;
         $observer = isset($profile['burstObservatory']) ? 'burstObservatory' : 'observatory';
-        if ($balancer === null || !isset($target[$observer], $profile[$observer])) {
+        if ($balancer === null || count($target['routing']['balancers']) > 1 || !isset($target[$observer], $profile[$observer])) {
             return null;
         }
 

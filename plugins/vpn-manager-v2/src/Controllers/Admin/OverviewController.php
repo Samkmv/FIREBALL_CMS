@@ -44,7 +44,8 @@ final class OverviewController
         }
 
         $dashboard = (new OverviewRepository())->dashboard();
-        $dashboard['groups_export'] = (new SettingsService())->current()['xray_auto']['groups_enabled'];
+        $settings = (new SettingsService())->current();
+        $dashboard['groups_export'] = $settings['xray_auto']['groups_enabled'];
         $dashboard['warp'] = ['verified' => 0, 'failed' => 0, 'last_check' => null];
         try {
             foreach ((new ServerHealthRepository())->latest() as $health) {
@@ -70,6 +71,7 @@ final class OverviewController
             'migrationStatus' => $migrationStatus->toArray(),
             'overview' => $overview,
             'dashboard' => $dashboard,
+            'statistics' => $settings,
             'servers' => (new ServerRepository())->all(),
             'permissions' => \FireballPluginVpnManagerV2::permissions(),
         ]));

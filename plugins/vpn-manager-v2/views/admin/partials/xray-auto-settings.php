@@ -18,12 +18,12 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
     <p class="text-body-secondary"><?= $xrayT('settings_help') ?></p>
     <div class="row g-3">
         <?php foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles',
-            'groups_enabled', 'extended_transports', 'flat_vless'] as $key): ?>
+            'groups_enabled', 'extended_transports', 'multiprotocol', 'flat_vless'] as $key): ?>
             <div class="col-12 col-lg-6">
                 <div class="vpn-xray-switch-card border rounded-4 p-3 d-flex align-items-start justify-content-between gap-3">
                     <div class="flex-grow-1">
                         <label class="form-check-label fw-semibold d-block" for="vpnXray-<?= $key ?>"><?= $xrayT($key) ?></label>
-                        <?php if ($key === 'manual_servers'): ?><div class="form-text mt-1"><?= $xrayT('manual_servers_help') ?></div><?php endif; ?>
+                        <?php if (in_array($key, ['manual_servers', 'multiprotocol'], true)): ?><div class="form-text mt-1"><?= $xrayT($key . '_help') ?></div><?php endif; ?>
                     </div>
                     <div class="form-check form-switch flex-shrink-0 p-0 m-0">
                         <input type="hidden" name="xray_auto[<?= $key ?>]" value="0">

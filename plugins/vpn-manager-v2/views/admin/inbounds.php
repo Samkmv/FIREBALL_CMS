@@ -82,6 +82,35 @@ foreach ($inbounds as $inbound) {
 
 <?php require __DIR__ . '/partials/tabs.php'; ?>
 
+<?php $statsT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key)); ?>
+<?php if (array_filter($servers, static fn(array $server): bool => !empty($server['is_enabled']))): ?>
+    <section class="fb-card rounded-5 p-3 p-md-4 mb-4" aria-labelledby="vpnInboundObservation">
+        <h2 class="h6 mb-3" id="vpnInboundObservation"><?= $statsT('statistics_inbound_observation') ?></h2>
+        <div class="vstack gap-2">
+            <?php foreach ($servers as $server): ?>
+                <?php if (empty($server['is_enabled'])) continue; ?>
+                <div class="border rounded-3 p-2" data-vpn-inbound-observation
+                     data-mode="<?= htmlSC($statistics['statistics_mode'] ?? 'background') ?>"
+                     data-url="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/inbounds/observation/' . (int)$server['id'])) ?>"
+                     data-error="<?= $statsT('overview_metrics_unavailable') ?>"
+                     data-empty="<?= $statsT('statistics_inbounds_empty') ?>"
+                     data-stale="<?= $statsT('statistics_stale') ?>"
+                     data-enabled="<?= $statsT('status_online') ?>"
+                     data-disabled="<?= $statsT('status_disabled') ?>">
+                    <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center">
+                        <span class="fw-semibold text-break"><?= htmlSC($server['name']) ?></span>
+                        <button class="btn btn-sm btn-outline-secondary" type="button" data-vpn-observation-refresh>
+                            <i class="ci-refresh-cw me-1" aria-hidden="true"></i><?= $statsT('online_refresh') ?>
+                        </button>
+                    </div>
+                    <div class="small text-body-secondary mt-1" data-vpn-observation-status role="status"></div>
+                    <ul class="small ps-3 mb-0" data-vpn-observation-list hidden></ul>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
+<?php endif; ?>
+
 <div class="border rounded-5 p-3 p-md-4 mb-4">
     <h2 class="h6 mb-3"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_sync_title')) ?></h2>
     <div class="d-flex flex-wrap gap-2">

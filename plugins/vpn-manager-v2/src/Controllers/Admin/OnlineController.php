@@ -2,6 +2,7 @@
 
 namespace Fireball\VpnManagerV2\Controllers\Admin;
 
+use Fireball\VpnManagerV2\Services\SettingsService;
 use Fireball\VpnManagerV2\Services\SubscriptionPresenceService;
 use Fireball\VpnManagerV2\Support\Permissions;
 
@@ -12,6 +13,7 @@ final class OnlineController
         Permissions::authorize(Permissions::VIEW);
         return plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/online',
             \FireballPluginVpnManagerV2::viewData('online', [
+                'statistics' => (new SettingsService())->current(),
                 'title' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_online'),
             ]));
     }
@@ -25,7 +27,10 @@ final class OnlineController
             session_write_close();
         }
         try {
-            $snapshot = (new SubscriptionPresenceService())->snapshot();
+            $settings = (new SettingsService())->current();
+            $refresh = ($_GET['refresh'] ?? '') === '1'
+                || (($settings['statistics_mode'] ?? 'background') !== 'manual' && ($_GET['saved'] ?? '') !== '1');
+            $snapshot = (new SubscriptionPresenceService())->snapshot($refresh, $settings['statistics_cache_seconds']);
             $data = ($_GET['view'] ?? '') === 'summary'
                 ? ['summary' => $snapshot['summary'], 'updated_at' => $snapshot['updated_at']]
                 : ['html' => plugin_view(\FireballPluginVpnManagerV2::SLUG, 'admin/partials/online-results', ['snapshot' => $snapshot], false)];

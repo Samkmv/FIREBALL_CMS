@@ -7,6 +7,9 @@ use Fireball\VpnManagerV2\Repositories\ServerHealthRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Services\SettingsService;
 use Fireball\VpnManagerV2\Support\Permissions;
+use Fireball\VpnManagerV2\Support\ServerHealthPreferences;
+use Fireball\VpnManagerV2\Services\ServerHealthMonitorService;
+use Fireball\VpnManagerV2\Exceptions\ValidationException;
 
 final class ControlCenterController
 {
@@ -32,6 +35,34 @@ final class ControlCenterController
             \FireballPluginVpnManagerV2::viewData($section, $data + [
                 'section' => $section, 'title' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $title),
             ]));
+    }
+
+    public function monitoringAction(): never
+    {
+        Permissions::authorize(Permissions::MANAGE_SETTINGS);
+        $id = (int)get_route_param('id');
+        $server = (new ServerRepository())->find($id);
+        if (!$server) {
+            abort('', 404);
+        }
+        try {
+            if (get_route_param('action') === 'check') {
+                $result = (new ServerHealthMonitorService())->checkNow((new SettingsService())->current(), $id);
+                $key = $result['checked'] > 0 ? 'health_checked' : 'health_check_skipped';
+            } else {
+                (new ServerHealthPreferences())->save($server, request()->getData());
+                (new ServerHealthRepository())->reschedule($id);
+                $key = 'health_preferences_saved';
+            }
+            session()->setFlash('success', \FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key));
+        } catch (ValidationException $exception) {
+            session()->setFlash('error', $exception->getMessage());
+        } catch (\Throwable $exception) {
+            error_log('VPN monitoring settings: ' . $exception::class);
+            session()->setFlash('error', \FireballPluginVpnManagerV2::t('vpn_manager_v2_overview_metrics_unavailable'));
+        }
+        response()->redirect(base_href('/admin/plugins/vpn-manager-v2/monitoring#vpn-monitor-' . $id));
+        exit;
     }
 
     private function sources(): array
@@ -73,6 +104,7 @@ final class ControlCenterController
             $ready = false;
         }
 
-        return ['serverHealth' => $servers, 'healthReady' => $ready, 'settings' => (new SettingsService())->current()];
+        return ['serverHealth' => $servers, 'healthReady' => $ready, 'settings' => (new SettingsService())->current(),
+            'monitoringServers' => (new ServerRepository())->all(), 'monitoringPreferences' => (new ServerHealthPreferences())->all()];
     }
 }

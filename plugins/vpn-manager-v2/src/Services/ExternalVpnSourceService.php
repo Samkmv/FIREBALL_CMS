@@ -15,6 +15,7 @@ use Fireball\VpnManagerV2\Support\NetworkTargetGuard;
 use Fireball\VpnManagerV2\Support\VpnReconciliationLock;
 use Fireball\VpnManagerV2\Support\XrayProfileImport;
 use Fireball\VpnManagerV2\Support\XrayExtendedTransport;
+use Fireball\VpnManagerV2\Support\XrayLinkOutbound;
 
 final class ExternalVpnSourceService
 {
@@ -45,7 +46,7 @@ final class ExternalVpnSourceService
         ?int $adminId = null
     ): int {
         $this->assertParent($parentId);
-        [$uris, $diagnostics, $url] = $this->readConfiguration('subscription_url', $url);
+        [$uris, $diagnostics, $url] = $this->readConfiguration($parentId, 'subscription_url', $url);
 
         return $this->store($parentId, 'subscription_url', $url, $uris, $name, $adminId, diagnostics: $diagnostics);
     }
@@ -137,7 +138,7 @@ final class ExternalVpnSourceService
         if (empty($source['is_enabled'])) {
             return sprintf($t('disabled'), $sourceId);
         }
-        $settings = (new SettingsService())->current()['xray_auto'];
+        $settings = $this->autoSettings($parentId);
         $uris = $sources->snapshotUris($source);
         if ($uris === []) {
             return sprintf($t('empty'), $sourceId);
@@ -166,24 +167,23 @@ final class ExternalVpnSourceService
             return $t('unavailable');
         }
         $uri = $this->sources()->source($item);
-        $settings = (new SettingsService())->current()['xray_auto'];
-        if ((new XrayAutoConfigService())->peerIdentity($uri, $settings) === null) {
+        $settings = $this->autoSettings($groupId);
+        $target = (new XrayAutoConfigService())->probeTarget($uri, $settings);
+        if ($target === null) {
             return $this->describeAutoSelectCompatibility($groupId, $id);
         }
-        $parts = parse_url($uri);
-        parse_str($parts['query'] ?? '', $options);
-        if (in_array(strtolower($parts['scheme']), ['hysteria2', 'hy2'], true)
-            || in_array('h3', explode(',', $options['alpn'] ?? ''), true)) {
+        if ($target['udp']) {
             return $t('udp');
         }
 
+        $host = str_contains($target['address'], ':') ? '[' . $target['address'] . ']' : $target['address'];
         try {
-            $addresses = (new NetworkTargetGuard())->validatedRequestAddresses($uri, false);
+            $addresses = (new NetworkTargetGuard())->validatedRequestAddresses('https://' . $host . ':' . $target['port'], false);
         } catch (\Fireball\VpnManagerV2\Exceptions\ThreeXuiTransportException) {
             return $t('address');
         }
         $address = str_contains($addresses[0], ':') ? '[' . $addresses[0] . ']' : $addresses[0];
-        $connection = @stream_socket_client('tcp://' . $address . ':' . (int)$parts['port'], timeout: 1.5);
+        $connection = @stream_socket_client('tcp://' . $address . ':' . $target['port'], timeout: 1.5);
         if (!is_resource($connection)) {
             return $t('failed');
         }
@@ -306,7 +306,7 @@ final class ExternalVpnSourceService
             return 0;
         }
         try {
-            [$uris, $diagnostics] = $this->readConfiguration((string)$item['source_type'], $this->sources()->source($item));
+            [$uris, $diagnostics] = $this->readConfiguration($parentId, (string)$item['source_type'], $this->sources()->source($item));
         } catch (\Throwable $exception) {
             $this->sources()->recordFailure($id, $item, $this->safeError($exception), $interval);
             throw $exception;
@@ -340,8 +340,20 @@ final class ExternalVpnSourceService
         return count($uris);
     }
 
+    private function autoSettings(int $parentId): array
+    {
+        $settings = (new SettingsService())->current()['xray_auto'];
+        if ($this->forBalancer) {
+            $row = (new BalancerGroupRepository())->find($parentId);
+            if ($row) {
+                $settings = array_replace($settings, BalancerGroupService::unpack($row)['options']);
+            }
+        }
+        return $settings;
+    }
+
     /** Normalize and fetch a source once, using the same validator for previews and refreshes. */
-    private function readConfiguration(string $type, string $source, bool $requireGroupCompatibility = false): array
+    private function readConfiguration(int $parentId, string $type, string $source, bool $requireGroupCompatibility = false): array
     {
         $diagnostics = null;
         if ($type === 'subscription_url') {
@@ -353,7 +365,7 @@ final class ExternalVpnSourceService
             $uris = [$source];
         }
         if ($this->forBalancer) {
-            $settings = (new SettingsService())->current()['xray_auto'];
+            $settings = $this->autoSettings($parentId);
             $report = (new XrayAutoConfigService())->diagnose($uris, $settings);
             $diagnostics = ($diagnostics ?? ['received' => 1, 'parsed' => 1]) + [
                 'compatible' => $report['compatible'],
@@ -381,7 +393,7 @@ final class ExternalVpnSourceService
         $after = $before;
         if (trim($newSource) !== '') {
             $type = (string)$current['source_type'];
-            [$after, $report, $source] = $this->readConfiguration($type, $newSource, true);
+            [$after, $report, $source] = $this->readConfiguration($groupId, $type, $newSource, true);
             $json = json_encode($after, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
             $configuration = array_replace($configuration, [
                 'encrypted_source' => SecretCipher::encrypt($source),
@@ -683,7 +695,7 @@ final class ExternalVpnSourceService
         if (array_key_exists('outbounds', $json)) {
             $settings = (new SettingsService())->current()['xray_auto'];
             if (!empty($settings['import_profiles'])) {
-                yield from $this->profileCandidates($import, $json, !empty($settings['extended_transports']));
+                yield from $this->profileCandidates($import, $json, !empty($settings['extended_transports']), !empty($settings['multiprotocol']));
             }
             return;
         }
@@ -698,13 +710,13 @@ final class ExternalVpnSourceService
             } elseif (is_array($entry)) {
                 $settings ??= (new SettingsService())->current()['xray_auto'];
                 if (!empty($settings['import_profiles'])) {
-                    yield from $this->profileCandidates($import, $entry, !empty($settings['extended_transports']));
+                    yield from $this->profileCandidates($import, $entry, !empty($settings['extended_transports']), !empty($settings['multiprotocol']));
                 }
             }
         }
     }
 
-    private function profileCandidates(XrayProfileImport $import, array $profile, bool $extended): iterable
+    private function profileCandidates(XrayProfileImport $import, array $profile, bool $extended, bool $modern): iterable
     {
         if (!is_array($profile['outbounds'] ?? null)) {
             yield null;
@@ -712,7 +724,7 @@ final class ExternalVpnSourceService
         }
         foreach ($profile['outbounds'] as $outbound) {
             $parsed = false;
-            foreach ($import->uris(['outbounds' => [$outbound], 'remarks' => $profile['remarks'] ?? ''], $extended) as $uri) {
+            foreach ($import->uris(['outbounds' => [$outbound], 'remarks' => $profile['remarks'] ?? ''], $extended, $modern) as $uri) {
                 $parsed = true;
                 yield $uri;
             }
@@ -778,7 +790,7 @@ final class ExternalVpnSourceService
             throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_name'));
         }
         if ($this->forBalancer && $diagnostics === null) {
-            $settings = (new SettingsService())->current()['xray_auto'];
+            $settings = $this->autoSettings($parentId);
             $report = (new XrayAutoConfigService())->diagnose($uris, $settings);
             $diagnostics = ['received' => count($uris), 'parsed' => count($uris), 'compatible' => $report['compatible'],
                 'incompatible' => $report['total'] - $report['compatible'], 'reasons' => $report['reasons']];
@@ -851,13 +863,17 @@ final class ExternalVpnSourceService
         }
         $scheme = strtolower((string)parse_url($uri, PHP_URL_SCHEME));
         if (in_array($scheme, ['hysteria2', 'hy2'], true)) {
-            if (empty((new SettingsService())->current()['xray_auto']['extended_transports'])
+            $settings = (new SettingsService())->current()['xray_auto'];
+            if ((empty($settings['extended_transports']) && empty($settings['multiprotocol']))
                 || !is_array(XrayExtendedTransport::hysteria($uri, '', false))) {
                 $this->invalidPayload();
             }
             return;
         }
         if (str_starts_with(strtolower($uri), 'ss://')) {
+            if (str_contains(explode('#', $uri, 2)[0], '?') && is_array(XrayLinkOutbound::parse($uri, '', false))) {
+                return;
+            }
             $payload = explode('#', substr($uri, 5), 2)[0];
             $decoded = null;
             if (str_contains($payload, '@')) {

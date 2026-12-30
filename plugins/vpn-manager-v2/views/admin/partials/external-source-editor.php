@@ -65,6 +65,14 @@ foreach ($externalSourceItems as $sourceItem) {
                 $externalT('vpn_manager_v2_external_compatibility_counts'),
                 (int)$diagnostics['compatible'], (int)($diagnostics['incompatible'] ?? 0) + (int)($diagnostics['excluded'] ?? 0)
             )) . '</div>';
+            foreach ((array)($diagnostics['reasons'] ?? []) as $reason => $count) {
+                if (in_array($reason, ['protocol', 'transport', 'invalid', 'options', 'security', 'reality',
+                    'reality_capability', 'encryption', 'flow', 'domain', 'duplicate'], true) && (int)$count > 0) {
+                    $sourceError .= '<div class="small text-body-secondary">' . htmlSC(sprintf(
+                        $externalT('vpn_manager_v2_xray_source_skip_' . $reason), (int)$count
+                    )) . '</div>';
+                }
+            }
         }
     }
     $externalSourceRows[] = ['cells' => [

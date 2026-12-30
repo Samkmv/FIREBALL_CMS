@@ -13,6 +13,11 @@ $warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
         <?php endif; ?>
     <?php else: ?>
         <?= $switch('smart_connect_health_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_enabled'), FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_help')) ?>
+        <div class="mt-3 col-12 col-md-6">
+            <label class="form-label" for="vpnV2CheckInterval"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_check_interval')) ?></label>
+            <input class="form-control" id="vpnV2CheckInterval" type="number" name="server_check_interval_minutes" min="1" max="1440"
+                   value="<?= (int)($settings['server_check_interval_minutes'] ?? 10) ?>">
+        </div>
     <?php endif; ?>
     <p class="small text-body-secondary mt-3 mb-0"><?= $healthT('health_scope') ?></p>
     <p class="small text-body-secondary mt-2 mb-0"><?= $warpT('setup') ?></p>
@@ -35,12 +40,19 @@ $warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
                             <span class="badge text-bg-<?= $healthRow['state'] === 'healthy' ? 'success' : 'warning' ?>"><?= $healthT('health_' . $healthRow['state']) ?></span>
                         </div>
                         <div class="small text-body-secondary mt-2">
-                            <?= $healthT('panel') ?>: <?= ($snapshot['panel'] ?? '') === 'online' ? $healthT('online') : $healthT('unavailable') ?> ·
+                            <?= $healthT('panel') ?>: <?= ($snapshot['panel'] ?? '') === 'not_applicable' ? '—' : (($snapshot['panel'] ?? '') === 'online' ? $healthT('online') : $healthT('unavailable')) ?> ·
                             Xray: <?= htmlSC((string)($snapshot['xray'] ?? 'unknown')) ?>
                             <?php if (is_numeric($snapshot['load']['cpu']['percent'] ?? null)): ?>
                                 · CPU: <?= (float)$snapshot['load']['cpu']['percent'] ?>%
                             <?php endif; ?>
                         </div>
+                        <?php if (isset($snapshot['admin_channel'])): ?>
+                            <div class="small text-body-secondary mt-1">
+                                <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_health_admin_channel')) ?>
+                                · <?= $snapshot['admin_transport'] === 'agent' ? 'FIREBALL Agent' : '3X-UI' ?>
+                                · <?= $snapshot['admin_channel'] === 'online' ? $healthT('online') : $healthT('unavailable') ?>
+                            </div>
+                        <?php endif; ?>
                         <?php foreach ((array)($snapshot['ports'] ?? []) as $port): ?>
                             <div class="small text-body-secondary text-break mt-1">
                                 <?= $healthT('port') ?> <?= (int)($port['port'] ?? 0) ?> · <?= htmlSC((string)($port['transport'] ?? '')) ?> ·
@@ -71,6 +83,8 @@ $warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
                                 <?php if (in_array($warp['error'] ?? '', ['configuration', 'request', 'exit'], true)): ?>
                                     <div><?= $warpT('error_' . $warp['error']) ?></div>
                                 <?php endif; ?>
+                                <div class="text-body-secondary"><?= $healthT('last_success') ?> · <?= htmlSC($warp['last_success_at'] ?? '—') ?></div>
+                                <div class="text-body-secondary"><?= $healthT('failures') ?> · <?= (int)($warp['failures'] ?? 0) ?></div>
                                 <div class="text-body-secondary"><?= $warpT('scope') ?></div>
                             </div>
                         <?php endif; ?>
@@ -80,6 +94,12 @@ $warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
                                 <p><?= htmlSC(sprintf(FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_health_totals'),
                                     (int)$healthRow['checks']['healthy'], (int)$healthRow['checks']['failed'],
                                     (int)$healthRow['checks']['tunnel_verified'], (int)$healthRow['checks']['tunnel_failed'])) ?></p>
+                                <div class="d-flex flex-wrap gap-1 my-2" aria-label="<?= $healthT('history') ?>">
+                                    <?php foreach (array_reverse($healthRow['history']) as $entry): ?>
+                                        <span class="badge rounded-1 <?= $entry['state'] === 'healthy' ? 'text-bg-success' : 'text-bg-warning' ?>"
+                                              title="<?= htmlSC($entry['checked_at']) ?> · <?= $healthT('health_' . $entry['state']) ?>">·</span>
+                                    <?php endforeach; ?>
+                                </div>
                                 <ul class="mb-0">
                                     <?php foreach (array_slice($healthRow['history'], 0, 10) as $entry): ?>
                                         <li><?= htmlSC($entry['checked_at']) ?> · <?= $healthT('health_' . $entry['state']) ?>

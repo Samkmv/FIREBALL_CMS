@@ -314,7 +314,7 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
             ],
             'vpn_v2_sync_configuration' => [
                 'class' => VpnV2SyncConfigurationJob::class,
-                'schedule' => '*/10 * * * *',
+                'schedule' => '* * * * *',
                 'plugin' => self::SLUG,
             ],
             'vpn_v2_recover_servers' => [
@@ -329,7 +329,7 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
             ],
             'vpn_v2_sync_traffic' => [
                 'class' => VpnV2SyncTrafficJob::class,
-                'schedule' => '*/10 * * * *',
+                'schedule' => '* * * * *',
                 'plugin' => self::SLUG,
             ],
             'vpn_v2_check_traffic_limits' => [

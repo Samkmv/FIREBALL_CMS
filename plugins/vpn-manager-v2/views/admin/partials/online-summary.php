@@ -1,7 +1,7 @@
 <?php
 $t = static fn(string $key): string => FireballPluginVpnManagerV2::t('vpn_manager_v2_online_' . $key);
 $summary = $snapshot['summary'] ?? [];
-$noData = empty($summary) || ($summary['total_servers'] > 0 && $summary['checked'] === 0);
+$noData = empty($summary) || ($summary['total_servers'] > 0 && ($summary['sampled'] ?? $summary['checked']) === 0);
 $cards = [
     'users' => 'ci-user',
     'connections' => 'ci-share-2',
@@ -35,13 +35,16 @@ $cards = [
                                 <span class="fw-medium text-break"><?= htmlSC($server['name']) ?></span>
                                 <span class="badge rounded-pill <?= !$server['available'] ? 'text-bg-warning' : ($server['online'] > 0 ? 'text-bg-success' : 'text-bg-secondary') ?>">
                                     <?= $server['available'] ? (int)$server['online'] : htmlSC($t('unknown')) ?>
+                                    <?php if (!empty($server['stale'])): ?>
+                                        <span class="ms-1"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_statistics_stale')) ?></span>
+                                    <?php endif; ?>
                                 </span>
                             </li>
                         <?php endforeach; ?>
                     </ul>
                 </details>
             <?php endif; ?>
-            <span class="text-body-secondary ms-auto"><?= htmlSC($t('updated')) ?> <time><?= htmlSC($snapshot['updated_at']) ?></time></span>
+            <span class="text-body-secondary ms-auto"><?= htmlSC($t('updated')) ?> <time><?= htmlSC($snapshot['updated_at'] ?? '—') ?></time></span>
         </div>
     <?php endif; ?>
 </div>

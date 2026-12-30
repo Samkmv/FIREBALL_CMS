@@ -191,28 +191,53 @@ $switch = static function (string $key, string $label, string $help = '') use ($
         </div>
     </details>
 
-    <details class="fb-card fb-vpn-settings-panel">
+    <?php $statisticsT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key)); ?>
+    <details class="fb-card fb-vpn-settings-panel" id="statistics">
         <summary><i class="ci-refresh-cw fs-4 text-body-secondary" aria-hidden="true"></i>
-            <span class="fw-semibold"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_settings_sync')) ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
-        <div class="fb-vpn-settings-panel-body">
-        <div class="row g-3 align-items-end">
-            <div class="col-12"><?= $switch('sync_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_sync_enabled')) ?></div>
-            <div class="col-12 col-lg-4">
-                <label class="form-label" for="vpnV2SyncInterval"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_sync_interval')) ?></label>
-                <input class="form-control" id="vpnV2SyncInterval" type="number" name="sync_interval_minutes" min="1" max="1440" step="1"
-                       value="<?= (int)($settings['sync_interval_minutes'] ?? 15) ?>">
+            <span class="fw-semibold"><?= $statisticsT('statistics_title') ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body vstack gap-3">
+            <div class="row g-3">
+                <div class="col-12 col-lg-4">
+                    <label class="form-label" for="vpnV2StatisticsMode"><?= $statisticsT('statistics_mode') ?></label>
+                    <select class="form-select" id="vpnV2StatisticsMode" name="statistics_mode" aria-describedby="vpnV2StatisticsHelp">
+                        <?php foreach (['background', 'on_demand', 'manual'] as $mode): ?>
+                            <option value="<?= $mode ?>" <?= ($settings['statistics_mode'] ?? 'background') === $mode ? 'selected' : '' ?>><?= $statisticsT('statistics_' . $mode) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-12 col-sm-6 col-lg-4">
+                    <label class="form-label" for="vpnV2StatisticsInterval"><?= $statisticsT('statistics_interval') ?></label>
+                    <input class="form-control" id="vpnV2StatisticsInterval" type="number" name="statistics_interval_minutes" min="1" max="1440"
+                           value="<?= (int)($settings['statistics_interval_minutes'] ?? 10) ?>">
+                </div>
+                <div class="col-12 col-sm-6 col-lg-4">
+                    <label class="form-label" for="vpnV2StatisticsCache"><?= $statisticsT('statistics_cache') ?></label>
+                    <input class="form-control" id="vpnV2StatisticsCache" type="number" name="statistics_cache_seconds" min="10" max="300"
+                           value="<?= (int)($settings['statistics_cache_seconds'] ?? 10) ?>">
+                </div>
             </div>
-            <div class="col-12 col-lg-4">
-                <label class="form-label" for="vpnV2CheckInterval"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_check_interval')) ?></label>
-                <input class="form-control" id="vpnV2CheckInterval" type="number" name="server_check_interval_minutes" min="1" max="1440" step="1"
-                       value="<?= (int)($settings['server_check_interval_minutes'] ?? 10) ?>">
-            </div>
-            <div class="col-12 col-lg-4">
-                <label class="form-label" for="vpnV2SettingsCache"><?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_setting_settings_cache_ttl')) ?></label>
-                <input class="form-control" id="vpnV2SettingsCache" type="number" name="settings_cache_ttl_seconds" min="30" max="1800" step="1"
-                       value="<?= (int)($settings['settings_cache_ttl_seconds'] ?? 300) ?>">
-            </div>
+            <div class="form-text" id="vpnV2StatisticsHelp"><?= $statisticsT('statistics_help') ?></div>
+            <?= $switch('sync_enabled', FireballPluginVpnManagerV2::t('vpn_manager_v2_statistics_full_traffic')) ?>
         </div>
+    </details>
+
+    <details class="fb-card fb-vpn-settings-panel">
+        <summary><i class="ci-clock fs-4 text-body-secondary" aria-hidden="true"></i>
+            <span class="fw-semibold"><?= $statisticsT('statistics_automation') ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+        <div class="fb-vpn-settings-panel-body">
+            <p class="text-body-secondary mb-3"><?= $statisticsT('statistics_automation_help') ?></p>
+            <div class="row g-3">
+                <div class="col-12 col-lg-6">
+                    <label class="form-label" for="vpnV2SyncInterval"><?= $statisticsT('statistics_client_interval') ?></label>
+                    <input class="form-control" id="vpnV2SyncInterval" type="number" name="sync_interval_minutes" min="1" max="1440"
+                           value="<?= (int)($settings['sync_interval_minutes'] ?? 15) ?>">
+                </div>
+                <div class="col-12 col-lg-6">
+                    <label class="form-label" for="vpnV2SettingsCache"><?= $statisticsT('setting_settings_cache_ttl') ?></label>
+                    <input class="form-control" id="vpnV2SettingsCache" type="number" name="settings_cache_ttl_seconds" min="30" max="1800"
+                           value="<?= (int)($settings['settings_cache_ttl_seconds'] ?? 300) ?>">
+                </div>
+            </div>
         </div>
     </details>
 

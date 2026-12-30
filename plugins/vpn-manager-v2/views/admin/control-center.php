@@ -10,6 +10,7 @@ $base = '/admin/plugins/vpn-manager-v2';
 <?php if ($section === 'external-sources'): ?>
     <?php require __DIR__ . '/partials/source-inventory.php'; ?>
 <?php elseif ($section === 'monitoring'): ?>
+    <?php require __DIR__ . '/partials/server-health-controls.php'; ?>
     <?php $healthReadOnly = true; require __DIR__ . '/partials/server-health-settings.php'; ?>
 <?php else: ?>
     <?php if ($section === 'recovery'): ?>

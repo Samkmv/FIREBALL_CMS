@@ -16,6 +16,7 @@ final class XrayAutoSettings
             'import_profiles' => false,
             'groups_enabled' => false,
             'extended_transports' => false,
+            'multiprotocol' => false,
             'flat_vless' => false,
             'strategy' => 'leastPing',
             'interval' => 30,
@@ -45,7 +46,7 @@ final class XrayAutoSettings
         }
         $data = array_replace($defaults, array_intersect_key($input, $defaults));
         foreach (['enabled', 'export', 'visible', 'include_external', 'manual_servers', 'import_profiles',
-            'groups_enabled', 'extended_transports', 'flat_vless'] as $key) {
+            'groups_enabled', 'extended_transports', 'multiprotocol', 'flat_vless'] as $key) {
             $data[$key] = filter_var($data[$key], FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $invalid($key);
         }
         foreach (['strategy' => ['leastPing', 'leastLoad'], 'fallback' => ['block', 'first'], 'routing' => ['none', 'roscomvpn']] as $key => $options) {

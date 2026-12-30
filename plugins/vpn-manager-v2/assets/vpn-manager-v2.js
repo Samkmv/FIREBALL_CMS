@@ -718,9 +718,8 @@
             }
         }
 
-        function load(card) {
+        function load(card, query) {
             var state = card.querySelector('[data-vpn-v2-metric-state]');
-            clear(card);
             if (card.getAttribute('data-enabled') !== '1') {
                 status(card, 'disabled');
                 showIssue(card, '');
@@ -729,8 +728,8 @@
                 }
                 return Promise.resolve();
             }
-            status(card, 'unchecked');
-            if (state) {
+            if (!card.dataset.sampled) status(card, 'unchecked');
+            if (state && !card.dataset.sampled && query !== 'saved') {
                 state.className = 'small text-body-secondary';
                 state.textContent = loadingLabel;
             }
@@ -738,7 +737,7 @@
             var controller = new AbortController();
             var timeout = window.setTimeout(function () { controller.abort(); }, 20000);
 
-            return fetch(card.getAttribute('data-url') || '', {
+            return fetch(card.dataset.url + '?' + query + '=1', {
                 method: 'GET',
                 credentials: 'same-origin',
                 signal: controller.signal,
@@ -757,16 +756,23 @@
                     return data;
                 });
             }).then(function (data) {
+                if (data && data.unavailable && query === 'saved') return;
                 if (!data || typeof data !== 'object' || !data.cpu || !data.memory || data.error) {
                     var invalid = new Error(errorLabel);
                     invalid.serverStatus = 'error';
                     throw invalid;
                 }
                 render(card, data);
-                status(card, 'online');
-                showIssue(card, '');
+                card.dataset.sampled = '1';
+                status(card, data.stale ? 'error' : 'online');
+                if (data.stale && state) {
+                    state.className = 'small text-warning';
+                    state.textContent = [container.dataset.staleLabel, data.checked_at].filter(Boolean).join(' · ');
+                }
+                showIssue(card, data.stale ? errorLabel : '');
             }).catch(function (error) {
-                clear(card);
+                if (query === 'saved') return;
+                if (!card.dataset.sampled) clear(card);
                 status(card, error.serverStatus || 'offline');
                 var message = error.serverStatus ? error.message || errorLabel : errorLabel;
                 showIssue(card, message);
@@ -777,22 +783,29 @@
             }).finally(function () { window.clearTimeout(timeout); });
         }
 
-        function loadAll() {
-            if (refresh && refresh.disabled) return;
-            if (refresh) {
-                refresh.disabled = true;
-            }
-            Promise.all(cards.map(load)).finally(function () {
-                if (refresh) {
-                    refresh.disabled = false;
+        var busy = false;
+        async function loadAll(manual) {
+            if (busy) return;
+            busy = true;
+            if (refresh) refresh.disabled = true;
+            try {
+                for (var index = 0; index < cards.length; index += 2) {
+                    if (document.hidden && !manual) break;
+                    await Promise.all(cards.slice(index, index + 2).map(async function (card) {
+                        if (!manual) await load(card, 'saved');
+                        if (manual || container.dataset.mode !== 'manual') {
+                            await load(card, manual ? 'refresh' : 'auto');
+                        }
+                    }));
                 }
-            });
+            } finally {
+                busy = false;
+                if (refresh) refresh.disabled = false;
+            }
         }
 
-        if (refresh) {
-            refresh.addEventListener('click', loadAll);
-        }
-        loadAll();
+        if (refresh) refresh.addEventListener('click', function () { loadAll(true); });
+        loadAll(false);
     }
 
     function setupServerRecovery(container) {
@@ -1294,7 +1307,9 @@
             }
         }
         button.addEventListener('click', function () { refreshTraffic(profile); });
-        if (sources.length) refreshTraffic(true);
+        if (sources.length && button.dataset.mode !== 'manual' && !document.hidden) {
+            refreshTraffic(profile || button.dataset.mode !== 'on_demand');
+        }
     }
 
     function setupOnline(panel) {
@@ -1369,7 +1384,7 @@
             sortSelect.value = sortKey;
         }
 
-        async function refresh() {
+        async function refresh(manual) {
             if (busy || stopped || document.hidden) return;
             busy = true;
             refreshButton.disabled = true;
@@ -1379,7 +1394,8 @@
             request = new AbortController();
             var timeout = window.setTimeout(function () { request.abort(); }, 30000);
             try {
-                var response = await fetch(panel.dataset.url, {credentials: 'same-origin', cache: 'no-store',
+                var query = manual ? '?refresh=1' : (panel.dataset.mode === 'manual' ? '?saved=1' : '');
+                var response = await fetch(panel.dataset.url + query, {credentials: 'same-origin', cache: 'no-store',
                     headers: {'Accept': 'application/json'}, signal: request.signal});
                 if (response.redirected || response.status === 401 || response.status === 403) {
                     stopped = true;
@@ -1405,7 +1421,7 @@
                     results.querySelector('[data-vpn-online-sort="' + focusedSort + '"]')?.focus({preventScroll: true});
                 }
             } catch (error) {
-                if (!stopped || !request.signal.aborted) {
+                if (!request.signal.aborted || (!stopped && !document.hidden)) {
                     errorMessage.textContent = panel.dataset.failed;
                     errorMessage.hidden = false;
                 }
@@ -1434,8 +1450,23 @@
             sortKey = key;
             filterAndSort();
         });
-        refreshButton.addEventListener('click', refresh);
-        document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+        function autoRefresh() { refresh(false); }
+        function start() {
+            if (panel.dataset.mode !== 'manual' && !document.hidden && interval === null) {
+                interval = window.setInterval(autoRefresh, Math.max(10, Number(panel.dataset.ttl) || 10) * 1000);
+            }
+            autoRefresh();
+        }
+        refreshButton.addEventListener('click', function () { refresh(true); });
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) {
+                window.clearInterval(interval);
+                interval = null;
+                if (busy && request) request.abort();
+            } else {
+                start();
+            }
+        });
         window.addEventListener('pagehide', function () {
             stopped = true;
             window.clearInterval(interval);
@@ -1445,12 +1476,11 @@
         window.addEventListener('pageshow', function (event) {
             if (!event.persisted) return;
             stopped = false;
-            if (interval === null) interval = window.setInterval(refresh, 10000);
-            refresh();
+            start();
         });
-        var interval = window.setInterval(refresh, 10000);
+        var interval = null;
         filterAndSort();
-        refresh();
+        start();
     }
 
     function setupSettingsPanels(form) {
@@ -1473,14 +1503,15 @@
     function setupDashboardPresence(card) {
         var value = card.querySelector('[data-vpn-online-value]');
         var hint = card.querySelector('[data-vpn-online-hint]');
-        fetch(card.dataset.url, {credentials: 'same-origin', headers: {Accept: 'application/json'}})
+        function read(saved) {
+            return fetch(card.dataset.url + (saved ? '&saved=1' : ''), {credentials: 'same-origin', headers: {Accept: 'application/json'}})
             .then(function (response) {
                 if (!response.ok) throw new Error('Presence unavailable');
                 return response.json();
             })
             .then(function (data) {
                 var state = data.summary;
-                if (!state || !Number.isInteger(state.users) || (state.total_servers > 0 && state.checked === 0)) {
+                if (!state || !Number.isInteger(state.users) || (state.total_servers > 0 && (state.sampled ?? state.checked) === 0)) {
                     throw new Error('Presence unavailable');
                 }
                 value.textContent = state.users;
@@ -1488,9 +1519,50 @@
                 hint.textContent = state.unavailable > 0 ? card.dataset.partial.replace('%d', state.unavailable) : (data.updated_at || '');
             })
             .catch(function () {
-                value.textContent = card.dataset.unavailable;
-                hint.textContent = '';
+                if (!saved) hint.textContent = card.dataset.unavailable;
             });
+        }
+        if (card.dataset.mode) {
+            read(true).then(function () {
+                if (card.dataset.mode !== 'manual' && !document.hidden) read(false);
+            });
+        } else {
+            read(false);
+        }
+    }
+
+    function setupInboundObservation(section) {
+        var button = section.querySelector('[data-vpn-observation-refresh]');
+        var status = section.querySelector('[data-vpn-observation-status]');
+        var list = section.querySelector('[data-vpn-observation-list]');
+        async function load(manual) {
+            if (button.disabled) return;
+            button.disabled = true;
+            try {
+                var response = await fetch(section.dataset.url + (manual ? '?refresh=1' : ''), {credentials: 'same-origin'});
+                if (!response.ok) throw new Error('inbound_observation_failed');
+                var state = await response.json();
+                if (Array.isArray(state.rows)) {
+                    list.replaceChildren.apply(list, state.rows.map(function (row) {
+                        var item = document.createElement('li');
+                        item.textContent = '#' + row.id + ' · ' + row.protocol.toUpperCase() + ' · ' + row.port
+                            + ' · ' + (row.enabled ? section.dataset.enabled : section.dataset.disabled);
+                        return item;
+                    }));
+                    list.hidden = state.rows.length === 0;
+                    status.textContent = [state.checked_at, state.stale ? section.dataset.stale : '',
+                        state.rows.length ? '' : section.dataset.empty].filter(Boolean).join(' · ');
+                } else if (manual || state.stale) {
+                    status.textContent = section.dataset.error;
+                }
+            } catch (error) {
+                status.textContent = section.dataset.error;
+            } finally {
+                button.disabled = false;
+            }
+        }
+        button.addEventListener('click', function () { load(true); });
+        return load;
     }
 
     function setupRoutingForm(form) {
@@ -1642,8 +1714,17 @@
             Array.from(list.children).forEach(function (row, index) {
                 var badge = row.querySelector('[data-vpn-member-role]');
                 if (!badge) return;
-                var reserve = fallbackMode.value === 'specified' && fallback.value === row.dataset.vpnMemberKey;
                 var primary = strategy.value === 'primaryReserve' && index === 0;
+                var checkbox = row.querySelector('[data-vpn-reserve-check]');
+                var series = fallbackMode.value === 'series';
+                if (checkbox) {
+                    var input = checkbox.querySelector('input');
+                    checkbox.hidden = !series;
+                    input.disabled = !series || primary;
+                    if (primary) input.checked = false;
+                }
+                var reserve = (fallbackMode.value === 'specified' && fallback.value === row.dataset.vpnMemberKey)
+                    || (series && checkbox && checkbox.querySelector('input').checked);
                 badge.hidden = !reserve && !primary;
                 badge.textContent = reserve ? badge.dataset.reserve : primary ? badge.dataset.primary : '';
             });
@@ -1653,6 +1734,8 @@
             fallbackWrap.hidden = fallbackMode.value !== 'specified';
             fallback.disabled = fallbackWrap.hidden;
             fallback.required = !fallbackWrap.hidden;
+            var help = form.querySelector('[data-vpn-series-help]');
+            if (help) help.hidden = fallbackMode.value !== 'series';
             updateMemberRoles();
         }
 
@@ -1712,6 +1795,8 @@
             if (add.disabled || !option || option.disabled || !option.value) return;
             var row = template.content.firstElementChild.cloneNode(true);
             row.dataset.vpnMemberKey = option.value;
+            var reserve = row.querySelector('[data-vpn-reserve-check] input');
+            if (reserve) reserve.value = option.value;
             row.querySelector('[data-vpn-member-name]').textContent = option.dataset.name;
             row.querySelector('[data-vpn-member-kind]').textContent = option.dataset.kind || option.parentElement.label;
             list.append(row);
@@ -1741,6 +1826,9 @@
         choice.addEventListener('change', updateAdd);
         strategy.addEventListener('change', updateStrategy);
         fallbackMode.addEventListener('change', updateFallback);
+        list.addEventListener('change', function (event) {
+            if (event.target.closest('[data-vpn-reserve-check]')) updateMemberRoles();
+        });
         fallback.addEventListener('change', function () { fallbackKey = fallback.value; updateMemberRoles(); });
         form.addEventListener('submit', serialize);
         raw.hidden = true;
@@ -1779,6 +1867,10 @@
         document.querySelectorAll('[data-vpn-v2-live-search]').forEach(setupLiveSubscriptionSearch);
         document.querySelectorAll('[data-vpn-recovery]').forEach(setupServerRecovery);
         document.querySelectorAll('[data-vpn-v2-server-metrics]').forEach(setupServerMetrics);
+        var inboundLoads = Array.from(document.querySelectorAll('[data-vpn-inbound-observation]'), setupInboundObservation);
+        if (!document.hidden) inboundLoads.reduce(function (pending, load) {
+            return pending.then(function () { if (!document.hidden) return load(false); });
+        }, Promise.resolve());
         document.querySelectorAll('[data-vpn-v2-client-inspect]').forEach(setupClientInspection);
         document.querySelectorAll('[data-vpn-v2-client-traffic-refresh]').forEach(setupServerTraffic);
         document.querySelectorAll('[data-vpn-online]').forEach(setupOnline);

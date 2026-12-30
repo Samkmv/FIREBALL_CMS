@@ -2,7 +2,7 @@
 $effective = $groupStatus;
 $fallback = $effective['fallbackMember'] !== ''
     ? ($catalog[$effective['fallbackMember']]['name'] ?? $effective['fallbackMember'])
-    : FireballPluginVpnManagerV2::t('vpn_manager_v2_xray_' . $effective['fallback']);
+    : FireballPluginVpnManagerV2::t('vpn_manager_v2_' . ($effective['fallback'] === 'series' ? 'balancer_series' : 'xray_' . $effective['fallback']));
 $strategy = $effective['strategy'] === 'primaryReserve' ? $t('balancer_primary_reserve') . ' · leastPing' : htmlSC($effective['strategy']);
 ?>
 <section class="fb-card fb-balancer-card" aria-labelledby="vpn-balancer-effective-policy">

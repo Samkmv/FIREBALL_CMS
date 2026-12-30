@@ -77,7 +77,8 @@ final class BalancerGroupService
         }
         $explicitFallback = ($input['fallback'] ?? '') === 'specified';
         $rawOptions = array_intersect_key($input, array_flip(self::OPTIONS));
-        if ($explicitFallback) {
+        $reserveSeries = ($input['fallback'] ?? '') === 'series';
+        if ($explicitFallback || $reserveSeries) {
             $rawOptions['fallback'] = 'block';
         }
         $strategy = $rawOptions['strategy'] ?? 'leastPing';
@@ -114,8 +115,23 @@ final class BalancerGroupService
         if ($strategy === 'primaryReserve' && ($members === [] || ($input['fallback'] ?? '') === 'first')) {
             $this->invalid();
         }
+        $keys = array_map(static fn(array $member): string => $member['kind'] . ':' . $member['id'], $members);
+        if ($reserveSeries) {
+            $requested = $input['reserve_members'] ?? [];
+            if (!is_array($requested) || count($requested) < 1 || count($requested) > 5
+                || array_filter($requested, static fn($key): bool => !is_string($key))
+                || array_diff($requested, $keys) || ($strategy === 'primaryReserve' && in_array($keys[0] ?? '', $requested, true))
+                || count(array_diff($keys, $requested)) === 0) {
+                $this->invalid();
+            }
+            $options['reserve_members'] = array_values(array_intersect($keys, $requested));
+        }
+        foreach (['roscom_route_only', 'roscom_block_quic', 'roscom_force_ip_check', 'roscom_bootstrap', 'roscom_use_extra_rules'] as $optionName) {
+            if (filter_var($input[$optionName] ?? false, FILTER_VALIDATE_BOOL)) {
+                $options[$optionName] = true;
+            }
+        }
         if ($explicitFallback) {
-            $keys = array_map(static fn(array $member): string => $member['kind'] . ':' . $member['id'], $members);
             if (!in_array($fallback, $keys, true) || ($strategy === 'primaryReserve' && $fallback === $keys[0])) {
                 $this->invalid();
             }

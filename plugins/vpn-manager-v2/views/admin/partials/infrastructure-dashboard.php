@@ -30,7 +30,7 @@ $cards = [
         $tag = $link ? 'a' : 'article';
         ?>
         <<?= $tag ?> class="fb-card fb-stat-card fb-vpn-dashboard-card <?= $color ?>" <?= $link ? 'href="' . $url . '"' : '' ?>
-            <?php if ($online): ?>data-vpn-dashboard-online data-url="<?= htmlSC(base_href($base . '/online/data?view=summary')) ?>"
+            <?php if ($online): ?>data-vpn-dashboard-online data-mode="<?= htmlSC($statistics['statistics_mode'] ?? 'background') ?>" data-url="<?= htmlSC(base_href($base . '/online/data?view=summary')) ?>"
                 data-unavailable="<?= htmlSC($unavailable) ?>" data-partial="<?= $t('control_partial_online') ?>"<?php endif; ?>>
             <span class="fb-stat-icon"><i class="<?= $icon ?>" aria-hidden="true"></i></span>
             <span class="fb-stat-copy">

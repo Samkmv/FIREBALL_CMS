@@ -26,6 +26,8 @@ use Fireball\VpnManagerV2\Controllers\Admin\SyncController;
 
 /** @var \FBL\Router $router */
 
+$router->post('/admin/plugins/vpn-manager-v2/monitoring/(?P<id>\d+)/(?P<action>save|check)/?',
+    [ControlCenterController::class, 'monitoringAction'])->middleware(['auth', 'admin']);
 $router->get('/admin/plugins/vpn-manager-v2/(?P<section>external-sources|native-xray|monitoring|recovery|backups)/?',
     [ControlCenterController::class, 'show'])->middleware(['auth', 'admin']);
 
@@ -126,6 +128,8 @@ $router->get('/admin/plugins/vpn-manager-v2/servers/(?P<id>\d+)/delete/?', [Serv
     ->middleware(['auth', 'admin']);
 
 $router->get('/admin/plugins/vpn-manager-v2/inbounds', [InboundController::class, 'index'])
+    ->middleware(['auth', 'admin']);
+$router->get('/admin/plugins/vpn-manager-v2/inbounds/observation/(?P<id>\d+)/?', [InboundController::class, 'observation'])
     ->middleware(['auth', 'admin']);
 $router->post('/admin/plugins/vpn-manager-v2/inbounds/sync', [InboundController::class, 'sync'])
     ->middleware(['auth', 'admin']);

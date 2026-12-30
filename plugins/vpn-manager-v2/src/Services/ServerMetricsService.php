@@ -5,6 +5,8 @@ namespace Fireball\VpnManagerV2\Services;
 use Fireball\VpnManagerV2\Clients\ServerClientFactory;
 use Fireball\VpnManagerV2\Exceptions\ValidationException;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
+use Fireball\VpnManagerV2\Support\PollingSnapshot;
+use Fireball\VpnManagerV2\Support\ServerConfigurationSignature;
 
 final class ServerMetricsService
 {
@@ -41,6 +43,19 @@ final class ServerMetricsService
             ],
             'checked_at' => date('Y-m-d H:i:s'),
         ]);
+    }
+
+    public function observe(int $serverId, int $ttl, bool $refresh): array
+    {
+        $server = ($this->repository ?? new ServerRepository())->findWithSecrets($serverId);
+        if (!$server || empty($server['is_enabled'])) {
+            throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_server_metrics_disabled'));
+        }
+
+        $snapshot = PollingSnapshot::read('metrics:' . $serverId . ':' . ServerConfigurationSignature::hash($server),
+            $ttl, $refresh ? fn(): array => $this->fetch($serverId) : null);
+
+        return ($snapshot['data'] ?? ['unavailable' => true]) + ['stale' => $snapshot['failures'] > 0];
     }
 
     public function normalize(array $raw): array

@@ -5,13 +5,36 @@ $id = (int)($group['id'] ?? 0);
 $url = $base . ($id ? '/' . $id : '');
 $options = array_replace(\Fireball\VpnManagerV2\Support\XrayAutoSettings::defaults(), $group['options'] ?? []);
 $fallbackMember = $options['fallback_member'] ?? '';
-$fallbackMode = $fallbackMember !== '' ? 'specified' : $options['fallback'];
+$reserveMembers = $options['reserve_members'] ?? [];
+$fallbackMode = $reserveMembers !== [] ? 'series' : ($fallbackMember !== '' ? 'specified' : $options['fallback']);
 $catalog = [];
 foreach ($choices as $kind => $rows) {
     foreach ($rows as $item) {
         $catalog[$kind . ':' . (int)$item['id']] = $item;
     }
 }
+$describeMember = static function (string $kind, array $item): string {
+    $labels = [
+        isset($item['source_type']) ? \Fireball\VpnManagerV2\Support\LocalizedValue::externalSourceType($item['source_type'])
+            . ' · #' . (int)$item['id'] : FireballPluginVpnManagerV2::t('vpn_manager_v2_balancer_kind_' . $kind),
+        \Fireball\VpnManagerV2\Support\CountryFlag::emoji($item['country_code'] ?? null),
+    ];
+    if (isset($item['protocol'], $item['network'], $item['security'])) {
+        $labels[] = strtoupper(implode(' / ', [$item['protocol'], $item['network'], $item['security']]));
+    }
+    $diagnostics = json_decode((string)($item['diagnostics_json'] ?? ''), true);
+    if (is_array($diagnostics)) {
+        $protocols = array_intersect(['vless', 'vmess', 'trojan', 'ss', 'hysteria2', 'hy2'], array_keys((array)($diagnostics['protocols'] ?? [])));
+        if ($protocols !== []) {
+            $labels[] = strtoupper(implode(', ', $protocols));
+        }
+        if (isset($diagnostics['compatible'])) {
+            $labels[] = sprintf(FireballPluginVpnManagerV2::t('vpn_manager_v2_external_compatibility_counts'),
+                (int)$diagnostics['compatible'], (int)($diagnostics['incompatible'] ?? 0) + (int)($diagnostics['excluded'] ?? 0));
+        }
+    }
+    return implode(' · ', array_filter($labels));
+};
 $members = [];
 $memberLines = [];
 foreach ($group['members'] ?? [] as $member) {
@@ -20,19 +43,22 @@ foreach ($group['members'] ?? [] as $member) {
     $cost = $member['cost'] === null ? '' : (string)$member['cost'];
     $memberLines[] = $key . ($cost === '' ? '' : ':' . $cost);
     $members[] = [
-        'key' => $key, 'cost' => $cost, 'kind' => isset($item['source_type'])
-            ? htmlSC(\Fireball\VpnManagerV2\Support\LocalizedValue::externalSourceType($item['source_type'])) . ' · #' . (int)$member['id']
-            : $t('balancer_kind_' . $member['kind']),
+        'key' => $key, 'cost' => $cost, 'reserve' => in_array($key, $reserveMembers, true), 'kind' => htmlSC($describeMember($member['kind'], $item ?? [])),
         'name' => $item ? htmlSC($item['name']) : $t('balancer_missing_member') . ' #' . (int)$member['id'],
     ];
 }
-$renderMember = static function (array $member, int $position = 0) use ($t): void { ?>
+$renderMember = static function (array $member, int $position = 0) use ($t, $fallbackMode): void { ?>
     <li class="fb-balancer-member" data-vpn-member-key="<?= htmlSC($member['key']) ?>">
         <span class="fb-balancer-member-position" data-vpn-member-position><?= $position ?: '' ?></span>
         <div class="fb-balancer-member-identity">
             <span class="fb-balancer-member-name" data-vpn-member-name><?= $member['name'] ?></span>
             <span class="fb-balancer-member-kind" data-vpn-member-kind><?= $member['kind'] ?></span>
         </div>
+        <label class="form-check mb-0" data-vpn-reserve-check <?= $fallbackMode === 'series' ? '' : 'hidden' ?>>
+            <input class="form-check-input" type="checkbox" name="reserve_members[]" value="<?= htmlSC($member['key']) ?>"
+                   <?= !empty($member['reserve']) ? 'checked' : '' ?> <?= $fallbackMode === 'series' ? '' : 'disabled' ?>>
+            <span class="form-check-label small"><?= $t('balancer_reserve') ?></span>
+        </label>
         <label class="fb-balancer-member-cost" data-vpn-member-weight>
             <span><?= $t('balancer_member_cost') ?></span>
             <input class="form-control form-control-sm" type="number" min="0" max="999.99" step="0.01"
@@ -73,7 +99,10 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
     <div class="fb-card fb-vpn-roscom-strip mb-3">
         <span class="fw-semibold"><i class="ci-share-2" aria-hidden="true"></i> <?= $t('control_global_routing') ?></span>
         <?php if (($globalSettings['routing'] ?? '') === 'roscomvpn'): ?>
-            <span class="badge rounded-pill text-bg-success">RoscomVPN · <?= $t('balancer_enabled') ?></span>
+            <?php $roscomAvailable = !empty($globalSettings['enabled']) && !empty($globalSettings['export']); ?>
+            <span class="badge rounded-pill text-bg-<?= $roscomAvailable ? 'success' : 'secondary' ?>">
+                RoscomVPN · <?= $t($roscomAvailable ? 'balancer_enabled' : 'control_not_applied') ?>
+            </span>
         <?php else: ?>
             <span class="text-body-secondary small"><?= $groupStatus['globalProfile'] !== null ? htmlSC($groupStatus['globalProfile']) : $t('route_default') ?></span>
         <?php endif; ?>
@@ -104,10 +133,7 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                             <optgroup label="<?= $t('balancer_kind_' . $kind) ?>">
                                 <?php foreach ($rows as $item): ?>
                                     <option value="<?= htmlSC($kind . ':' . (int)$item['id']) ?>" data-name="<?= htmlSC($item['name']) ?>"
-                                            <?php if (isset($item['source_type'])): ?>data-kind="<?= htmlSC(
-                                                \Fireball\VpnManagerV2\Support\LocalizedValue::externalSourceType($item['source_type'])
-                                                . ' · #' . (int)$item['id']
-                                            ) ?>"<?php endif; ?>><?= htmlSC($item['name'] . ' #' . $item['id']) ?></option>
+                                            data-kind="<?= htmlSC($describeMember($kind, $item)) ?>"><?= htmlSC($item['name'] . ' #' . $item['id']) ?></option>
                                 <?php endforeach; ?>
                             </optgroup>
                         <?php endforeach; ?>
@@ -139,8 +165,10 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                                 <option value="<?= $fallback ?>" <?= $fallbackMode === $fallback ? 'selected' : '' ?>><?= $t('xray_' . $fallback) ?></option>
                             <?php endforeach; ?>
                             <option value="specified" <?= $fallbackMode === 'specified' ? 'selected' : '' ?>><?= $t('balancer_fallback_member') ?></option>
+                            <option value="series" <?= $fallbackMode === 'series' ? 'selected' : '' ?>><?= $t('balancer_series') ?></option>
                         </select>
                     </label>
+                    <p class="form-text mb-0" data-vpn-series-help <?= $fallbackMode === 'series' ? '' : 'hidden' ?>><?= $t('balancer_series_help') ?></p>
                     <label class="fb-balancer-field fb-balancer-wide" data-vpn-fallback-wrap>
                         <span class="form-label"><?= $t('balancer_fallback_member') ?></span>
                         <input class="form-control" name="fallback_member" maxlength="24" placeholder="source:4"
@@ -255,6 +283,13 @@ $renderMember = static function (array $member, int $position = 0) use ($t): voi
                     <label class="form-check-label" for="vpn-preserve-roscom-balancer"><?= $t('balancer_preserve_roscom') ?></label>
                     <div class="form-text"><?= $t('balancer_preserve_roscom_help') ?></div>
                 </div>
+                <?php foreach (['roscom_route_only', 'roscom_block_quic', 'roscom_force_ip_check', 'roscom_bootstrap', 'roscom_use_extra_rules'] as $name): ?>
+                    <div class="form-check form-switch mt-3">
+                        <input type="checkbox" class="form-check-input" id="vpn-group-<?= $name ?>" name="<?= $name ?>"
+                               value="1" <?= !empty($options[$name]) ? 'checked' : '' ?>>
+                        <label class="form-check-label" for="vpn-group-<?= $name ?>"><?= $t($name) ?></label>
+                    </div>
+                <?php endforeach; ?>
                 </section>
             </div>
 
