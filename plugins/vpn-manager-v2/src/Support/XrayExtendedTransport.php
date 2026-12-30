@@ -9,13 +9,45 @@ final class XrayExtendedTransport
         'xhttp' => ['path', 'host', 'mode', 'x_padding_bytes', 'extra', 'alpn', 'allowInsecure'],
     ];
 
-    public static function grpc(array $query): ?array
+    public const MODERN_FIELDS = [
+        'tcp' => [],
+        'raw' => [],
+        'grpc' => ['serviceName', 'authority', 'mode'],
+        'ws' => ['path', 'host', 'headers'],
+        'httpupgrade' => ['path', 'host', 'headers'],
+        'xhttp' => ['path', 'host', 'mode', 'x_padding_bytes', 'extra', 'headers', 'downloadSettings'],
+    ];
+
+    public static function settingsFor(string $network, array $params, bool $modern, string $address, bool $requiresIp = false): ?array
+    {
+        return match ($network) {
+            'grpc' => self::grpc($params, $modern),
+            'ws', 'httpupgrade' => self::http($params),
+            'xhttp' => self::xhttp($params, $modern, $address, $requiresIp),
+            default => null,
+        };
+    }
+
+    public static function allowedAlpn(string $network): array
+    {
+        return match ($network) {
+            'grpc' => ['h2'],
+            'ws', 'httpupgrade' => ['http/1.1'],
+            'xhttp' => ['h2', 'h3', 'http/1.1'],
+            default => ['h2', 'http/1.1'],
+        };
+    }
+
+    public static function grpc(array $query, bool $modern = false): ?array
     {
         $service = $query['serviceName'] ?? '';
         $authority = $query['authority'] ?? '';
         $mode = $query['mode'] ?? '';
-        if (!preg_match('~\A/?[A-Za-z0-9._/-]{1,250}\z~D', $service)
-            || ($authority !== '' && !self::host($authority))
+        $serviceValid = $modern
+            ? preg_match('~\A[A-Za-z0-9._%/-]{0,250}\z~D', $service) && !preg_match('/%(?![0-9a-f]{2})/i', $service)
+            : preg_match('~\A/?[A-Za-z0-9._/-]{1,250}\z~D', $service);
+        if (!$serviceValid
+            || ($authority !== '' && !($modern ? self::authority($authority) : self::host($authority)))
             || !in_array($mode, ['', 'gun', 'multi'], true)) {
             return null;
         }
@@ -24,7 +56,7 @@ final class XrayExtendedTransport
         ], static fn(mixed $value): bool => $value !== '');
     }
 
-    public static function xhttp(array $query): ?array
+    public static function xhttp(array $query, bool $modern = false, string $address = '', bool $requiresIp = false): ?array
     {
         $path = $query['path'] ?? '/';
         $host = $query['host'] ?? '';
@@ -40,7 +72,10 @@ final class XrayExtendedTransport
             $settings['host'] = $host;
         }
         $extra = isset($query['extra']) ? json_decode($query['extra'], true, 8) : [];
-        if (!is_array($extra) || array_diff(array_keys($extra), ['xPaddingBytes']) !== []) {
+        $extraFields = $modern
+            ? ['xPaddingBytes', 'headers', 'downloadSettings', 'noGRPCHeader', 'scMaxEachPostBytes', 'scMinPostsIntervalMs', 'xmux']
+            : ['xPaddingBytes'];
+        if (!is_array($extra) || array_diff(array_keys($extra), $extraFields) !== []) {
             return null;
         }
         $padding = $extra['xPaddingBytes'] ?? $query['x_padding_bytes'] ?? null;
@@ -52,7 +87,156 @@ final class XrayExtendedTransport
             }
             $settings['xPaddingBytes'] = $padding;
         }
+        if (!$modern) {
+            return $settings;
+        }
+        foreach (['headers', 'downloadSettings'] as $name) {
+            if (isset($query[$name])) {
+                if (array_key_exists($name, $extra)) {
+                    return null;
+                }
+                $extra[$name] = json_decode($query[$name], true, 12);
+            }
+        }
+        if (array_key_exists('headers', $extra)) {
+            $headers = self::headers($extra['headers']);
+            if ($headers === null) {
+                return null;
+            }
+            if ($headers !== []) {
+                $settings['headers'] = $headers;
+            }
+        }
+        if (array_key_exists('downloadSettings', $extra)) {
+            $download = self::download($extra['downloadSettings'], $address, $path, $requiresIp);
+            if ($download === null || $mode === 'stream-one') {
+                return null;
+            }
+            $settings['downloadSettings'] = $download;
+        }
+        if (array_key_exists('noGRPCHeader', $extra)) {
+            if (!is_bool($extra['noGRPCHeader'])) {
+                return null;
+            }
+            $settings['noGRPCHeader'] = $extra['noGRPCHeader'];
+        }
+        foreach (['scMaxEachPostBytes' => 10000000, 'scMinPostsIntervalMs' => 60000] as $name => $max) {
+            if (array_key_exists($name, $extra)) {
+                if (!self::range($extra[$name], $max)) {
+                    return null;
+                }
+                $settings[$name] = $extra[$name];
+            }
+        }
+        if (array_key_exists('xmux', $extra)) {
+            $mux = $extra['xmux'];
+            if (!is_array($mux) || array_diff(array_keys($mux), [
+                'maxConcurrency', 'maxConnections', 'cMaxReuseTimes', 'cMaxLifetimeMs',
+                'hMaxRequestTimes', 'hMaxReusableSecs', 'hKeepAlivePeriod',
+            ]) !== []) {
+                return null;
+            }
+            foreach ($mux as $value) {
+                if (!self::range($value, 3600000)) {
+                    return null;
+                }
+            }
+            if ($mux !== []) {
+                $settings['xmux'] = $mux;
+            }
+        }
         return $settings;
+    }
+
+    private static function http(array $params): ?array
+    {
+        $path = $params['path'] ?? '/';
+        $host = $params['host'] ?? '';
+        $headers = isset($params['headers']) ? self::headers(json_decode($params['headers'], true, 6)) : [];
+        if ($headers === null || ($host !== '' && !self::authority($host))
+            || preg_match('~\A/(?!/)[^\x00-\x20\x7f]{0,1023}\z~D', $path) !== 1
+            || preg_match('/%(?![0-9a-f]{2})/i', $path)) {
+            return null;
+        }
+        return ['path' => $path] + ($host === '' ? [] : ['host' => $host]) + ($headers === [] ? [] : ['headers' => $headers]);
+    }
+
+    private static function headers(mixed $headers): ?array
+    {
+        if (!is_array($headers) || count($headers) > 24) {
+            return null;
+        }
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || !preg_match('/\A[a-zA-Z0-9_-]{1,64}\z/D', $name)
+                || in_array(strtolower($name), ['host', 'connection', 'upgrade', 'content-length', 'transfer-encoding'], true)
+                || !is_string($value) || strlen($value) > 1024 || preg_match('/[\x00-\x1f\x7f]/', $value)) {
+                return null;
+            }
+        }
+        return $headers;
+    }
+
+    private static function download(mixed $input, string $address, string $path, bool $requiresIp): ?array
+    {
+        if (!is_array($input) || array_diff(array_keys($input), ['address', 'port', 'network', 'security', 'tlsSettings', 'xhttpSettings']) !== []
+            || ($input['network'] ?? '') !== 'xhttp' || ($input['security'] ?? '') !== 'tls'
+            || !is_string($input['address'] ?? null) || !self::host($input['address'])
+            || ($requiresIp && filter_var($input['address'], FILTER_VALIDATE_IP) === false)
+            || (filter_var($input['address'], FILTER_VALIDATE_IP) && $input['address'] !== $address
+                && !filter_var($input['address'], FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE))) {
+            return null;
+        }
+        $port = filter_var($input['port'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        $tls = $input['tlsSettings'] ?? [];
+        $xhttp = $input['xhttpSettings'] ?? [];
+        if ($port === false || !is_array($tls) || !is_array($xhttp)
+            || array_diff(array_keys($tls), ['serverName', 'fingerprint', 'alpn', 'pinnedPeerCertSha256']) !== []
+            || array_diff(array_keys($xhttp), ['path', 'host', 'headers', 'xPaddingBytes', 'mode']) !== []
+            || array_key_exists('alpn', $tls) && (!is_array($tls['alpn']) || !array_is_list($tls['alpn'])
+                || array_filter($tls['alpn'], static fn($value): bool => !is_string($value)))
+            || ($xhttp['path'] ?? $path) !== $path) {
+            return null;
+        }
+        $tlsQuery = [];
+        foreach (['serverName' => 'sni', 'fingerprint' => 'fp', 'pinnedPeerCertSha256' => 'pcs'] as $name => $key) {
+            if (array_key_exists($name, $tls)) {
+                if (!is_string($tls[$name])) {
+                    return null;
+                }
+                $tlsQuery[$key] = $tls[$name];
+            }
+        }
+        if (isset($tls['alpn'])) {
+            $tlsQuery['alpn'] = implode(',', $tls['alpn']);
+        }
+        $tls = self::tls($tlsQuery, $input['address'], self::allowedAlpn('xhttp'));
+        $xhttpQuery = ['path' => $path];
+        foreach (['host', 'mode', 'xPaddingBytes'] as $key) {
+            if (array_key_exists($key, $xhttp)) {
+                if (!is_string($xhttp[$key])) {
+                    return null;
+                }
+                $xhttpQuery[$key === 'xPaddingBytes' ? 'x_padding_bytes' : $key] = $xhttp[$key];
+            }
+        }
+        if (array_key_exists('headers', $xhttp)) {
+            $xhttpQuery['headers'] = json_encode($xhttp['headers'], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+        }
+        $transport = self::xhttp($xhttpQuery, true, $input['address']);
+        if ($tls === null || $transport === null) {
+            return null;
+        }
+        return ['address' => $input['address'], 'port' => $port, 'network' => 'xhttp', 'security' => 'tls',
+            'tlsSettings' => $tls, 'xhttpSettings' => $transport];
+    }
+
+    private static function range(mixed $value, int $max): bool
+    {
+        if (is_int($value)) {
+            return $value >= 0 && $value <= $max;
+        }
+        return is_string($value) && preg_match('/\A([0-9]{1,8})(?:-([0-9]{1,8}))?\z/D', $value, $parts)
+            && (int)$parts[1] <= (int)($parts[2] ?? $parts[1]) && (int)($parts[2] ?? $parts[1]) <= $max;
     }
 
     public static function finalMask(mixed $mask): ?array
@@ -194,9 +378,20 @@ final class XrayExtendedTransport
         ];
     }
 
-    private static function host(string $host): bool
+    public static function host(string $host): bool
     {
-        return filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+        return filter_var($host, FILTER_VALIDATE_IP) !== false
+            || filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+    }
+
+    private static function authority(string $value): bool
+    {
+        if (preg_match('/[\x00-\x20\x7f\/?#@]/', $value)) {
+            return false;
+        }
+        $parts = parse_url('https://' . $value);
+        return is_array($parts) && self::host(trim($parts['host'] ?? '', '[]'))
+            && (!isset($parts['port']) || $parts['port'] > 0);
     }
 
     private static function password(string $value): bool

@@ -55,9 +55,8 @@ final class SubscriptionClientInfoService
         $client = $this->clientFactory !== null ? ($this->clientFactory)($server, $inbound, $node)
             : ServerClientFactory::create((new ServerSecretService())->clientConfig($server, 3, 5));
         if (!$client instanceof ThreeXuiClientInterface) { throw new \LogicException('Invalid client inspection factory.'); }
-        $remote = (new RemoteClientSyncService())->readClientState(
-            $client, $client->getInbound((int)$inbound['remote_inbound_id']), $node
-        );
+        $remoteInbound = $client->getInbound((int)$inbound['remote_inbound_id']);
+        $remote = (new RemoteClientSyncService())->readClientState($client, $remoteInbound, $node);
         $credentials = new RemoteClientCredentialService();
         if (!$remote) { throw new ProvisioningException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_client_not_found_for_update')); }
         (new ClientVerifier())->assertStableCredential($remote, [
@@ -65,9 +64,14 @@ final class SubscriptionClientInfoService
         ]);
         $email = trim((string)($remote['email'] ?? ''));
         if ($email === '') { throw new ProvisioningException('Missing client identity.'); }
-        $response = $client->getClientTraffic($email);
-        $traffic = TrafficSyncService::trafficFromResponse($response, $email);
-        $record = $response['obj'] ?? $response;
+        $inboundId = (int)$inbound['remote_inbound_id'];
+        $traffic = TrafficSyncService::indexInboundTraffic([$remoteInbound])[$inboundId][$email] ?? null;
+        $record = [];
+        if ($traffic === null) {
+            $response = $client->getClientTraffic($email);
+            $traffic = TrafficSyncService::trafficFromResponse($response, $email);
+            $record = $response['obj'] ?? $response;
+        }
         if (is_array($record) && array_is_list($record)) {
             $record = array_values(array_filter($record, static fn($row): bool => is_array($row)
                 && (string)($row['email'] ?? '') === $email))[0] ?? [];

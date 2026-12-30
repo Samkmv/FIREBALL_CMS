@@ -4,6 +4,8 @@ namespace Fireball\VpnManagerV2\Jobs;
 
 use Fireball\VpnManagerV2\Services\ConfigurationSyncService;
 use Fireball\VpnManagerV2\Services\RemoteOperationProcessor;
+use Fireball\VpnManagerV2\Services\SettingsService;
+use Fireball\VpnManagerV2\Support\PollingSnapshot;
 
 final class VpnV2SyncConfigurationJob
 {
@@ -16,6 +18,16 @@ final class VpnV2SyncConfigurationJob
             'cascade_disable_children', 'cascade_enable_children',
             'recalculate_effective_status', 'detach_child_subscription', 'detach_child_connection',
         ]);
+        $settings = (new SettingsService())->current();
+        $scheduled = $settings['statistics_mode'] === 'background'
+            ? PollingSnapshot::read('scheduled-configuration', $settings['statistics_interval_minutes'] * 60 - 5, $this->sweep(...))
+            : null;
+
+        return ['manual' => $manual, 'scheduled' => $scheduled['data'] ?? ['skipped' => true]];
+    }
+
+    private function sweep(): array
+    {
         $service = new ConfigurationSyncService();
         $cursorKey = 'vpn-v2:configuration-sync-cursor';
         $cursor = max(0, (int)cache()->get($cursorKey, 0));
@@ -25,6 +37,6 @@ final class VpnV2SyncConfigurationJob
         }
         cache()->set($cursorKey, (int)$scheduled['last_server_id'], 86400 * 30);
 
-        return ['manual' => $manual, 'scheduled' => $scheduled];
+        return $scheduled;
     }
 }

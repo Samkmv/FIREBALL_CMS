@@ -237,7 +237,8 @@ try {
     $check($reply->status === 200 && count($profiles) === 3 && $reply->configCount === 1
         && $profiles[1]['remarks'] === 'Group A' && $profiles[2]['remarks'] === 'Group B'
         && str_contains($reply->body, '192.0.2.15'),
-        'The actual endpoint exports the inherited external source and both groups despite a damaged sibling snapshot.');
+        'The actual endpoint exports the inherited external source and both groups despite a damaged sibling snapshot. '
+            . json_encode(['status' => $reply->status, 'profiles' => array_column($profiles, 'remarks'), 'config_count' => $reply->configCount]));
     $contains = static fn(array $profile, string $address): bool => str_contains(json_encode($profile, JSON_THROW_ON_ERROR), $address);
     foreach (['192.0.2.31', '192.0.2.32'] as $address) {
         $check($contains($profiles[1], $address) && !$contains($profiles[0], $address) && !$contains($profiles[2], $address),

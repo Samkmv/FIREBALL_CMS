@@ -128,6 +128,7 @@ def main(xray, profile_path):
 
         local_socks = free_port()
         config["inbounds"][0]["port"] = local_socks
+        chain = len(config["routing"]["balancers"]) > 1
         config["observatory"].update(probeUrl="http://probe.example/probe", probeInterval="2s")
         client = start("client", config)
 
@@ -151,7 +152,17 @@ def main(xray, profile_path):
             expect("node-2")
             if len(nodes) == 3:
                 origins[1].delay, origins[2].delay = 0.4, 0.02
-                expect("node-3")
+                if chain:
+                    time.sleep(3)
+                    expect("node-2")
+                    stop(servers[1])
+                    expect("node-3")
+                    # Starting the first reserve again should restore its priority.
+                    saved = json.loads((work / "node-2.json").read_text(encoding="utf-8"))
+                    servers[1] = start("node-2-recovered", saved)
+                    expect("node-2")
+                else:
+                    expect("node-3")
             for server in servers[1:]:
                 stop(server)
             time.sleep(3)

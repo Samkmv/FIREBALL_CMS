@@ -5,6 +5,7 @@ namespace Fireball\VpnManagerV2\Services;
 use Fireball\VpnManagerV2\Clients\ServerClientFactory;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Repositories\SubscriptionRepository;
+use Fireball\VpnManagerV2\Support\PollingSnapshot;
 use Fireball\VpnManagerV2\Support\ServerConfigurationSignature;
 
 final class SubscriptionPresenceService
@@ -16,13 +17,13 @@ final class SubscriptionPresenceService
     ) {
     }
 
-    public function online(): array
+    public function online(bool $refresh = true): array
     {
-        $snapshot = $this->snapshot();
+        $snapshot = $this->snapshot($refresh);
         return ['ids' => $snapshot['ids'], 'unavailable' => $snapshot['summary']['unavailable']];
     }
 
-    public function snapshot(): array
+    public function snapshot(bool $refresh = true, int $ttl = 10): array
     {
         $candidates = [];
         $repository = new SubscriptionRepository();
@@ -47,25 +48,15 @@ final class SubscriptionPresenceService
                     throw new \RuntimeException('VPN server is unavailable.');
                 }
                 $state['name'] = (string)$server['name'];
-                $key = 'vpn-v2:presence:v2:' . $serverId . ':' . ServerConfigurationSignature::hash($server);
-                $sample = cache()->get($key);
-                if (!is_array($sample) || !is_array($sample['names'] ?? null) || empty($sample['checked_at'])) {
-                    $config = (new ServerSecretService())->clientConfig($server, 2, 3);
-                    $client = $this->clientFactory !== null ? ($this->clientFactory)($server, $config) : ServerClientFactory::create($config);
-                    $names = $client->onlineClientNames();
-                    if (!is_array($names) || !array_is_list($names)) {
-                        throw new \UnexpectedValueException('Invalid presence response.');
-                    }
-                    foreach ($names as $name) {
-                        if (!is_string($name) || $name === '') {
-                            throw new \UnexpectedValueException('Invalid presence identifier.');
-                        }
-                    }
-                    $sample = ['names' => array_fill_keys($names, true), 'checked_at' => date('Y-m-d H:i:s')];
-                    cache()->set($key, $sample, 10);
+                $scope = 'presence:' . $serverId . ':' . ServerConfigurationSignature::hash($server);
+                $observation = PollingSnapshot::read($scope, $ttl, $refresh ? fn(): array => $this->fetchPresence($server) : null);
+                $sample = $observation['data'];
+                $state['available'] = is_array($sample);
+                $state['checked_at'] = $sample['checked_at'] ?? null;
+                $state['stale'] = $observation['failures'] > 0;
+                if (!$state['available'] || $state['stale']) {
+                    $unavailable++;
                 }
-                $state['available'] = true;
-                $state['checked_at'] = $sample['checked_at'];
             } catch (\Throwable $exception) {
                 $unavailable++;
                 error_log('VPN presence check failed for server #' . $serverId . ': ' . $exception::class);
@@ -93,7 +84,7 @@ final class SubscriptionPresenceService
                     'presence' => $state['available'] ? ($isOnline ? 'online' : 'offline') : 'unknown',
                 ];
             }
-            if ($confirmedIds !== []) {
+            if ($refresh && $confirmedIds !== [] && empty($state['stale'])) {
                 $repository->recordPresence($confirmedIds, $sample['checked_at']);
             }
             $serverStates[] = $state;
@@ -103,8 +94,25 @@ final class SubscriptionPresenceService
             'ids' => array_keys($online), 'connections' => $connections, 'servers' => $serverStates,
             'summary' => ['users' => count($users), 'subscriptions' => count($online), 'servers' => count($onlineServers),
                 'connections' => array_sum(array_column($serverStates, 'online')), 'unavailable' => $unavailable,
-                'checked' => count($serverStates) - $unavailable, 'total_servers' => count($serverStates)],
-            'updated_at' => date('Y-m-d H:i:s'),
+                'checked' => count($serverStates) - $unavailable, 'total_servers' => count($serverStates),
+                'sampled' => count(array_filter($serverStates, static fn(array $server): bool => $server['available']))],
+            'updated_at' => max([null, ...array_column($serverStates, 'checked_at')]),
         ];
+    }
+
+    private function fetchPresence(array $server): array
+    {
+        $config = (new ServerSecretService())->clientConfig($server, 2, 3);
+        $client = $this->clientFactory !== null ? ($this->clientFactory)($server, $config) : ServerClientFactory::create($config);
+        $names = $client->onlineClientNames();
+        if (!is_array($names) || !array_is_list($names)) {
+            throw new \UnexpectedValueException('Invalid presence response.');
+        }
+        foreach ($names as $name) {
+            if (!is_string($name) || $name === '') {
+                throw new \UnexpectedValueException('Invalid presence identifier.');
+            }
+        }
+        return ['names' => array_fill_keys($names, true), 'checked_at' => date('Y-m-d H:i:s')];
     }
 }

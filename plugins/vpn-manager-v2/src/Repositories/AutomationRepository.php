@@ -8,9 +8,14 @@ final class AutomationRepository
 {
     public const ACCESSIBLE_SUBSCRIPTION_STATUSES = ['active', 'partial_sync', 'sync_error'];
 
-    public function activeNodesForTrafficSync(int $limit = 500, int $afterId = 0): array
+    public function activeNodesForTrafficSync(int $limit = 500, int $afterId = 0, ?bool $limitedOnly = null): array
     {
         $limit = max(1, min(2000, $limit));
+        $limitFilter = match ($limitedOnly) {
+            true => 'AND (sub.traffic_limit_bytes > 0 OR n.traffic_limit_bytes > 0)',
+            false => 'AND COALESCE(sub.traffic_limit_bytes, 0) <= 0 AND COALESCE(n.traffic_limit_bytes, 0) <= 0',
+            null => '',
+        };
 
         return db()->query(
             "SELECT n.id, n.subscription_id, n.server_id, n.inbound_id, n.client_uuid,
@@ -29,6 +34,7 @@ final class AutomationRepository
              WHERE n.id > ? AND sub.status = 'active' AND sub.starts_at <= NOW()
                AND (sub.expires_at IS NULL OR sub.expires_at > NOW())
                AND n.status = 'active' AND s.is_enabled = 1 AND i.is_enabled = 1
+               {$limitFilter}
              ORDER BY n.id ASC
              LIMIT {$limit}"
         , [max(0, $afterId)])->get() ?: [];

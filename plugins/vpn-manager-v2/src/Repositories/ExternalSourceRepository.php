@@ -366,7 +366,7 @@ final class ExternalSourceRepository
 
     public function choices(): array
     {
-        return db()->query('SELECT id, name, source_type FROM vpn_v2_external_sources
+        return db()->query('SELECT id, name, source_type, diagnostics_json FROM vpn_v2_external_sources
             WHERE deleted_at IS NULL AND (parent_subscription_id IS NOT NULL OR plan_id IS NOT NULL OR preset_id IS NOT NULL)
             ORDER BY id')->get() ?: [];
     }

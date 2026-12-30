@@ -33,7 +33,8 @@ foreach ($serverTraffic as $serverUsage) {
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h3 class="h6 mb-0"><?= htmlSC($clientT('vpn_manager_v2_client_server_traffic')) ?></h3>
         <button type="button" class="btn btn-sm btn-outline-primary rounded-pill d-inline-flex align-items-center gap-2"
-                data-vpn-v2-client-traffic-refresh data-loading="<?= htmlSC($clientT('vpn_manager_v2_client_traffic_loading')) ?>">
+                data-vpn-v2-client-traffic-refresh
+                data-mode="<?= htmlSC((new \Fireball\VpnManagerV2\Services\SettingsService())->current()['statistics_mode']) ?>" data-loading="<?= htmlSC($clientT('vpn_manager_v2_client_traffic_loading')) ?>">
             <i class="ci-refresh-cw" aria-hidden="true"></i><span><?= htmlSC($clientT('vpn_manager_v2_client_refresh_traffic')) ?></span>
         </button>
     </div>

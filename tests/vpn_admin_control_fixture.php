@@ -17,7 +17,9 @@ function return_translation(string $key): string
 {
     static $language;
     $language ??= require dirname(__DIR__) . '/plugins/vpn-manager-v2/lang/ru.php';
-    return $language[$key] ?? $key;
+    $shell = ['admin_nav_dashboard' => 'Обзор', 'admin_nav_group_content' => 'Контент',
+        'admin_ui_actions' => 'Действия', 'tpl_auth_chat' => 'Сообщения', 'tpl_auth_profile' => 'Профиль'];
+    return $language[$key] ?? $shell[$key] ?? $key;
 }
 function print_translation(string $key): string { return return_translation($key); }
 function get_alerts(): void {}
@@ -33,13 +35,11 @@ function view(): object
             if ($name === 'admin/sidebar') {
                 return '<strong class="px-3 py-4">FIREBALL CMS</strong>';
             }
-            if ($name === 'admin/mobile_bottom_nav') {
-                return '<nav class="fb-mobile-nav d-lg-none" data-fixture-global-bottom>FIREBALL CMS</nav>';
-            }
             if (in_array($name, ['admin/topbar', 'admin/command_palette'], true)) {
                 return '';
             }
-            if (!in_array($name, ['admin/shell_open', 'admin/shell_close', 'admin/partials/table'], true)) {
+            if (!in_array($name, ['admin/shell_open', 'admin/shell_close', 'admin/partials/table',
+                'admin/partials/responsive_table_cards', 'admin/mobile_bottom_nav'], true)) {
                 return '';
             }
             extract($data, EXTR_SKIP);
@@ -89,11 +89,11 @@ if ($fixturePage === 'permissions') {
 $theme = ($argv[2] ?? '') === 'light' ? 'light' : 'dark';
 echo '<!DOCTYPE html><html lang="ru" data-bs-theme="' . $theme . '"><meta charset="UTF-8">';
 echo '<meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN admin test</title><style>';
-foreach (['public/assets/default/bootstrap/css/bootstrap.min.css', 'public/assets/default/css/admin-ui-kit.css',
-    'public/assets/default/css/admin-ui.css', 'plugins/vpn-manager-v2/assets/admin-vpn.css'] as $asset) {
+foreach (['plugins/vpn-manager-v2/assets/admin-vpn.css', 'public/assets/default/css/theme.min.css',
+    'public/assets/default/css/style.css', 'public/assets/default/css/admin-ui.css'] as $asset) {
     readfile($project . '/' . $asset);
 }
-echo '</style><link rel="stylesheet" href="file://' . htmlSC($project . '/public/assets/default/icons/cartzilla-icons.min.css') . '"><body>';
+echo '</style><link rel="stylesheet" href="file://' . htmlSC($project . '/public/assets/default/icons/cartzilla-icons.min.css') . '"><body class="fb-admin-body">';
 $theViews = $project . '/plugins/vpn-manager-v2/views/admin/';
 $settings = XrayAutoSettings::defaults();
 $globalSettings = array_replace($settings, ['enabled' => true, 'groups_enabled' => true, 'routing' => 'roscomvpn', 'routing_profile_id' => 7]);
@@ -138,7 +138,8 @@ if (in_array($fixturePage, ['group', 'directory', 'new', 'edit', 'preview'], tru
     $hasNext = false;
     $sourcesUnavailable = false;
     require $theViews . 'control-center.php';
-} elseif ($fixturePage === 'overview') {
+} elseif (in_array($fixturePage, ['overview', 'overview-manual'], true)) {
+    $statistics = ['statistics_mode' => $fixturePage === 'overview-manual' ? 'manual' : 'on_demand'];
     $tabs = FireballPluginVpnManagerV2::tabs('overview');
     $title = return_translation('vpn_manager_v2_overview_title');
     $migrationStatus = ['is_ready' => true];
@@ -150,7 +151,10 @@ if (in_array($fixturePage, ['group', 'directory', 'new', 'edit', 'preview'], tru
         'external_errors' => 1, 'operation_errors' => 2,
         'expiring' => [['id' => 11, 'client_display_name' => 'Тестовый клиент', 'user_name' => '', 'expires_at' => '2027-01-03 14:25:00']],
         'operations' => [['operation_type' => 'sync_client', 'status' => 'completed', 'created_at' => '2026-12-29 12:01:00']]];
-    $servers = [];
+    $servers = [
+        ['id' => 1, 'name' => 'Германия', 'is_enabled' => 1], ['id' => 2, 'name' => 'Финляндия', 'is_enabled' => 1],
+        ['id' => 3, 'name' => 'Эстония', 'is_enabled' => 1], ['id' => 4, 'name' => 'Резерв', 'is_enabled' => 0],
+    ];
     require $theViews . 'overview.php';
 } elseif ($fixturePage === 'settings') {
     $tabs = FireballPluginVpnManagerV2::tabs('settings');
@@ -165,6 +169,8 @@ if (in_array($fixturePage, ['group', 'directory', 'new', 'edit', 'preview'], tru
     $section = 'monitoring';
     $healthReady = true;
     $settings = ['smart_connect_health_enabled' => true];
+    $monitoringServers = [['id' => 17, 'name' => 'FIREBALL Agent', 'auth_type' => 'xray', 'is_enabled' => true]];
+    $monitoringPreferences = [17 => ['mode' => 'agent', 'minutes' => 8, 'warp' => 'wireguard', 'socks_port' => 10880]];
     $serverHealth = [['server_name' => 'Выделенный стенд', 'state' => 'healthy', 'last_check_at' => '2026-12-29 12:00:00',
         'last_success_at' => '2026-12-29 12:00:00', 'consecutive_failures' => 0,
         'snapshot_json' => '{"panel":"online","warp":{"state":"verified","mode":"wireguard","latency_ms":34}}']];
@@ -175,6 +181,15 @@ if (in_array($fixturePage, ['group', 'directory', 'new', 'edit', 'preview'], tru
 echo '<script>';
 readfile($project . '/public/assets/default/bootstrap/js/bootstrap.bundle.min.js');
 echo '</script><script>';
-echo "window.fetch = async () => ({ok:true,json:async()=>({summary:{users:12,unavailable:1,checked:3,total_servers:4},updated_at:'2026-12-29 12:05:00'})});";
+echo <<<'JS'
+window.vpnFixtureRequests = [];
+window.fetch = async (url) => {
+    window.vpnFixtureRequests.push(String(url));
+    return {ok:true,json:async() => String(url).includes('/online/data') ?
+    {summary:{users:12,unavailable:1,checked:3,total_servers:4},updated_at:'2026-12-29 12:05:00'} :
+    {cpu:{percent:13,cores:4},memory:{percent:43},checked_at:'2026-12-29 12:05:00'}};
+};
+JS;
+
 readfile($project . '/plugins/vpn-manager-v2/assets/vpn-manager-v2.js');
 echo '</script></body></html>';

@@ -4,15 +4,29 @@ namespace Fireball\VpnManagerV2\Repositories;
 
 final class ServerHealthRepository
 {
-    public function nextDue(): ?array
+    public function nextDue(array $excluded = [], array $agents = []): ?array
     {
+        $filter = $excluded === [] ? '' : ' AND s.id NOT IN (' . implode(',', array_fill(0, count($excluded), '?')) . ')';
+        if ($agents !== []) {
+            $filter .= " AND (s.auth_type = 'xray' OR s.id NOT IN (" . implode(',', array_fill(0, count($agents), '?')) . '))';
+        }
         $row = db()->query("SELECT s.id, COALESCE(h.consecutive_failures, 0) AS consecutive_failures,
                 h.last_success_at, h.snapshot_json
             FROM vpn_v2_servers s LEFT JOIN vpn_v2_server_health h ON h.server_id = s.id
             WHERE s.is_enabled = 1 AND s.maintenance_mode = 0
-              AND (h.server_id IS NULL OR h.next_check_at <= NOW())
-            ORDER BY COALESCE(h.next_check_at, '1970-01-01') ASC, s.id ASC LIMIT 1")->getOne();
+              AND (h.server_id IS NULL OR h.next_check_at <= NOW()) {$filter}
+            ORDER BY COALESCE(h.next_check_at, '1970-01-01') ASC, s.id ASC LIMIT 1", [...$excluded, ...$agents])->getOne();
         return is_array($row) ? $row : null;
+    }
+
+    public function find(int $serverId): array
+    {
+        return db()->query('SELECT * FROM vpn_v2_server_health WHERE server_id = ?', [$serverId])->getOne() ?: [];
+    }
+
+    public function reschedule(int $serverId): void
+    {
+        db()->query('UPDATE vpn_v2_server_health SET next_check_at = NOW() WHERE server_id = ?', [$serverId]);
     }
 
     public function inbounds(int $serverId): array

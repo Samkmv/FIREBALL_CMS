@@ -935,7 +935,7 @@ a.fb-vpn-dashboard-card:is(:hover, :focus-visible) {
 
 @container fb-balancers (max-width: 35rem) {
     .fb-vpn-group-tabs {
-        display: none;
+        display: none !important;
     }
 
     .fb-vpn-group-picker {
@@ -971,4 +971,17 @@ a.fb-vpn-dashboard-card:is(:hover, :focus-visible) {
 .fb-vpn-settings-panel-body {
     border-top: 1px solid var(--fb-color-border);
     padding: 1rem;
+}
+
+@container fb-vpn-control (max-width: 38rem) {
+    .fb-vpn-control-content .admin-mobile-table-card .list-group-item > .d-flex {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr);
+        gap: .25rem !important;
+    }
+
+    .fb-vpn-control-content .admin-mobile-table-card .list-group-item > .d-flex > :last-child {
+        text-align: start !important;
+        overflow-wrap: anywhere;
+    }
 }

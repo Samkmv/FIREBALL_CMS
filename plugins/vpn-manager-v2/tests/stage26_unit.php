@@ -14,6 +14,8 @@ $serverController = (string)file_get_contents($root . '/src/Controllers/Admin/Se
 $syncController = (string)file_get_contents($root . '/src/Controllers/Admin/SyncController.php');
 $auditRepository = (string)file_get_contents($root . '/src/Repositories/SyncAuditRepository.php');
 $overviewView = (string)file_get_contents($root . '/views/admin/overview.php');
+$metricsView = (string)file_get_contents($root . '/views/admin/partials/server-metrics.php');
+$metrics = (string)file_get_contents($root . '/src/Services/ServerMetricsService.php');
 $logsView = (string)file_get_contents($root . '/views/admin/sync-logs.php');
 $navigationView = (string)file_get_contents($root . '/views/admin/partials/tabs.php');
 $client = (string)file_get_contents($root . '/src/Clients/ThreeXuiClient.php');
@@ -22,15 +24,18 @@ $assert(str_contains($routes, '/servers/(?P<id>\\d+)/metrics')
     && str_contains($routes, '/sync-logs/clear'),
     'The server metrics or clear-logs route is missing.');
 $assert(str_contains($client, "/panel/api/server/status")
-    && str_contains($serverController, 'ServerMetricsService())->fetch($id)'),
+    && str_contains($serverController, 'ServerMetricsService())->observe($id,')
+    && str_contains($metrics, '$client->serverStatus()'),
     'The overview is not connected to the current 3x-ui server status API.');
-$assert(str_contains($overviewView, 'data-vpn-v2-server-metrics')
-    && str_contains($overviewView, 'vpn_manager_v2_overview_swap')
-    && str_contains($overviewView, 'vpn_manager_v2_overview_cpu'),
+$assert(str_contains($overviewView, '/partials/server-metrics.php')
+    && str_contains($metricsView, 'data-vpn-v2-server-metrics')
+    && str_contains($metricsView, 'vpn_manager_v2_overview_swap')
+    && str_contains($metricsView, 'vpn_manager_v2_overview_cpu'),
     'The overview does not render CPU, swap, and live server metric cards.');
-$assert(str_contains($navigationView, '$primaryKeys')
-    && str_contains($navigationView, 'vpn_manager_v2_tab_more'),
-    'The administrator navigation was not simplified.');
+$assert(str_contains($navigationView, 'data-vpn-desktop-nav')
+    && str_contains($navigationView, '<details class="fb-card fb-vpn-control-mobile"')
+    && str_contains($navigationView, 'aria-current="page"'),
+    'The grouped plugin navigation needs accessible desktop and mobile layouts.');
 $assert(str_contains($syncController, 'Permissions::authorize(Permissions::MANAGE_SETTINGS)')
     && str_contains($syncController, "hash_equals('clear_all_vpn_logs'")
     && str_contains($logsView, 'data-admin-delete-form')
@@ -43,7 +48,9 @@ $assert(str_contains($auditRepository, "DELETE FROM vpn_v2_sync_logs")
     'Clear-all logs can affect operational VPN records.');
 
 $requiredTranslations = [
-    'vpn_manager_v2_tab_more',
+    'vpn_manager_v2_control_management',
+    'vpn_manager_v2_control_network',
+    'vpn_manager_v2_control_maintenance',
     'vpn_manager_v2_overview_servers_load_title',
     'vpn_manager_v2_overview_cpu',
     'vpn_manager_v2_overview_swap',

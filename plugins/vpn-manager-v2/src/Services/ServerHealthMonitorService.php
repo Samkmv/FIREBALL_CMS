@@ -6,6 +6,7 @@ use Fireball\VpnManagerV2\Clients\ServerClientFactory;
 use Fireball\VpnManagerV2\Repositories\ServerHealthRepository;
 use Fireball\VpnManagerV2\Repositories\ServerRepository;
 use Fireball\VpnManagerV2\Support\NetworkTargetGuard;
+use Fireball\VpnManagerV2\Support\ServerHealthPreferences;
 use Fireball\VpnManagerV2\Support\VpnTunnelProbe;
 
 /** Infrastructure diagnostics only. Never changes remote clients or subscription membership. */
@@ -18,46 +19,68 @@ final class ServerHealthMonitorService
         if (empty($settings['smart_connect_health_enabled'])) {
             return ['checked' => 0, 'disabled' => true];
         }
-        // One bounded server per job invocation; serialize workers without waiting.
+        return $this->run($settings);
+    }
+
+    public function checkNow(array $settings, int $serverId): array
+    {
+        return $this->run($settings, $serverId);
+    }
+
+    private function run(array $settings, ?int $serverId = null): array
+    {
+        // One bounded server per invocation, including manual checks.
         $lock = 'vpn-v2:global-health';
         if ((int)db()->query('SELECT GET_LOCK(?, 0)', [$lock])->getColumn() !== 1) {
             return ['checked' => 0, 'busy' => true];
         }
         try {
+            $preferences = (new ServerHealthPreferences())->all();
             $repository = new ServerHealthRepository();
-            $due = $repository->nextDue();
-            if (!$due) {
-                return ['checked' => 0];
+            if ($serverId === null) {
+                $excluded = array_keys(array_filter($preferences, static fn(array $p): bool =>
+                    in_array($p['mode'] ?? '', ['off', 'manual'], true)));
+                $agents = array_keys(array_filter($preferences, static fn(array $p): bool => ($p['mode'] ?? '') === 'agent'));
+                $due = $repository->nextDue($excluded, $agents);
+                if (!$due) {
+                    return ['checked' => 0];
+                }
+                $serverId = (int)$due['id'];
+            } else {
+                $due = $repository->find($serverId);
             }
-            $server = (new ServerRepository())->findWithSecrets((int)$due['id']);
-            if (!$server) {
-                return ['checked' => 0];
+            $server = (new ServerRepository())->findWithSecrets($serverId);
+            $preference = $preferences[$serverId] ?? [];
+            $mode = $preference['mode'] ?? 'inherit';
+            if (!$server || empty($server['is_enabled']) || !empty($server['maintenance_mode']) || $mode === 'off'
+                || ($mode === 'agent' && ($server['auth_type'] ?? '') !== 'xray')) {
+                return ['checked' => 0, 'disabled' => true];
             }
-            $snapshot = $this->inspect($server, $repository->inbounds((int)$due['id']));
-            $probeConfig = getenv('FIREBALL_VPN_HEALTH_PROBES');
+            $tcpEnabled = ($preference['tcp'] ?? true) && $mode !== 'agent';
+            $snapshot = $this->inspect($server, $tcpEnabled ? $repository->inbounds($serverId) : [], $tcpEnabled);
             $probe = new VpnTunnelProbe();
-            $serverId = (int)$due['id'];
-            $snapshot['tunnel'] = $probe->check($serverId,
-                is_string($probeConfig) && strlen($probeConfig) <= 32768 ? json_decode($probeConfig, true, 12) : null);
-            $warpConfig = getenv('FIREBALL_VPN_WARP_PROBES');
-            $warp = $probe->checkWarp($serverId,
-                is_string($warpConfig) && strlen($warpConfig) <= 32768 ? json_decode($warpConfig, true, 12) : null);
+            $snapshot['tunnel'] = $probe->check($serverId, $this->environment('FIREBALL_VPN_HEALTH_PROBES'));
+            $warp = $probe->checkWarp($serverId, ServerHealthPreferences::warpConfig(
+                $serverId, $preference, $this->environment('FIREBALL_VPN_WARP_PROBES')
+            ));
             $previous = json_decode((string)($due['snapshot_json'] ?? ''), true);
-            $warp['failures'] = $warp['state'] === 'failed' ? min(20, (int)($previous['warp']['failures'] ?? 0) + 1) : 0;
+            $previousFailures = (int)($previous['warp']['failures'] ?? 0);
+            $warp['failures'] = $warp['state'] === 'failed' ? min(20, $previousFailures + 1) : 0;
+            $warp['last_success_at'] = $warp['state'] === 'verified'
+                ? $snapshot['checked_at'] : ($previous['warp']['last_success_at'] ?? null);
             $snapshot['warp'] = $warp;
-            $failures = $snapshot['state'] === 'healthy' ? 0 : min(20, (int)$due['consecutive_failures'] + 1);
-            $base = max(60, min(86400, (int)($settings['server_check_interval_minutes'] ?? 10) * 60));
+            $failures = $snapshot['state'] === 'healthy' ? 0 : min(20, (int)($due['consecutive_failures'] ?? 0) + 1);
+            $minutes = ($preference['minutes'] ?? 0) ?: (int)($settings['server_check_interval_minutes'] ?? 10);
+            $base = max(60, min(86400, $minutes * 60));
             $repository->save($serverId, $snapshot, $failures, $this->retryDelay($base, $failures));
-            if (!empty($settings['notify_critical_errors']) && $warp['failures'] === 2) {
-                try {
-                    \App\Services\NotificationService::createForAdmins([
-                        'title' => 'Cloudflare WARP',
-                        'message' => sprintf(\FireballPluginVpnManagerV2::t('vpn_manager_v2_warp_alert'), $serverId),
-                        'action_url' => '/admin/plugins/vpn-manager-v2/settings#server-health',
-                        'source' => 'vpn-manager-v2',
-                    ]);
-                } catch (\Throwable $exception) {
-                    error_log('VPN Manager WARP notification: ' . $exception::class);
+            if (!empty($settings['notify_critical_errors'])) {
+                if ($warp['failures'] === 2) {
+                    $this->notify('warp_alert', 'Cloudflare WARP', $serverId);
+                } elseif ($warp['state'] === 'verified' && $previousFailures >= 2) {
+                    $this->notify('warp_recovered', 'Cloudflare WARP', $serverId);
+                }
+                if ($failures === 2 && $snapshot['admin_channel'] === 'unavailable') {
+                    $this->notify('health_panel_alert', 'VPN', $serverId);
                 }
             }
             return ['checked' => 1, 'server_id' => $serverId, 'state' => $snapshot['state'], 'warp' => $warp['state']];
@@ -66,15 +89,38 @@ final class ServerHealthMonitorService
         }
     }
 
-    public function inspect(array $server, array $inbounds): array
+    private function environment(string $key): mixed
     {
-        $snapshot = ['state' => 'unknown', 'scope' => 'infrastructure', 'panel' => 'unavailable',
+        $value = getenv($key);
+        return is_string($value) && strlen($value) <= 32768 ? json_decode($value, true, 12) : null;
+    }
+
+    private function notify(string $key, string $title, int $serverId): void
+    {
+        try {
+            \App\Services\NotificationService::createForAdmins([
+                'title' => $title,
+                'message' => sprintf(\FireballPluginVpnManagerV2::t('vpn_manager_v2_' . $key), $serverId),
+                'action_url' => '/admin/plugins/vpn-manager-v2/monitoring',
+                'source' => 'vpn-manager-v2',
+            ]);
+        } catch (\Throwable $exception) {
+            error_log('VPN health notification: ' . $exception::class);
+        }
+    }
+
+    public function inspect(array $server, array $inbounds, bool $tcpEnabled = true): array
+    {
+        $isAgent = ($server['auth_type'] ?? '') === 'xray';
+        $snapshot = ['state' => 'unknown', 'scope' => 'infrastructure', 'panel' => $isAgent ? 'not_applicable' : 'unavailable',
+            'admin_channel' => 'unavailable', 'admin_transport' => $isAgent ? 'agent' : 'panel',
             'xray' => 'unknown', 'ports' => [], 'load' => [], 'error' => '', 'checked_at' => date('Y-m-d H:i:s')];
         try {
             $raw = $this->panelProbe !== null ? ($this->panelProbe)($server)
                 : (ServerClientFactory::create((new ServerSecretService())->clientConfig($server, 2, 4)))->serverStatus();
             $metrics = (new ServerMetricsService())->normalize((array)$raw);
-            $snapshot['panel'] = 'online';
+            $snapshot['panel'] = $isAgent ? 'not_applicable' : 'online';
+            $snapshot['admin_channel'] = 'online';
             $snapshot['xray'] = in_array(strtolower($metrics['xray']['state']), ['running', 'stopped', 'error'], true)
                 ? strtolower($metrics['xray']['state']) : 'unknown';
             $snapshot['load'] = array_intersect_key($metrics, array_flip(['cpu', 'memory', 'load', 'network']));
@@ -104,8 +150,9 @@ final class ServerHealthMonitorService
                 'transport' => $network, 'tcp' => $state, 'tunnel' => 'unverified', 'latency_ms' => $latencyMs];
         }
         $states = array_column($snapshot['ports'], 'tcp');
-        $snapshot['state'] = $snapshot['panel'] !== 'online' ? 'unavailable'
-            : ($snapshot['xray'] === 'running' && $states !== [] && count(array_filter($states, static fn(string $s): bool => $s !== 'open')) === 0
+        $snapshot['state'] = $snapshot['admin_channel'] !== 'online' ? 'unavailable'
+            : ($snapshot['xray'] === 'running' && (!$tcpEnabled || ($states !== []
+                && count(array_filter($states, static fn(string $s): bool => $s !== 'open')) === 0))
                 ? 'healthy' : 'degraded');
         return $snapshot;
     }

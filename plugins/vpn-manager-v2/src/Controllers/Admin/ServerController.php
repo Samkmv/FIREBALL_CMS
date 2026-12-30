@@ -19,6 +19,7 @@ final class ServerController
             'title' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_servers_title'),
             'subtitle' => \FireballPluginVpnManagerV2::t('vpn_manager_v2_servers_subtitle'),
             'servers' => (new ServerRepository())->all(),
+            'statistics' => (new \Fireball\VpnManagerV2\Services\SettingsService())->current(),
         ]));
     }
 
@@ -100,8 +101,14 @@ final class ServerController
     {
         Permissions::authorize(Permissions::VIEW);
         $id = (int)get_route_param('id');
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         try {
-            $this->json((new ServerMetricsService())->fetch($id));
+            $settings = (new \Fireball\VpnManagerV2\Services\SettingsService())->current();
+            $refresh = ($_GET['refresh'] ?? '') === '1'
+                || ($settings['statistics_mode'] !== 'manual' && ($_GET['saved'] ?? '') !== '1');
+            $this->json((new ServerMetricsService())->observe($id, $settings['statistics_cache_seconds'], $refresh));
         } catch (VpnManagerV2Exception $exception) {
             $this->json(['error' => $exception->getMessage()], 502);
         } catch (\Throwable $exception) {

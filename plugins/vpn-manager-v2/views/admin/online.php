@@ -4,6 +4,8 @@ $t = static fn(string $key): string => FireballPluginVpnManagerV2::t('vpn_manage
 <?= view()->renderPartial('admin/shell_open', ['title' => $title]) ?>
 <?php require __DIR__ . '/partials/tabs.php'; ?>
 <div data-vpn-online
+     data-mode="<?= htmlSC($statistics['statistics_mode'] ?? 'background') ?>"
+     data-ttl="<?= (int)($statistics['statistics_cache_seconds'] ?? 10) ?>"
      data-url="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/online/data')) ?>"
      data-failed="<?= htmlSC($t('failed')) ?>"
      data-count-label="<?= htmlSC($t('found')) ?>">
@@ -14,7 +16,7 @@ $t = static fn(string $key): string => FireballPluginVpnManagerV2::t('vpn_manage
     <section aria-labelledby="vpnOnlineList">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
             <h2 class="h5 mb-0" id="vpnOnlineList"><?= htmlSC($t('table_title')) ?></h2>
-            <span class="small text-body-secondary d-none d-md-inline ms-auto" id="vpnOnlineRefreshHint"><?= htmlSC($t('refresh_hint')) ?></span>
+            <span class="small text-body-secondary d-none d-md-inline ms-auto" id="vpnOnlineRefreshHint"><?= ($statistics['statistics_mode'] ?? 'background') === 'manual' ? '' : htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_statistics_online_hint')) ?></span>
             <button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2" type="button"
                     data-vpn-online-refresh aria-describedby="vpnOnlineRefreshHint">
                 <i class="ci-refresh-cw" aria-hidden="true"></i><span><?= htmlSC($t('refresh')) ?></span>

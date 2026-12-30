@@ -42,6 +42,9 @@ final readonly class VpnSettingsData
         public array $xrayAuto = [],
         public bool $incyRoutingManaged = false,
         public array $expirationAdminRecipientIds = [],
+        public string $statisticsMode = 'background',
+        public int $statisticsIntervalMinutes = 10,
+        public int $statisticsCacheSeconds = 10,
     ) {
     }
 
@@ -61,6 +64,9 @@ final readonly class VpnSettingsData
             'qr_cache_ttl_seconds' => $this->qrCacheTtlSeconds,
             'settings_cache_ttl_seconds' => $this->settingsCacheTtlSeconds,
             'sync_enabled' => $this->syncEnabled,
+            'statistics_mode' => $this->statisticsMode,
+            'statistics_interval_minutes' => $this->statisticsIntervalMinutes,
+            'statistics_cache_seconds' => $this->statisticsCacheSeconds,
             'sync_interval_minutes' => $this->syncIntervalMinutes,
             'server_check_interval_minutes' => $this->serverCheckIntervalMinutes,
             'retry_failed_operations' => $this->retryFailedOperations,

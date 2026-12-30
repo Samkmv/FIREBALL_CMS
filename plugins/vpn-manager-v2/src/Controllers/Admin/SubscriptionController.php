@@ -41,7 +41,7 @@ final class SubscriptionController
         $requestedStatus = request()->get('status', '');
         $onlineOnly = $requestedStatus === 'online';
         $status = SubscriptionListFilter::normalize($requestedStatus);
-        $presence = $onlineOnly ? (new SubscriptionPresenceService())->online() : null;
+        $presence = $onlineOnly ? (new SubscriptionPresenceService())->online((new \Fireball\VpnManagerV2\Services\SettingsService())->current()['statistics_mode'] !== 'manual') : null;
         $onlineIds = $presence['ids'] ?? null;
         $repository = new SubscriptionRepository();
         $total = $repository->countAdminList($search, $status, $onlineIds);

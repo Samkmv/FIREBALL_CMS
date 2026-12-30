@@ -46,7 +46,7 @@ foreach ($sources as $item) {
             (int)$report['compatible'], (int)($report['excluded'] ?? 0) + (int)($report['incompatible'] ?? 0)
         )) . '</div>';
     }
-    $timings = '<div class="small text-nowrap">' . htmlSC($format($item['last_sync_at'])) . '</div>'
+    $timings = '<div class="small text-break">' . htmlSC($format($item['last_sync_at'])) . '</div>'
         . '<div class="small text-body-secondary">' . $t('control_next_attempt') . ' · ' . htmlSC($format($next)) . '</div>';
     $rows[] = ['cells' => [
         ['html' => $title], ['html' => $ownerLabel], ['html' => $status . $error],

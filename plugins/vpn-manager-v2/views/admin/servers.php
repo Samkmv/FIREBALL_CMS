@@ -158,5 +158,6 @@ foreach ($servers as $server) {
     'empty_text' => FireballPluginVpnManagerV2::t('vpn_manager_v2_empty_servers'),
 ]) ?>
 
+<?php require __DIR__ . '/partials/server-metrics.php'; ?>
 <?php require __DIR__ . '/partials/tabs-close.php'; ?>
 <?= view()->renderPartial('admin/shell_close') ?>

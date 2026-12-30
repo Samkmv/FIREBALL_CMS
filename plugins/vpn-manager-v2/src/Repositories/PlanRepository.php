@@ -86,7 +86,7 @@ final class PlanRepository
     public function serversForForm(): array
     {
         return db()->query(
-            'SELECT id, name, code, status, is_enabled FROM vpn_v2_servers WHERE status <> \'archived\' ORDER BY id ASC'
+            'SELECT id, name, code, country_code, status, is_enabled FROM vpn_v2_servers WHERE status <> \'archived\' ORDER BY id ASC'
         )->get() ?: [];
     }
 
@@ -95,7 +95,7 @@ final class PlanRepository
         return db()->query(
             'SELECT i.id, i.server_id, i.remote_inbound_id, i.name, i.remark, i.protocol,
                     i.port, i.network, i.security, i.default_flow, i.status, i.is_enabled,
-                    s.name AS server_name, s.code AS server_code, s.is_enabled AS server_is_enabled
+                    s.name AS server_name, s.code AS server_code, s.country_code, s.is_enabled AS server_is_enabled
              FROM vpn_v2_inbounds i
              INNER JOIN vpn_v2_servers s ON s.id = i.server_id
              WHERE i.status <> \'archived\' AND s.status <> \'archived\' ORDER BY s.id ASC, i.id ASC'

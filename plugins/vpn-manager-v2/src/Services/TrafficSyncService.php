@@ -3,7 +3,9 @@
 namespace Fireball\VpnManagerV2\Services;
 
 use Fireball\VpnManagerV2\Clients\ServerClientFactory;
+use Fireball\VpnManagerV2\Clients\ThreeXuiClient;
 use Fireball\VpnManagerV2\Clients\ThreeXuiClientInterface;
+use Fireball\VpnManagerV2\Exceptions\ThreeXuiHttpException;
 use Fireball\VpnManagerV2\Exceptions\ThreeXuiResponseException;
 use Fireball\VpnManagerV2\Exceptions\VpnManagerV2Exception;
 use Fireball\VpnManagerV2\Repositories\AutomationRepository;
@@ -21,10 +23,10 @@ final class TrafficSyncService
     ) {
     }
 
-    public function syncActiveNodes(): array
+    public function syncActiveNodes(?bool $limitedOnly = null): array
     {
         $settings = ($this->settings ?? new SettingsService())->current();
-        if (empty($settings['sync_enabled'])) {
+        if ($limitedOnly !== true && empty($settings['sync_enabled'])) {
             return ['synced' => 0, 'failed' => 0, 'unchanged' => 0, 'subscriptions' => 0, 'skipped' => true];
         }
 
@@ -34,18 +36,29 @@ final class TrafficSyncService
         $failed = 0;
         $unchanged = 0;
         $touchedSubscriptions = [];
-        $trafficCursorKey = 'vpn-v2:traffic-sync-cursor';
+        $trafficCursorKey = match ($limitedOnly) {
+            true => 'vpn-v2:limited-traffic-sync-cursor',
+            false => 'vpn-v2:unlimited-traffic-sync-cursor',
+            null => 'vpn-v2:traffic-sync-cursor',
+        };
         $cursor = $this->nodeProvider !== null ? 0 : max(0, (int)cache()->get($trafficCursorKey, 0));
         $nodes = $this->nodeProvider !== null
             ? ($this->nodeProvider)()
-            : $repository->activeNodesForTrafficSync(500, $cursor);
+            : $repository->activeNodesForTrafficSync(500, $cursor, $limitedOnly);
         if ($this->nodeProvider === null && $nodes === [] && $cursor > 0) {
             $cursor = 0;
-            $nodes = $repository->activeNodesForTrafficSync(500, 0);
+            $nodes = $repository->activeNodesForTrafficSync(500, 0, $limitedOnly);
         }
         if (!is_array($nodes)) {
             throw new \LogicException('Invalid traffic node provider result.');
         }
+        $serverNodeCounts = array_count_values(array_map(
+            static fn(array $node): int => (int)($node['server_id'] ?? 0),
+            array_filter($nodes, 'is_array')
+        ));
+        $clients = [];
+        $batchTraffic = [];
+        $serverFailures = [];
         foreach ($nodes as $node) {
             if (!is_array($node)) {
                 continue;
@@ -60,8 +73,24 @@ final class TrafficSyncService
                 if ($identifier === '') {
                     $identifier = (new RemoteClientCredentialService())->credential($node);
                 }
-                $response = $this->client($node)->getClientTraffic($identifier);
-                $traffic = self::trafficFromResponse($response, $identifier);
+                $serverId = (int)$node['server_id'];
+                if (isset($serverFailures[$serverId])) {
+                    throw $serverFailures[$serverId];
+                }
+                $client = $clients[$serverId] ??= $this->client($node);
+                $inboundId = (int)($node['remote_inbound_id'] ?? 0);
+                if (!isset($batchTraffic[$serverId]) && ($serverNodeCounts[$serverId] ?? 0) > 1 && $client instanceof ThreeXuiClient) {
+                    try {
+                        $batchTraffic[$serverId] = $this->readBatchTraffic($client);
+                    } catch (\Throwable $exception) {
+                        $serverFailures[$serverId] = $exception;
+                        throw $exception;
+                    }
+                }
+                $traffic = $batchTraffic[$serverId][$inboundId][$identifier] ?? null;
+                if ($traffic === null) {
+                    $traffic = self::trafficFromResponse($client->getClientTraffic($identifier), $identifier);
+                }
                 $remoteUsed = $traffic['total'];
                 $result = $repository->recordNodeTraffic(
                     $nodeId,
@@ -153,6 +182,46 @@ final class TrafficSyncService
         $total = $up > PHP_INT_MAX - $down ? PHP_INT_MAX : $up + $down;
 
         return ['upload' => $up, 'download' => $down, 'total' => $total];
+    }
+
+    private function readBatchTraffic(ThreeXuiClient $client): array
+    {
+        try {
+            return self::indexInboundTraffic($client->listInbounds());
+        } catch (ThreeXuiHttpException $exception) {
+            if (!in_array($exception->httpStatus(), [404, 405], true)) {
+                throw $exception;
+            }
+            return [];
+        }
+    }
+
+    /** Index only confirmed counters, scoped by remote inbound and email. */
+    public static function indexInboundTraffic(array $inbounds): array
+    {
+        $index = [];
+        foreach ($inbounds as $inbound) {
+            $inboundId = (int)($inbound['id'] ?? 0);
+            if ($inboundId < 1) {
+                continue;
+            }
+            foreach ((array)($inbound['clientStats'] ?? []) as $row) {
+                if (!is_array($row) || ($email = trim((string)($row['email'] ?? ''))) === '') {
+                    continue;
+                }
+                if (array_key_exists($email, $index[$inboundId] ?? [])) {
+                    // Duplicate identities cannot be used to assign a counter.
+                    $index[$inboundId][$email] = null;
+                    continue;
+                }
+                try {
+                    $index[$inboundId][$email] = self::trafficFromResponse($row, $email);
+                } catch (ThreeXuiResponseException) {
+                    $index[$inboundId][$email] = null;
+                }
+            }
+        }
+        return $index;
     }
 
     private static function bytes(mixed $value): int

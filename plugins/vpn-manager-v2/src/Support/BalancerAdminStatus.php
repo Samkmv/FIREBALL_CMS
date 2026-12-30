@@ -23,7 +23,7 @@ final class BalancerAdminStatus
             'profileId' => $roscom ? 0 : $profileId,
             'profileName' => $roscom ? 'RoscomVPN' : ($profiles[$profileId] ?? null),
             'strategy' => $usesLegacy ? 'leastPing' : ($result['strategy'] ?? 'leastPing'),
-            'fallback' => $usesLegacy ? 'block' : ($member !== '' ? 'specified' : ($result['fallback'] ?? 'block')),
+            'fallback' => $usesLegacy ? 'block' : (!empty($options['reserve_members']) ? 'series' : ($member !== '' ? 'specified' : ($result['fallback'] ?? 'block'))),
             'fallbackMember' => $member,
             'flat' => !empty($result['flat_vless']),
         ];

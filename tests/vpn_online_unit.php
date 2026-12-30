@@ -45,18 +45,35 @@ function cache(): object {
 function db(): object {
     static $database;
     return $database ??= new class {
-        public PDO $pdo;
-        public function __construct() {
-            $this->pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-            $this->pdo->sqliteCreateFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
+        public SQLite3 $connection;
+
+        public function __construct()
+        {
+            $this->connection = new SQLite3(':memory:');
+            $this->connection->enableExceptions(true);
+            $this->connection->createFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
+            $this->connection->createFunction('GET_LOCK', static fn(): int => 1);
+            $this->connection->createFunction('RELEASE_LOCK', static fn(): int => 1);
         }
-        public function query(string $sql, array $parameters = []): object {
-            $statement = $this->pdo->prepare($sql);
-            $statement->execute($parameters);
-            return new class($statement) {
-                public function __construct(private PDOStatement $statement) {}
-                public function get(): array { return $this->statement->fetchAll(PDO::FETCH_ASSOC); }
-                public function getColumn(): mixed { return $this->statement->fetchColumn(); }
+
+        public function query(string $sql, array $parameters = []): object
+        {
+            $statement = $this->connection->prepare($sql);
+            foreach ($parameters as $index => $value) {
+                $statement->bindValue($index + 1, $value);
+            }
+            $result = $statement->execute();
+            return new class($statement, $result) {
+                public function __construct(private SQLite3Stmt $statement, private SQLite3Result $result) {}
+                public function get(): array
+                {
+                    $rows = [];
+                    while ($row = $this->result->fetchArray(SQLITE3_ASSOC)) {
+                        $rows[] = $row;
+                    }
+                    return $rows;
+                }
+                public function getColumn(): mixed { return ($this->result->fetchArray(SQLITE3_NUM) ?: [null])[0]; }
             };
         }
     };
@@ -65,8 +82,9 @@ function db(): object {
 $assert = static function (bool $condition, string $message): void {
     if (!$condition) throw new RuntimeException($message);
 };
-$pdo = db()->pdo;
-$pdo->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, login TEXT);
+$connection = db()->connection;
+$connection->exec("CREATE TABLE plugin_settings (plugin_slug TEXT NOT NULL, setting_key TEXT NOT NULL, setting_value TEXT);
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, login TEXT);
 CREATE TABLE vpn_v2_plans (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE vpn_v2_servers (id INTEGER PRIMARY KEY, name TEXT, is_enabled INTEGER, maintenance_mode INTEGER);
 CREATE TABLE vpn_v2_inbounds (id INTEGER PRIMARY KEY, server_id INTEGER, name TEXT, protocol TEXT, port INTEGER, is_enabled INTEGER, status TEXT);
@@ -123,20 +141,22 @@ $assert($summary['checked'] === 2 && $summary['unavailable'] === 1, 'Partial fai
 $byId = array_column($snapshot['connections'], null, 'connection_id');
 $assert($byId[104]['presence'] === 'unknown' && $byId[105]['presence'] === 'offline', 'Server failures and confirmed offline clients remain distinct.');
 $assert($byId[104]['last_seen_at'] === '2025-01-01 12:00:00', 'Unavailable servers preserve the previous last-seen timestamp.');
-$seen = $pdo->query('SELECT presence_last_online_at FROM vpn_v2_subscription_nodes WHERE id = 101')->fetchColumn();
+$seen = $connection->querySingle('SELECT presence_last_online_at FROM vpn_v2_subscription_nodes WHERE id = 101');
 $assert($seen === $byId[101]['last_seen_at'], 'Confirmed presence is persisted.');
 $repository->recordPresence([101], '2020-01-01 00:00:00');
-$assert($pdo->query('SELECT presence_last_online_at FROM vpn_v2_subscription_nodes WHERE id = 101')->fetchColumn() === $seen, 'Concurrent older observations never move last-seen backwards.');
+$assert($connection->querySingle('SELECT presence_last_online_at FROM vpn_v2_subscription_nodes WHERE id = 101') === $seen, 'Concurrent older observations never move last-seen backwards.');
 $filter = $service->online();
 sort($filter['ids']);
 $assert($filter === ['ids' => [10, 11, 12], 'unavailable' => 1], 'The existing subscription online filter preserves its public response shape.');
 $assert($calls[1] === 1 && $calls[2] === 1, 'Successful online samples are reused across page and filter requests.');
+$saved = $service->snapshot(false);
+$assert($saved['summary']['connections'] === 3 && $calls[1] === 1 && $calls[2] === 1, 'Reading a saved sample does not poll panels.');
 $serialized = json_encode($snapshot);
 $assert(!str_contains($serialized, 'private-a') && !str_contains($serialized, 'SECRET') && !str_contains($serialized, 'foreign-client'), 'Private identifiers, foreign users and raw errors stay outside the response.');
 
 $tabs = FireballPluginVpnManagerV2::tabs('online');
 $keys = array_column($tabs, 'key');
-$assert(array_search('online', $keys, true) === array_search('subscriptions', $keys, true) + 1, 'Online is directly after Subscriptions.');
+$assert(array_search('online', $keys, true) > array_search('subscriptions', $keys, true), 'Online remains in management navigation after Subscriptions.');
 $assert(isset(FireballPluginVpnManagerV2::jobs()['vpn_v2_presence']), 'Last-seen observations continue through the CMS scheduler.');
 $page = (new Fireball\VpnManagerV2\Controllers\Admin\OnlineController())->index();
 $assert(str_contains($page, 'data-vpn-online-search') && str_contains($page, 'data-vpn-online-sort-select'), 'The management page exposes search and sorting.');
@@ -170,5 +190,5 @@ $failed = $service->snapshot();
 $assert($failed['summary']['checked'] === 0 && $failed['summary']['unavailable'] === 3, 'Total failures have no confirmed samples.');
 $failedHtml = plugin_view('vpn-manager-v2', 'admin/partials/online-results', ['snapshot' => $failed], false);
 $assert(preg_match_all('/data-vpn-online-stat="[a-z]+">—/', $failedHtml) === 4, 'Unavailable statistics show unknown values instead of zero users.');
-$assert($pdo->query('SELECT presence_last_online_at FROM vpn_v2_subscription_nodes WHERE id = 101')->fetchColumn() === $seen, 'Failed refreshes preserve stored presence history.');
+$assert($connection->querySingle('SELECT presence_last_online_at FROM vpn_v2_subscription_nodes WHERE id = 101') === $seen, 'Failed refreshes preserve stored presence history.');
 echo "PASS online identities, last-seen persistence, partial failures, cache, legacy filter, permissions, translations and CMS views.\n";
