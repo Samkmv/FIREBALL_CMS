@@ -145,18 +145,20 @@ foreach ($servers as $server) {
 
 <?php require __DIR__ . '/partials/operation-alert.php'; ?>
 
-<?= view()->renderPartial('admin/partials/table', [
-    'columns' => [
-        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_name')],
-        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_status')],
-        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_inbounds_clients')],
-        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_last_check')],
-        ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_actions'), 'class' => 'text-end'],
-    ],
-    'rows' => $rows,
-    'mobile_cards' => $mobileCards,
-    'empty_text' => FireballPluginVpnManagerV2::t('vpn_manager_v2_empty_servers'),
-]) ?>
+<div class="mb-4">
+    <?= view()->renderPartial('admin/partials/table', [
+        'columns' => [
+            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_name')],
+            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_status')],
+            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_inbounds_clients')],
+            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_last_check')],
+            ['label' => FireballPluginVpnManagerV2::t('vpn_manager_v2_col_actions'), 'class' => 'text-end'],
+        ],
+        'rows' => $rows,
+        'mobile_cards' => $mobileCards,
+        'empty_text' => FireballPluginVpnManagerV2::t('vpn_manager_v2_empty_servers'),
+    ]) ?>
+</div>
 
 <?php require __DIR__ . '/partials/server-metrics.php'; ?>
 <?php require __DIR__ . '/partials/tabs-close.php'; ?>

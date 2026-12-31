@@ -61,7 +61,7 @@ $pdo->exec('CREATE DATABASE ' . $fixture);
 try {
     $pdo->exec('USE ' . $fixture);
     $database = new FBL\Database($pdo);
-    $pdo->exec('CREATE TABLE users (id INT UNSIGNED PRIMARY KEY, name TEXT, email TEXT) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE users (id INT UNSIGNED PRIMARY KEY, name TEXT, login TEXT, email TEXT) ENGINE=InnoDB');
     $pdo->exec('INSERT INTO users (id) VALUES (1)');
     $migrations = $project . '/plugins/vpn-manager-v2/migrations/';
     $pdo->exec('CREATE TABLE plugin_migrations (id INT AUTO_INCREMENT PRIMARY KEY, plugin_slug VARCHAR(191),
@@ -405,6 +405,22 @@ try {
     $dashboard = (new \Fireball\VpnManagerV2\Repositories\OverviewRepository())->dashboard();
     $check((int)$dashboard['groups']['total'] === 3 && $dashboard['traffic'] !== null && $dashboard['expiring'] !== null,
         'The overview reads the real table counts and traffic without provisioning.');
+    $pdo->beginTransaction();
+    $pdo->exec("UPDATE users SET name = ' ', login = 'fixture-customer' WHERE id = 1");
+    $pdo->exec("INSERT INTO vpn_v2_subscriptions
+        (id, user_id, manual_customer_name, client_display_name, plan_id, status, starts_at, expires_at,
+         subscription_token, created_by, created_at, updated_at)
+        VALUES
+        (451, 1, NULL, 'Office VPN', 9, 'active', NOW(), DATE_ADD(NOW(), INTERVAL 1 HOUR), 'expiry-label', 1, NOW(), NOW()),
+        (452, NULL, 'Manual customer', ' ', 9, 'active', NOW(), DATE_ADD(NOW(), INTERVAL 2 HOUR), 'expiry-manual', 1, NOW(), NOW()),
+        (453, 1, NULL, NULL, 9, 'active', NOW(), DATE_ADD(NOW(), INTERVAL 3 HOUR), 'expiry-owner', 1, NOW(), NOW()),
+        (454, 1, NULL, NULL, 9, 'active', NOW(), DATE_ADD(NOW(), INTERVAL 8 DAY), 'expiry-later', 1, NOW(), NOW())");
+    $expiring = array_column((new \Fireball\VpnManagerV2\Repositories\OverviewRepository())->dashboard()['expiring'], 'subscription_label', 'id');
+    $pdo->rollBack();
+    $check(($expiring[451] ?? null) === 'Office VPN'
+        && ($expiring[452] ?? null) === 'Manual customer'
+        && ($expiring[453] ?? null) === 'fixture-customer'
+        && !array_key_exists(454, $expiring), 'The seven-day overview uses subscription labels, manual customer names and account logins.');
     $realFromPanel = $node . '&support-x25519mlkem768=true';
     $hysteria = 'hysteria2://example-auth@192.0.2.90:443/?security=tls&alpn=h3&sni=certificate.example&fp=chrome';
     $mixedReply = base64_encode($realFromPanel . "\n" . $hysteria);

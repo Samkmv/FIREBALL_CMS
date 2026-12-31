@@ -37,7 +37,7 @@ if ($id && $groupCanManage) {
         </div>
     </div>
 </header>
-<div class="fb-card fb-vpn-group-navigation" data-vpn-group-navigation hidden>
+<div class="fb-vpn-group-navigation" data-vpn-group-navigation hidden>
     <div class="fb-vpn-group-tabs nav nav-pills" role="tablist" aria-label="<?= $t('control_group_sections') ?>">
         <?php foreach ($panels as $panelKey => $label): ?>
             <button type="button" class="nav-link" role="tab" id="vpn-group-tab-<?= $panelKey ?>" aria-selected="false"

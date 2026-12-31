@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.19",
+  "version": "4.0.0-dev.20",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,7 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Simplify admin navigation with borderless tabs, group settings, adapt the external source list to the panel width, and show subscription names in the expiration list.",
     "Keep existing REALITY groups working when mixed protocols are enabled, accept 3X-UI Hysteria2 links, and preserve the last working snapshot when a replacement is invalid.",
     "Add on-demand, background and manual statistics modes with batched 3X-UI traffic and independent limit enforcement.",
     "Opt in to mixed VLESS, VMess, Trojan, Shadowsocks and Hysteria2 balancers, with ordered reserves and validated Xray profile import.",
@@ -94,6 +95,7 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Simplify admin navigation with borderless tabs, group settings, adapt the external source list to the panel width, and show subscription names in the expiration list.",
       "Keep existing REALITY groups working when mixed protocols are enabled, accept 3X-UI Hysteria2 links, and preserve the last working snapshot when a replacement is invalid.",
       "Add on-demand, background and manual statistics modes with batched 3X-UI traffic and independent limit enforcement.",
       "Opt in to mixed VLESS, VMess, Trojan, Shadowsocks and Hysteria2 balancers, with ordered reserves and validated Xray profile import.",
@@ -158,6 +160,7 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Убраны рамки у вкладок VPN, сгруппированы настройки, улучшена адаптивность списка источников. В списке ближайших окончаний показаны названия подписок.",
       "Существующие группы REALITY продолжают работать при включении смешанных протоколов. Исправлено добавление и обновление источников Hysteria2 из 3X-UI.",
       "Добавлены фоновый, ручной режимы и режим по требованию. Трафик 3X-UI обрабатывается пакетно, контроль лимитов работает во всех режимах.",
       "Доступны смешанные балансировщики VLESS, VMess, Trojan, Shadowsocks и Hysteria2, порядок резервов и проверяемый импорт Xray JSON.",
@@ -222,6 +225,7 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Übersichtlichere Navigation mit rahmenlosen Tabs, gruppierte Einstellungen, eine anpassbare Quellenliste und Abonnementnamen in der Ablaufübersicht.",
       "Bestehende REALITY-Gruppen bleiben bei gemischten Protokollen nutzbar. Hysteria2-Quellen von 3X-UI lassen sich hinzufügen und aktualisieren.",
       "Statistiken im Hintergrund, bei Bedarf oder manuell aktualisieren. 3X-UI-Datenverkehr wird gebündelt erfasst, Limits werden unabhängig überwacht.",
       "Gemischte Balancer für VLESS, VMess, Trojan, Shadowsocks und Hysteria2 mit geordneten Reserven und validiertem Xray-Import.",
@@ -286,6 +290,7 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "改进管理导航，移除标签页边框，优化设置分组，使外部来源列表适应面板宽度，并在到期列表中显示订阅名称。",
       "启用混合协议时保留现有 REALITY 分组，修复 3X-UI Hysteria2 来源的添加和更新。",
       "新增按需、后台和手动统计模式。3X-UI 流量通过批量处理，限额检查独立运行。",
       "支持可选的 VLESS、VMess、Trojan、Shadowsocks 和 Hysteria2 混合均衡、备用顺序和经过验证的 Xray 配置导入。",

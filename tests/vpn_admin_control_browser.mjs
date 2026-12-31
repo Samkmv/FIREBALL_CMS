@@ -47,6 +47,34 @@ async function screenshot(file) {
     await writeFile(resolve(artifacts, file), Buffer.from(data, 'base64'));
 }
 
+async function checkPills(wrapperSelector) {
+    const state = await run(`
+        const wrapper = document.querySelector(${JSON.stringify(wrapperSelector)});
+        const tabs = [...wrapper.querySelectorAll('.nav-link')];
+        const fills = tabs.map(tab => getComputedStyle(tab).backgroundColor);
+        return {
+            visible: wrapper.getClientRects().length > 0,
+            borderless: getComputedStyle(wrapper).borderTopWidth === '0px',
+            rounded: tabs.every(tab => {
+                const style = getComputedStyle(tab);
+                return style.borderTopWidth === '0px' && parseFloat(style.borderTopLeftRadius) >= tab.offsetHeight / 2;
+            }),
+            differentFills: new Set(fills).size === 2,
+        };
+    `);
+    assert.deepEqual(state, {visible: true, borderless: true, rounded: true, differentFills: true});
+}
+
+async function checkServerSpacing() {
+    const gap = await run(`
+        const metrics = document.querySelector('[data-vpn-v2-server-metrics]');
+        const list = metrics.previousElementSibling;
+        const table = [...list.children].find(element => element.getClientRects().length > 0);
+        return metrics.getBoundingClientRect().top - table.getBoundingClientRect().bottom;
+    `);
+    assert.ok(gap >= 20, `Server metrics are only ${gap}px below the server list`);
+}
+
 try {
     await send('session.new', {capabilities: {alwaysMatch: {acceptInsecureCerts: false}}});
     ({context} = await send('browsingContext.create', {type: 'tab'}));
@@ -86,14 +114,38 @@ try {
                 const menu = document.querySelector('[data-vpn-mobile-nav]');
                 if (menu.getClientRects().length) menu.querySelector('summary').click();
                 const nav = menu.open ? menu : document.querySelector('[data-vpn-desktop-nav]');
+                const sections = [...menu.querySelectorAll('.fb-vpn-control-nav-section')];
+                const openCount = sections.filter(e => e.open).length;
+                let mobileNetwork = false;
+                let headingsVisible = false;
+                if (menu.open) {
+                    const navBounds = menu.querySelector('nav').getBoundingClientRect();
+                    headingsVisible = sections.every(section => section.querySelector('summary').getBoundingClientRect().bottom <= navBounds.bottom);
+                    sections[1].querySelector('summary').click();
+                    mobileNetwork = sections[1].querySelector('a').getClientRects().length > 0;
+                }
                 return {
                     headings: [...nav.querySelectorAll('.fb-vpn-control-nav-heading')].map(e => e.textContent.trim()),
                     hrefs: [...nav.querySelectorAll('a')].map(e => e.getAttribute('href')),
+                    mobile: menu.open, openCount, mobileNetwork, headingsVisible,
+                    menuHeight: nav.querySelector('nav').clientHeight,
+                    expiring: [...document.querySelectorAll('[aria-labelledby="vpn-dashboard-expirations"] li > a')]
+                        .map(a => [a.getAttribute('href'), a.textContent.trim()]),
                     online: document.querySelector('[data-vpn-online-value]').textContent.trim(),
                     warning: document.querySelector('[data-vpn-online-hint]').textContent.includes('1'),
                 };
             `);
             assert.equal(summary.headings.length, 3);
+            assert.equal(summary.openCount, 1);
+            if (summary.mobile) {
+                assert.equal(summary.mobileNetwork, true);
+                assert.equal(summary.headingsVisible, true);
+                assert.ok(summary.menuHeight <= 420);
+            }
+            assert.deepEqual(summary.expiring, [
+                ['/admin/plugins/vpn-manager-v2/subscriptions/11', 'Тестовая подписка'],
+                ['/admin/plugins/vpn-manager-v2/subscriptions/12', 'Подписка без названия'],
+            ]);
             for (const path of ['balancers', 'external-sources', 'native-xray', 'monitoring', 'recovery', 'backups']) {
                 assert.ok(summary.hrefs.includes('/admin/plugins/vpn-manager-v2/' + path));
             }
@@ -200,9 +252,42 @@ try {
 
     await load('settings', 'dark', '#vpnXrayTitle');
     assert.equal(await run(`return document.querySelector('#vpnXrayTitle').closest('details').open;`), true);
+    await load('settings', 'dark', '#server-health');
+    assert.deepEqual(await run(`
+        const form = document.querySelector('[data-vpn-v2-settings-form]');
+        return {
+            groups: form.querySelectorAll('.fb-vpn-settings-group').length,
+            healthOpen: form.querySelector('details#server-health').open,
+            healthInput: new FormData(form).get('server_check_interval_minutes'),
+        };
+    `), {groups: 3, healthOpen: true, healthInput: '10'});
     await load('group', 'dark');
     await screenshot('balancer-mobile.png');
+    await load('inbounds', 'dark');
+    await checkPills('.fb-vpn-area-nav');
+    await screenshot('inbounds-mobile-tabs.png');
+    await load('servers', 'dark');
+    await checkServerSpacing();
+    await load('overview', 'dark');
+    await run(`document.querySelector('[data-vpn-mobile-nav] > summary').click(); return true;`);
+    await screenshot('overview-mobile-navigation.png');
+    for (const [width, showCards] of [[1324, true], [1600, false]]) {
+        await send('browsingContext.setViewport', {context, viewport: {width, height: 1000}});
+        await load('inventory', 'light');
+        const presentation = await run(`
+            const inventory = document.querySelector('.fb-vpn-source-inventory');
+            return ['.admin-mobile-table-cards', '.admin-table-component__scroll'].map(
+                selector => inventory.querySelector(selector).getClientRects().length > 0
+            );
+        `);
+        assert.deepEqual(presentation, [showCards, !showCards]);
+    }
+    await load('group', 'light');
+    await checkPills('.fb-vpn-group-navigation');
     await send('browsingContext.setViewport', {context, viewport: {width: 1440, height: 1000}});
+    await load('servers', 'light');
+    await checkServerSpacing();
+    await screenshot('servers-desktop.png');
     await load('overview', 'light');
     await screenshot('overview-desktop.png');
     console.log('PASS deep links, source actions, CSRF, collapsed settings and group creation');
