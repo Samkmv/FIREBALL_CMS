@@ -122,7 +122,7 @@ foreach ($externalSourceItems as $sourceItem) {
                         <?php if ($isExternalSubscription): ?>
                             <input class="form-control font-monospace" id="<?= $externalInputId ?>" name="source_url" type="url" inputmode="url" maxlength="2048" required placeholder="https://example.com/subscription/token">
                         <?php else: ?>
-                            <textarea class="form-control font-monospace" id="<?= $externalInputId ?>" name="connection_uri" rows="4" maxlength="<?= ExternalVpnSourceService::MAX_CONNECTION_IMPORT_BYTES ?>" required placeholder="vless://…&#10;vmess://…&#10;trojan://…&#10;ss://…"></textarea>
+                            <textarea class="form-control font-monospace" id="<?= $externalInputId ?>" name="connection_uri" rows="4" maxlength="<?= ExternalVpnSourceService::MAX_CONNECTION_IMPORT_BYTES ?>" required placeholder="vless://…&#10;vmess://…&#10;trojan://…&#10;ss://…&#10;hysteria2://…"></textarea>
                         <?php endif; ?>
                         <div class="form-text mb-3"><?= htmlSC($externalT($isExternalSubscription ? 'vpn_manager_v2_external_subscription_help' : 'vpn_manager_v2_external_connection_import_help')) ?></div>
                         <button class="btn btn-dark rounded-pill d-inline-flex align-items-center gap-2" type="submit"><i class="<?= $isExternalSubscription ? 'ci-link' : 'ci-plus' ?>" aria-hidden="true"></i><?= htmlSC($externalT('vpn_manager_v2_add')) ?></button>

@@ -135,6 +135,7 @@ final class VpnConfigValidator
         parse_str((string)($parts['query'] ?? ''), $query);
         $security = strtolower(trim((string)($query['security'] ?? ($vless ? 'none' : 'tls'))));
         $network = strtolower(trim((string)($query['type'] ?? 'tcp')));
+        $network = $network === 'websocket' ? 'ws' : $network;
         if (($vless && isset($query['encryption']) && (string)$query['encryption'] !== 'none')
             || !in_array($security, ['reality', 'tls', 'none'], true)
             || (!$vless && $security === 'reality')

@@ -1,7 +1,7 @@
 {
   "name": "Управление VPN",
   "slug": "vpn-manager-v2",
-  "version": "4.0.0-dev.18",
+  "version": "4.0.0-dev.19",
   "type": "system",
   "description": "Управление VPN на самостоятельном Xray-core через FIREBALL Agent, совместимые подписки и поэтапный переход с 3x-ui.",
   "description_i18n": {
@@ -19,6 +19,11 @@
   },
   "auto_migrate": true,
   "release_notes": [
+    "Keep existing REALITY groups working when mixed protocols are enabled, accept 3X-UI Hysteria2 links, and preserve the last working snapshot when a replacement is invalid.",
+    "Add on-demand, background and manual statistics modes with batched 3X-UI traffic and independent limit enforcement.",
+    "Opt in to mixed VLESS, VMess, Trojan, Shadowsocks and Hysteria2 balancers, with ordered reserves and validated Xray profile import.",
+    "Add optional RoscomVPN routing controls, protected hostname bootstrap and a Geo asset verification and rollback command.",
+    "Configure diagnostics per server and verify WARP egress through a dedicated SOCKS5 tunnel.",
     "Organize VPN administration into an adaptive control center with grouped navigation and an infrastructure dashboard.",
     "Separate balancer settings into tabs and show the effective RoscomVPN, routing and fallback policy.",
     "Add an external source inventory and entry points for monitoring, Native Xray, recovery and backups.",
@@ -89,6 +94,11 @@
   ],
   "release_notes_i18n": {
     "en": [
+      "Keep existing REALITY groups working when mixed protocols are enabled, accept 3X-UI Hysteria2 links, and preserve the last working snapshot when a replacement is invalid.",
+      "Add on-demand, background and manual statistics modes with batched 3X-UI traffic and independent limit enforcement.",
+      "Opt in to mixed VLESS, VMess, Trojan, Shadowsocks and Hysteria2 balancers, with ordered reserves and validated Xray profile import.",
+      "Add optional RoscomVPN routing controls, protected hostname bootstrap and a Geo asset verification and rollback command.",
+      "Configure diagnostics per server and verify WARP egress through a dedicated SOCKS5 tunnel.",
       "Attach external subscriptions and connection links exclusively to a balancer group.",
       "Use compact, borderless connection actions in the balancer editor on desktop and mobile.",
       "Align the balancer reorder buttons, widen the position arrows, and use a plain remove icon.",
@@ -148,6 +158,11 @@
       "Added quick server replacement and Happ notices for expiry and maintenance."
     ],
     "ru": [
+      "Существующие группы REALITY продолжают работать при включении смешанных протоколов. Исправлено добавление и обновление источников Hysteria2 из 3X-UI.",
+      "Добавлены фоновый, ручной режимы и режим по требованию. Трафик 3X-UI обрабатывается пакетно, контроль лимитов работает во всех режимах.",
+      "Доступны смешанные балансировщики VLESS, VMess, Trojan, Shadowsocks и Hysteria2, порядок резервов и проверяемый импорт Xray JSON.",
+      "Для RoscomVPN добавлены опциональные правила, защищённое разрешение доменов серверов и проверка Geo-баз с откатом.",
+      "Мониторинг настраивается по серверам. Выход через WARP проверяется через отдельный SOCKS5.",
       "Внешние подписки и подключения можно добавить только в выбранную группу балансировки.",
       "Компактные кнопки перемещения и удаления подключений в балансировщике на компьютере и телефоне.",
       "Выровнены кнопки сортировки подключений, увеличены стрелки позиции группы и исправлен значок удаления.",
@@ -207,6 +222,11 @@
       "Добавлены быстрая замена сервера и уведомления об истечении подписки и техработах в Happ."
     ],
     "de": [
+      "Bestehende REALITY-Gruppen bleiben bei gemischten Protokollen nutzbar. Hysteria2-Quellen von 3X-UI lassen sich hinzufügen und aktualisieren.",
+      "Statistiken im Hintergrund, bei Bedarf oder manuell aktualisieren. 3X-UI-Datenverkehr wird gebündelt erfasst, Limits werden unabhängig überwacht.",
+      "Gemischte Balancer für VLESS, VMess, Trojan, Shadowsocks und Hysteria2 mit geordneten Reserven und validiertem Xray-Import.",
+      "Optionale RoscomVPN-Regeln, geschützte Namensauflösung und Prüfung der Geo-Daten mit Rückkehr zur vorherigen Version.",
+      "Diagnose pro Server konfigurieren und den WARP-Ausgang über einen dedizierten SOCKS5-Tunnel prüfen.",
       "Externe Abonnements und Verbindungslinks können ausschließlich einer Lastverteilergruppe zugewiesen werden.",
       "Kompakte Schaltflächen zum Verschieben und Entfernen von Verbindungen auf Desktop und Mobilgeräten.",
       "Sortiertasten ausgerichtet, Positionspfeile vergrößert und das Entfernen-Symbol korrigiert.",
@@ -266,6 +286,11 @@
       "Schneller Serverwechsel und Happ-Hinweise zu Ablauf und Wartung hinzugefügt."
     ],
     "zh-cn": [
+      "启用混合协议时保留现有 REALITY 分组，修复 3X-UI Hysteria2 来源的添加和更新。",
+      "新增按需、后台和手动统计模式。3X-UI 流量通过批量处理，限额检查独立运行。",
+      "支持可选的 VLESS、VMess、Trojan、Shadowsocks 和 Hysteria2 混合均衡、备用顺序和经过验证的 Xray 配置导入。",
+      "为 RoscomVPN 添加可选路由规则、受保护的主机名解析以及 Geo 数据检查和回滚命令。",
+      "支持按服务器配置诊断，并通过专用 SOCKS5 隧道验证 WARP 出口。",
       "外部订阅和连接链接可以仅添加到指定的负载均衡组。",
       "在桌面端和移动端使用更紧凑的连接移动和移除按钮。",
       "对齐连接排序按钮，加宽组位置箭头，并修正移除图标。",

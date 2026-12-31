@@ -405,6 +405,42 @@ try {
     $dashboard = (new \Fireball\VpnManagerV2\Repositories\OverviewRepository())->dashboard();
     $check((int)$dashboard['groups']['total'] === 3 && $dashboard['traffic'] !== null && $dashboard['expiring'] !== null,
         'The overview reads the real table counts and traffic without provisioning.');
+    $realFromPanel = $node . '&support-x25519mlkem768=true';
+    $hysteria = 'hysteria2://example-auth@192.0.2.90:443/?security=tls&alpn=h3&sni=certificate.example&fp=chrome';
+    $mixedReply = base64_encode($realFromPanel . "\n" . $hysteria);
+    $mixedService = new ExternalVpnSourceService(fetcher: static function () use (&$mixedReply): string {
+        return $mixedReply;
+    }, forBalancer: true);
+    cache()->set('vpn-v2:settings:v1', $vpnSettings, 300);
+    $mixedSource = $mixedService->attachSubscription($onlyGroup, 'https://mixed.example.test/fixture', 'Mixed');
+    $check($groupRepository->find($onlyGroup, $mixedSource)['config_count'] === 2,
+        'The subscription stores both links even before new protocols are enabled for export.');
+    $directHysteria = $mixedService->attachConnection($onlyGroup, str_replace(':443/', ':8443/', $hysteria));
+    $check($groupRepository->find($onlyGroup, $directHysteria)['config_count'] === 1,
+        'A direct 3X-UI Hysteria link can be saved before it is eligible for the group.');
+    $multisettings = ['xray_auto' => array_replace($vpnSettings['xray_auto'], ['multiprotocol' => true])];
+    cache()->set('vpn-v2:settings:v1', $multisettings, 300);
+    $check($mixedService->sync($onlyGroup, $mixedSource) === 2, 'Existing mixed subscriptions can refresh with the switch on.');
+    $onlyMixed = $endpoint->respond($onlyToken, 'xray', refreshExternal: false);
+    $check($onlyMixed->status === 200 && str_contains($onlyMixed->body, '192.0.2.34')
+        && str_contains($onlyMixed->body, '192.0.2.90') && str_contains($onlyMixed->body, '"protocol":"hysteria"'),
+        'Enabling the switch keeps the existing member and publishes both Hysteria nodes from the authorized group.');
+    $normalized = \Fireball\VpnManagerV2\Support\XrayAutoSettings::normalize($multisettings['xray_auto']);
+    $mixedJson = (new \Fireball\VpnManagerV2\Services\XrayAutoConfigService())->build(
+        [$realFromPanel, $hysteria], $normalized, 'Mixed provider'
+    )['profile'];
+    $mixedReply = json_encode($mixedJson, JSON_THROW_ON_ERROR);
+    $check($mixedService->sync($onlyGroup, $mixedSource) === 2,
+        'A provider can switch the same subscription to Xray JSON with mixed outbounds.');
+    $snapshotHash = $groupRepository->find($onlyGroup, $mixedSource)['snapshot_hash'];
+    $mixedReply = base64_encode('hysteria2://example-auth@192.0.2.90:443?security=tls&insecure=1');
+    try {
+        $mixedService->sync($onlyGroup, $mixedSource);
+        throw new LogicException('TLS must be verified.');
+    } catch (\Fireball\VpnManagerV2\Exceptions\ValidationException) {
+        $check($groupRepository->find($onlyGroup, $mixedSource)['snapshot_hash'] === $snapshotHash,
+            'Invalid replacement preserves the previous working source.');
+    }
     $groups->change($onlyGroup, 'delete', []);
     $check((int)db()->query('SELECT COUNT(*) FROM vpn_v2_external_sources WHERE id = ?', [$extraSource])->getColumn() === 0,
         'Deleting a group removes its exclusive source records.');

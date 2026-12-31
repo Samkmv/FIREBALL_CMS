@@ -60,6 +60,33 @@ check(!str_contains($redacted, $ch) && !str_contains($redacted, $id) && !str_con
     'Credentials and HTTP headers are not shown in previews.');
 check($xray->diagnose([$uris[2] . '&allowInsecure=1'], $options)['compatible'] === 0, 'An insecure TLS override is rejected.');
 
+$realityFromPanel = $link('vless', "$id@$address:449", [
+    'type' => 'tcp', 'security' => 'reality', 'encryption' => 'none', 'flow' => 'xtls-rprx-vision',
+    'sni' => 'node.example', 'fp' => 'chrome', 'pbk' => str_repeat('A', 43),
+    'sid' => '12ab', 'support-x25519mlkem768' => 'true',
+]);
+check($xray->peerIdentity($realityFromPanel, $legacy) === $xray->peerIdentity($realityFromPanel, $options)
+    && $xray->peerIdentity($realityFromPanel, $options) !== null, 'Existing 3X-UI REALITY shares survive the switch.');
+check($xray->diagnose([$realityFromPanel . '&security=none'], $options)['compatible'] === 0,
+    'Duplicated security parameters remain invalid.');
+
+$hysteriaFromPanel = $link('hysteria2', "$ch@$address:447/", [
+    'security' => 'tls', 'alpn' => 'h3', 'fp' => 'chrome', 'sni' => 'node.example', 'vcn' => 'cert.example',
+    'obfs' => 'salamander', 'obfs-password' => $ch, 'insecure' => '1',
+    'pinSHA256' => base64_encode(str_repeat('b', 32)), 'mport' => '3478,20000-20010',
+]);
+$panelProfile = $xray->build([$realityFromPanel, $hysteriaFromPanel], $options, 'Panel fixtures');
+check($panelProfile['count'] === 2, 'The same group accepts legacy REALITY and the current Hysteria2 link format.');
+$hysteriaTls = $panelProfile['profile']['outbounds'][2]['streamSettings']['tlsSettings'];
+check($hysteriaTls['verifyPeerCertByName'] === 'cert.example'
+    && $hysteriaTls['pinnedPeerCertSha256'] === str_repeat('62', 32) && !isset($hysteriaTls['allowInsecure']),
+    'Pin verification remains enforced and the certificate name is kept.');
+check(count(iterator_to_array((new XrayProfileImport())->uris($panelProfile['profile'], true, true), false)) === 2,
+    'Hysteria2 with its pin and hopping ports survives JSON subscription import.');
+check($xray->diagnose([$link('hysteria2', "$ch@$address:447", [
+    'security' => 'tls', 'alpn' => 'h3', 'insecure' => '1',
+])], $options)['reasons'] === ['security' => 1], 'A Hysteria link without TLS verification or a pin is rejected.');
+
 $group = (new BalancerGroupService())->normalize([
     'name' => 'Priorities', 'strategy' => 'primaryReserve', 'fallback' => 'series',
     'members' => "server:1\nserver:2\nserver:3", 'reserve_members' => ['server:3', 'server:2'],
@@ -104,7 +131,14 @@ if (isset($argv[1])) {
         && $bootstrap['dns']['servers'][0]['domains'] === ['full:gateway.example']
         && $bootstrap['dns']['servers'][0]['finalQuery'] === true,
         'Only the outbound hostname uses explicit fail-closed bootstrap.');
-    foreach (['mixed' => $profile, 'chain' => $chain, 'chain-reality' => $chainReality, 'bootstrap' => $bootstrap] as $name => $config) {
+    $hyBootstrap = $xray->build([str_replace($address, 'hy-lab.example', $uris[4])], array_replace($options, [
+        'routing' => 'roscomvpn', 'roscom_bootstrap' => true,
+    ]), 'Hysteria bootstrap')['profile'];
+    check($hyBootstrap['outbounds'][1]['streamSettings']['sockopt']['domainStrategy'] === 'ForceIP'
+        && $hyBootstrap['dns']['servers'][0]['domains'] === ['full:hy-lab.example'],
+        'Hysteria resolves only its explicitly listed server hostname.');
+    foreach (['mixed' => $profile, 'chain' => $chain, 'chain-reality' => $chainReality, 'bootstrap' => $bootstrap,
+        'panel-mixed' => $panelProfile['profile'], 'hysteria-bootstrap' => $hyBootstrap] as $name => $config) {
         file_put_contents($directory . '/' . $name . '.json', json_encode($config, JSON_THROW_ON_ERROR));
     }
 }

@@ -63,12 +63,12 @@ final class XrayLinkOutbound
         if (!is_array($payload) || array_filter($payload, static fn(mixed $value): bool => !is_scalar($value))
             || array_diff(array_keys($payload), [
                 'v', 'ps', 'add', 'port', 'id', 'aid', 'scy', 'net', 'type', 'host', 'path', 'tls',
-                'sni', 'alpn', 'fp', 'allowInsecure', 'pcs', 'serviceName', 'authority', 'mode', 'headers', 'extra',
+                'sni', 'alpn', 'fp', 'allowInsecure', 'pcs', 'vcn', 'serviceName', 'authority', 'mode', 'headers', 'extra',
             ]) !== []) {
             return 'options';
         }
         $port = self::port($payload['port']);
-        $security = (string)($payload['scy'] ?? 'auto');
+        $security = (string)($payload['scy'] ?? '') ?: 'auto';
         if ($port === false || !in_array((string)($payload['aid'] ?? '0'), ['', '0'], true)
             || !in_array($security, ['auto', 'aes-128-gcm', 'chacha20-poly1305'], true)) {
             return 'encryption';
@@ -80,7 +80,7 @@ final class XrayLinkOutbound
         }
 
         $params = ['type' => $network, 'security' => ($payload['tls'] ?? '') === '' ? 'none' : (string)$payload['tls']];
-        foreach (['path', 'host', 'sni', 'alpn', 'fp', 'pcs', 'allowInsecure', 'headers', 'extra', 'serviceName', 'authority', 'mode'] as $name) {
+        foreach (['path', 'host', 'sni', 'alpn', 'fp', 'pcs', 'vcn', 'allowInsecure', 'headers', 'extra', 'serviceName', 'authority', 'mode'] as $name) {
             if (isset($payload[$name]) && $payload[$name] !== '') {
                 $params[$name] = (string)$payload[$name];
             }
@@ -166,8 +166,11 @@ final class XrayLinkOutbound
         if (!in_array($security, ['none', 'tls'], true) || ($scheme === 'trojan' && $security !== 'tls')) {
             return 'security';
         }
-        $tlsFields = $security === 'tls' ? ['sni', 'fp', 'alpn', 'allowInsecure', 'pcs'] : [];
-        if (array_diff(array_keys($params), ['type', 'security', ...$tlsFields, ...$fields]) !== []) {
+        if (!in_array($params['headerType'] ?? 'none', ['', 'none'], true)) {
+            return 'transport';
+        }
+        $tlsFields = $security === 'tls' ? ['sni', 'fp', 'alpn', 'allowInsecure', 'pcs', 'vcn'] : [];
+        if (array_diff(array_keys($params), ['type', 'security', 'headerType', ...$tlsFields, ...$fields]) !== []) {
             return 'options';
         }
         $stream = ['network' => $network, 'security' => $security];
@@ -208,7 +211,7 @@ final class XrayLinkOutbound
         foreach ($query === '' ? [] : explode('&', $query) as $field) {
             [$key, $value] = array_pad(explode('=', $field, 2), 2, '');
             $key = urldecode($key);
-            if (preg_match('/\A[a-zA-Z0-9_]+\z/D', $key) !== 1 || isset($params[$key])) {
+            if (preg_match('/\A[a-zA-Z0-9_-]+\z/D', $key) !== 1 || isset($params[$key])) {
                 return null;
             }
             $params[$key] = urldecode($value);

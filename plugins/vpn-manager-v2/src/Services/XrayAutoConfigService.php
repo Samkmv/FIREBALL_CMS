@@ -327,7 +327,7 @@ final class XrayAutoConfigService
         $peer = $profile['settings']['vnext'][0] ?? $profile['settings']['servers'][0] ?? $profile['settings'];
         $address = $peer['address'] ?? '';
         if (!filter_var($address, FILTER_VALIDATE_IP)) {
-            if ($profile['protocol'] === 'hysteria' || !RoscomVpnRouting::bootstrapHost($address)) {
+            if (!RoscomVpnRouting::bootstrapHost($address)) {
                 return 'domain';
             }
             $profile['streamSettings']['sockopt'] = ['domainStrategy' => 'ForceIP'];
@@ -368,12 +368,15 @@ final class XrayAutoConfigService
         if ($params === null || array_filter($params, 'is_array') !== []) {
             return 'invalid';
         }
-        $network = $params['type'] ?? 'tcp';
-        $network = $network === 'splithttp' ? 'xhttp' : $network;
+        $network = match ($params['type'] ?? 'tcp') {
+            'splithttp' => 'xhttp',
+            'websocket' => $modern ? 'ws' : 'websocket',
+            default => $params['type'] ?? 'tcp',
+        };
         $transport = $modern ? (XrayExtendedTransport::MODERN_FIELDS[$network] ?? null)
             : ($extended ? (XrayExtendedTransport::VLESS_FIELDS[$network] ?? null) : null);
         $raw = in_array($network, ['tcp', 'raw'], true);
-        $security = $params['security'] ?? '';
+        $security = $params['security'] ?? ($modern ? 'none' : '');
         if ($security !== 'reality' && !($transport !== null && $security === 'tls') && !($modern && $transport !== null && $security === 'none')) {
             return 'security';
         }
@@ -390,7 +393,7 @@ final class XrayAutoConfigService
                 return 'options';
             }
         } elseif ($security === 'tls' && ($extended || $modern)) {
-            array_push($supported, 'pcs', 'alpn', 'allowInsecure');
+            array_push($supported, 'pcs', 'vcn', 'alpn', 'allowInsecure');
             if ($network === 'xhttp' && ($params['alpn'] ?? '') === 'h3') {
                 $supported[] = 'fm';
             }

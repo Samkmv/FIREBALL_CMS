@@ -307,54 +307,92 @@ final class XrayExtendedTransport
 
     private static function pin(string $value): ?string
     {
-        $pin = strtolower(str_replace(':', '', $value));
-        return preg_match('/\A[0-9a-f]{64}(?:,[0-9a-f]{64}){0,3}\z/D', $pin) ? $pin : null;
+        $parts = explode(',', $value);
+        if (count($parts) > 4) {
+            return null;
+        }
+        $pins = [];
+        foreach ($parts as $part) {
+            $part = trim($part);
+            $hex = strtolower(str_replace(':', '', $part));
+            if (!preg_match('/\A[0-9a-f]{64}\z/D', $hex)) {
+                $decoded = base64_decode(strtr($part, '-_', '+/'), true);
+                if ($decoded === false || strlen($decoded) !== 32) {
+                    return null;
+                }
+                $hex = bin2hex($decoded);
+            }
+            $pins[] = $hex;
+        }
+        return implode(',', array_unique($pins));
     }
 
     public static function tls(array $query, string $address, array $allowedAlpn): ?array
     {
-        $sni = $query['sni'] ?? $address;
-        $alpn = isset($query['alpn']) ? explode(',', $query['alpn']) : [];
+        $sni = ($query['sni'] ?? '') ?: $address;
+        $alpn = !empty($query['alpn']) ? explode(',', $query['alpn']) : [];
         $fingerprint = $query['fp'] ?? '';
-        $pins = isset($query['pcs']) ? self::pin($query['pcs']) : '';
-        if ($pins === null || !self::host($sni) || array_diff($alpn, $allowedAlpn) !== []
-            || !in_array($query['allowInsecure'] ?? '0', ['0', 'false'], true)
+        $pins = !empty($query['pcs']) ? self::pin($query['pcs']) : '';
+        $verifyNames = empty($query['vcn']) ? [] : explode(',', $query['vcn']);
+        if ($pins === null || strcasecmp($sni, 'FromMitM') === 0 || !self::host(trim($sni, '[]')) || array_diff($alpn, $allowedAlpn) !== []
+            || !in_array($query['allowInsecure'] ?? '0', ['', '0', 'false'], true)
             || !in_array($fingerprint, ['', 'chrome', 'firefox', 'safari', 'ios', 'android',
-                'edge', '360', 'qq', 'random', 'randomized'], true)) {
+                'edge', '360', 'qq', 'random', 'randomized'], true)
+            || count($verifyNames) > 4 || array_filter($verifyNames, static fn(string $name): bool =>
+                strcasecmp($name, 'FromMitM') === 0 || !self::host(trim($name, '[]')))) {
             return null;
         }
         return ['serverName' => $sni] + ($alpn === [] ? [] : ['alpn' => $alpn])
             + ($fingerprint === '' ? [] : ['fingerprint' => $fingerprint])
-            + ($pins === '' ? [] : ['pinnedPeerCertSha256' => $pins]);
+            + ($pins === '' ? [] : ['pinnedPeerCertSha256' => $pins])
+            + ($verifyNames === [] ? [] : ['verifyPeerCertByName' => implode(',', $verifyNames)]);
     }
 
     public static function hysteria(string $uri, string $tag, bool $requiresIp): array|string
     {
         $parts = parse_url($uri);
-        $address = $parts['host'] ?? '';
+        $address = trim($parts['host'] ?? '', '[]');
         $port = $parts['port'] ?? 443;
         $auth = rawurldecode(($parts['user'] ?? '') . (isset($parts['pass']) ? ':' . $parts['pass'] : ''));
         if (!is_array($parts) || !self::host($address) || $port < 1
             || !in_array($parts['path'] ?? '', ['', '/'], true) || !self::password($auth)) {
             return 'invalid';
         }
-        if ($requiresIp && !filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        if ($requiresIp && !filter_var($address, FILTER_VALIDATE_IP)) {
             return 'domain';
         }
-        $query = (string)($parts['query'] ?? '');
-        parse_str($query, $params);
-        if (substr_count($query, '&') > 12 || array_filter($params, 'is_array') !== []
-            || array_diff(array_keys($params), ['sni', 'insecure', 'obfs', 'obfs-password', 'fm', 'pinSHA256']) !== []) {
+        $params = XrayLinkOutbound::query((string)($parts['query'] ?? ''));
+        if ($params === null || array_diff(array_keys($params), [
+            'security', 'type', 'sni', 'alpn', 'fp', 'vcn', 'insecure', 'allowInsecure',
+            'obfs', 'obfs-password', 'fm', 'pinSHA256', 'pcs', 'mport',
+        ]) !== []) {
             return 'options';
         }
-        $sni = $params['sni'] ?? $address;
-        $pins = isset($params['pinSHA256']) ? self::pin($params['pinSHA256']) : '';
-        if ($pins === null || !self::host($sni) || !in_array($params['insecure'] ?? '0', ['0', 'false'], true)) {
+        if (($params['security'] ?? 'tls') !== 'tls'
+            || !in_array($params['type'] ?? 'hysteria', ['hysteria', 'hysteria2', 'quic'], true)) {
+            return 'security';
+        }
+        $pin = $params['pinSHA256'] ?? $params['pcs'] ?? '';
+        if (!empty($params['pinSHA256']) && !empty($params['pcs'])
+            && self::pin($params['pinSHA256']) !== self::pin($params['pcs'])) {
+            return 'security';
+        }
+        foreach (['insecure', 'allowInsecure'] as $name) {
+            $value = strtolower($params[$name] ?? '0');
+            if (!in_array($value, ['', '0', 'false', '1', 'true'], true)
+                || (in_array($value, ['1', 'true'], true) && ($pin === '' || self::pin($pin) === null))) {
+                return 'security';
+            }
+            unset($params[$name]);
+        }
+        $params['pcs'] = $pin;
+        $params['alpn'] = ($params['alpn'] ?? '') ?: 'h3';
+        $tls = self::tls($params, $address, ['h3']);
+        if ($tls === null) {
             return 'security';
         }
         $stream = [
-            'network' => 'hysteria', 'security' => 'tls',
-            'tlsSettings' => ['serverName' => $sni, 'alpn' => ['h3']] + ($pins === '' ? [] : ['pinnedPeerCertSha256' => $pins]),
+            'network' => 'hysteria', 'security' => 'tls', 'tlsSettings' => $tls,
             'hysteriaSettings' => ['version' => 2, 'auth' => $auth],
         ];
         $mask = isset($params['fm']) ? self::finalMask(json_decode($params['fm'], true, 12)) : [];
@@ -368,6 +406,15 @@ final class XrayExtendedTransport
             }
             $mask['udp'] = [['type' => 'salamander', 'settings' => ['password' => $password]]];
         }
+        if (!empty($params['mport'])) {
+            $ports = self::hopPorts($params['mport']);
+            if ($ports === null) {
+                return 'options';
+            }
+            $mask['udp'][] = ['type' => 'udphop', 'settings' => [
+                'mode' => 'intervallocal,intervalremote', 'remotePorts' => $ports,
+            ]];
+        }
         if ($mask !== []) {
             $stream['finalmask'] = $mask;
         }
@@ -376,6 +423,21 @@ final class XrayExtendedTransport
             'settings' => ['version' => 2, 'address' => strtolower($address), 'port' => $port],
             'streamSettings' => $stream,
         ];
+    }
+
+    private static function hopPorts(string $ports): ?string
+    {
+        $parts = explode(',', $ports);
+        if (count($parts) > 16) {
+            return null;
+        }
+        foreach ($parts as $part) {
+            if (!preg_match('/\A([1-9][0-9]{0,4})(?:-([1-9][0-9]{0,4}))?\z/D', $part, $range)
+                || (int)$range[1] > (int)($range[2] ?? $range[1]) || (int)($range[2] ?? $range[1]) > 65535) {
+                return null;
+            }
+        }
+        return $ports;
     }
 
     public static function host(string $host): bool

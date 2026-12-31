@@ -84,11 +84,9 @@ final class ExternalVpnSourceService
         foreach ($uris as $index => $uri) {
             try {
                 $this->validateUri($uri);
-            } catch (VpnManagerV2Exception) {
-                throw new ValidationException(sprintf(
-                    \FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_import_line'),
-                    $index + 1
-                ));
+            } catch (VpnManagerV2Exception $exception) {
+                $message = sprintf(\FireballPluginVpnManagerV2::t('vpn_manager_v2_error_external_import_line'), $index + 1);
+                throw new ValidationException($message . ' ' . $exception->getMessage());
             }
         }
 
@@ -307,6 +305,13 @@ final class ExternalVpnSourceService
         }
         try {
             [$uris, $diagnostics] = $this->readConfiguration($parentId, (string)$item['source_type'], $this->sources()->source($item));
+            if ($this->forBalancer && ($diagnostics['compatible'] ?? 0) === 0) {
+                $saved = $this->sources()->snapshotUris($item);
+                $report = (new XrayAutoConfigService())->diagnose($saved, $this->autoSettings($parentId));
+                if ($report['compatible'] > 0) {
+                    throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_external_edit_incompatible'));
+                }
+            }
         } catch (\Throwable $exception) {
             $this->sources()->recordFailure($id, $item, $this->safeError($exception), $interval);
             throw $exception;
@@ -372,7 +377,7 @@ final class ExternalVpnSourceService
                 'incompatible' => $report['total'] - $report['compatible'],
                 'reasons' => $report['reasons'],
             ];
-            if (($type === 'subscription_url' || $requireGroupCompatibility) && $report['compatible'] === 0) {
+            if ($requireGroupCompatibility && $report['compatible'] === 0) {
                 throw new ValidationException(\FireballPluginVpnManagerV2::t('vpn_manager_v2_external_edit_incompatible'));
             }
         }
@@ -654,6 +659,7 @@ final class ExternalVpnSourceService
             }
         }
         $unique = [];
+        $validationError = null;
         $lines = is_array($json) ? $this->jsonCandidates($json) : (preg_split('/\R+/', $payload) ?: []);
         foreach ($lines as $line) {
             $uri = trim($line ?? '');
@@ -670,6 +676,10 @@ final class ExternalVpnSourceService
             }
             try {
                 $this->validateUri($uri);
+            } catch (ValidationException $exception) {
+                $validationError ??= $exception;
+                $diagnostics['excluded']++;
+                continue;
             } catch (\Throwable) {
                 $diagnostics['excluded']++;
                 continue;
@@ -683,6 +693,9 @@ final class ExternalVpnSourceService
             }
         }
         if ($unique === []) {
+            if ($validationError !== null) {
+                throw $validationError;
+            }
             $this->invalidPayload();
         }
 
@@ -694,7 +707,7 @@ final class ExternalVpnSourceService
         $import = new XrayProfileImport();
         if (array_key_exists('outbounds', $json)) {
             $settings = (new SettingsService())->current()['xray_auto'];
-            if (!empty($settings['import_profiles'])) {
+            if (!empty($settings['import_profiles']) || !empty($settings['multiprotocol'])) {
                 yield from $this->profileCandidates($import, $json, !empty($settings['extended_transports']), !empty($settings['multiprotocol']));
             }
             return;
@@ -709,7 +722,7 @@ final class ExternalVpnSourceService
                 yield from preg_split('/\R+/', $entry) ?: [];
             } elseif (is_array($entry)) {
                 $settings ??= (new SettingsService())->current()['xray_auto'];
-                if (!empty($settings['import_profiles'])) {
+                if (!empty($settings['import_profiles']) || !empty($settings['multiprotocol'])) {
                     yield from $this->profileCandidates($import, $entry, !empty($settings['extended_transports']), !empty($settings['multiprotocol']));
                 }
             }
@@ -724,9 +737,14 @@ final class ExternalVpnSourceService
         }
         foreach ($profile['outbounds'] as $outbound) {
             $parsed = false;
-            foreach ($import->uris(['outbounds' => [$outbound], 'remarks' => $profile['remarks'] ?? ''], $extended, $modern) as $uri) {
-                $parsed = true;
-                yield $uri;
+            try {
+                foreach ($import->uris(['outbounds' => [$outbound], 'remarks' => $profile['remarks'] ?? ''], $extended, $modern) as $uri) {
+                    $parsed = true;
+                    yield $uri;
+                }
+            } catch (\TypeError | \ValueError | \JsonException) {
+                yield null;
+                continue;
             }
             if (!$parsed) {
                 yield null;
@@ -863,15 +881,19 @@ final class ExternalVpnSourceService
         }
         $scheme = strtolower((string)parse_url($uri, PHP_URL_SCHEME));
         if (in_array($scheme, ['hysteria2', 'hy2'], true)) {
-            $settings = (new SettingsService())->current()['xray_auto'];
-            if ((empty($settings['extended_transports']) && empty($settings['multiprotocol']))
-                || !is_array(XrayExtendedTransport::hysteria($uri, '', false))) {
-                $this->invalidPayload();
+            $result = XrayExtendedTransport::hysteria($uri, '', false);
+            if (is_string($result)) {
+                $key = match ($result) {
+                    'security' => 'vpn_manager_v2_external_hysteria_tls',
+                    'options', 'transport' => 'vpn_manager_v2_external_hysteria_options',
+                    default => 'vpn_manager_v2_error_external_payload',
+                };
+                throw new ValidationException(\FireballPluginVpnManagerV2::t($key));
             }
             return;
         }
         if (str_starts_with(strtolower($uri), 'ss://')) {
-            if (str_contains(explode('#', $uri, 2)[0], '?') && is_array(XrayLinkOutbound::parse($uri, '', false))) {
+            if (is_array(XrayLinkOutbound::parse($uri, '', false))) {
                 return;
             }
             $payload = explode('#', substr($uri, 5), 2)[0];
