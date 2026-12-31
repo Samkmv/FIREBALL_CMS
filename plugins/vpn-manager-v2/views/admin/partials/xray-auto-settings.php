@@ -13,7 +13,8 @@ $xrayT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
     }
 </style>
 <details class="fb-card fb-vpn-settings-panel" aria-labelledby="vpnXrayTitle">
-    <summary><span class="fw-semibold" id="vpnXrayTitle"><?= $xrayT('settings') ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
+    <summary><i class="ci-sliders text-body-secondary" aria-hidden="true"></i>
+        <span class="fw-semibold" id="vpnXrayTitle"><?= $xrayT('settings') ?></span><i class="ci-chevron-down" aria-hidden="true"></i></summary>
     <div class="fb-vpn-settings-panel-body">
     <p class="text-body-secondary"><?= $xrayT('settings_help') ?></p>
     <div class="row g-3">

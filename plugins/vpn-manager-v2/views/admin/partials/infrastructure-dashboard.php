@@ -52,9 +52,9 @@ $cards = [
         <?php else: ?>
             <ul class="list-unstyled mb-0 fb-vpn-dashboard-list">
                 <?php foreach ($dashboard['expiring'] as $entry):
-                    $name = ($entry['client_display_name'] ?: $entry['user_name']) ?: '#' . $entry['id']; ?>
+                    $name = $entry['subscription_label'] ?? FireballPluginVpnManagerV2::t('vpn_manager_v2_control_unnamed_subscription'); ?>
                     <li>
-                        <a class="text-break fw-medium" href="<?= htmlSC(base_href($base . '/subscriptions/' . (int)$entry['id'])) ?>"><?= htmlSC($name) ?></a>
+                        <a class="fw-medium" href="<?= htmlSC(base_href($base . '/subscriptions/' . (int)$entry['id'])) ?>"><?= htmlSC($name) ?></a>
                         <time class="small text-body-secondary text-nowrap" datetime="<?= htmlSC(str_replace(' ', 'T', $entry['expires_at'])) ?>"><?= htmlSC($entry['expires_at']) ?></time>
                     </li>
                 <?php endforeach; ?>

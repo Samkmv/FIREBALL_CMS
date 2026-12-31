@@ -385,11 +385,11 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
         $items = [
             'management' => [
                 'overview' => ['tab_overview', '', 'ci-layout'],
-                'servers' => ['control_servers', '/servers', 'ci-server'],
+                'servers' => ['tab_servers', '/servers', 'ci-server'],
                 'inbounds' => ['tab_inbounds', '/inbounds', 'ci-log-in', 'servers'],
-                'subscriptions' => ['control_subscriptions', '/subscriptions', 'ci-link'],
+                'subscriptions' => ['tab_subscriptions', '/subscriptions', 'ci-link'],
                 'connections' => ['tab_connections', '/connections', 'ci-share-2', 'subscriptions'],
-                'plans' => ['control_plans', '/plans', 'ci-package'],
+                'plans' => ['tab_plans', '/plans', 'ci-package'],
                 'presets' => ['presets_title', '/servers/presets', 'ci-layers', 'plans'],
                 'online' => ['tab_online', '/online', 'ci-activity'],
             ],
@@ -401,10 +401,10 @@ final class FireballPluginVpnManagerV2 implements PluginInterface, \FBL\Plugins\
             ],
             'maintenance' => [
                 'monitoring' => ['control_monitoring', '/monitoring', 'ci-activity', null, Permissions::MANAGE_SETTINGS],
-                'recovery' => ['control_recovery', '/recovery', 'ci-refresh-cw'],
+                'recovery' => ['control_recovery_menu', '/recovery', 'ci-refresh-cw'],
                 'discrepancies' => ['discrepancies_title', '/discrepancies', 'ci-alert-triangle', 'recovery'],
                 'backups' => ['control_backups', '/backups', 'ci-archive', null, Permissions::MANAGE_BACKUPS],
-                'operations' => ['control_operations', '/operations', 'ci-list'],
+                'operations' => ['tab_operations', '/operations', 'ci-list'],
                 'conflicts' => ['tab_conflicts', '/conflicts', 'ci-alert-triangle', 'operations'],
                 'sync-logs' => ['tab_sync_logs', '/sync-logs', 'ci-list', 'operations', Permissions::VIEW_EVENTS],
                 'settings' => ['tab_settings', '/settings', 'ci-settings', null, Permissions::MANAGE_SETTINGS],

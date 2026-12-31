@@ -138,6 +138,13 @@ if (in_array($fixturePage, ['group', 'directory', 'new', 'edit', 'preview'], tru
     $hasNext = false;
     $sourcesUnavailable = false;
     require $theViews . 'control-center.php';
+} elseif ($fixturePage === 'inbounds') {
+    $tabs = FireballPluginVpnManagerV2::tabs('inbounds');
+    require $theViews . 'inbounds.php';
+} elseif ($fixturePage === 'servers') {
+    $tabs = FireballPluginVpnManagerV2::tabs('servers');
+    $servers = [['id' => 1, 'name' => 'Германия', 'is_enabled' => 1, 'status' => 'online']];
+    require $theViews . 'servers.php';
 } elseif (in_array($fixturePage, ['overview', 'overview-manual'], true)) {
     $statistics = ['statistics_mode' => $fixturePage === 'overview-manual' ? 'manual' : 'on_demand'];
     $tabs = FireballPluginVpnManagerV2::tabs('overview');
@@ -149,7 +156,10 @@ if (in_array($fixturePage, ['group', 'directory', 'new', 'edit', 'preview'], tru
     $dashboard = ['traffic' => 34 * 1024 ** 3, 'groups' => ['enabled' => 3, 'total' => 4], 'groups_export' => true,
         'warp' => ['last_check' => '2026-12-29 12:00:00', 'verified' => 1, 'failed' => 1],
         'external_errors' => 1, 'operation_errors' => 2,
-        'expiring' => [['id' => 11, 'client_display_name' => 'Тестовый клиент', 'user_name' => '', 'expires_at' => '2027-01-03 14:25:00']],
+        'expiring' => [
+            ['id' => 11, 'subscription_label' => 'Тестовая подписка', 'expires_at' => '2027-01-03 14:25:00'],
+            ['id' => 12, 'subscription_label' => null, 'expires_at' => '2027-01-04 10:00:00'],
+        ],
         'operations' => [['operation_type' => 'sync_client', 'status' => 'completed', 'created_at' => '2026-12-29 12:01:00']]];
     $servers = [
         ['id' => 1, 'name' => 'Германия', 'is_enabled' => 1], ['id' => 2, 'name' => 'Финляндия', 'is_enabled' => 1],

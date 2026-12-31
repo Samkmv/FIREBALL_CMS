@@ -2,8 +2,10 @@
 $healthT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_smart_' . $key));
 $warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_warp_' . $key));
 ?>
+<?php if (empty($healthSettingsOnly)): ?>
 <section class="border rounded-5 p-3 p-md-4 mb-4" id="server-health">
     <h3 class="h6 mb-3"><?= $healthT('health_title') ?></h3>
+<?php endif; ?>
     <?php if (!empty($healthReadOnly)): ?>
         <a class="btn btn-sm btn-outline-secondary" href="<?= htmlSC(base_href('/admin/plugins/vpn-manager-v2/settings#server-health')) ?>">
             <?= htmlSC(FireballPluginVpnManagerV2::t('vpn_manager_v2_tab_settings')) ?>
@@ -119,4 +121,4 @@ $warpT = static fn(string $key): string => htmlSC(FireballPluginVpnManagerV2::t(
     <?php else: ?>
         <div class="small text-body-secondary mt-3"><?= $healthT('health_empty') ?></div>
     <?php endif; ?>
-</section>
+<?php if (empty($healthSettingsOnly)): ?></section><?php endif; ?>

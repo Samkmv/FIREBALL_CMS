@@ -129,7 +129,9 @@ final class OverviewRepository
                 WHERE deleted_at IS NULL AND is_enabled = 1 AND sync_status = 'sync_error'"),
             'operation_errors' => $this->safeCount("SELECT COUNT(*) FROM vpn_v2_operations
                 WHERE status IN ('failed', 'retrying', 'remote_unavailable')"),
-            'expiring' => $this->readRows("SELECT sub.id, sub.expires_at, sub.client_display_name, u.name AS user_name
+            'expiring' => $this->readRows("SELECT sub.id, sub.expires_at,
+                COALESCE(NULLIF(TRIM(sub.client_display_name), ''), NULLIF(TRIM(sub.manual_customer_name), ''),
+                         NULLIF(TRIM(u.name), ''), NULLIF(TRIM(u.login), '')) AS subscription_label
                 FROM vpn_v2_subscriptions sub LEFT JOIN users u ON u.id = sub.user_id
                 WHERE {$active} AND sub.expires_at <= DATE_ADD(NOW(), INTERVAL 7 DAY)
                 ORDER BY sub.expires_at, sub.id LIMIT 5"),
